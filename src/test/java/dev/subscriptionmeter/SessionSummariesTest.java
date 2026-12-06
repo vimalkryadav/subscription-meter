@@ -157,7 +157,7 @@ class SessionSummariesTest {
         assertThat(jdbc.queryForList("SELECT state FROM openai_api_spend ORDER BY created_at", String.class)).containsExactly("settled", "failed");
         assertThat(summarizer().runOnce(NOW.plusSeconds(60))).isZero(); // backing off
         next = new IOException("reset");
-        summarizer().runOnce(NOW.plus(Duration.ofMinutes(16)));
+        summarizer().runOnce(NOW.plus(Duration.ofMinutes(31)));
         assertThat(jdbc.queryForList("SELECT state FROM openai_api_spend ORDER BY created_at", String.class)).contains("unknown");
     }
 
@@ -173,5 +173,38 @@ class SessionSummariesTest {
         assertThat(new OpenAIApiKey(keyFile.toString()).configured()).isFalse();
         assertThat(new OpenAIApiKey("").configured()).isFalse();
         assertThat(new OpenAIApiKey(keyFile.resolveSibling("missing").toString()).configured()).isFalse();
+    }
+
+    @Test void everySessionIsSummarizedIncludingOldOnesNewestFirst() {
+        request("r-old", "s-old", null, "claude-opus", NOW.minus(Duration.ofDays(40)), conversation("An old session"));
+        request("r-new", "s-new", null, "claude-opus", NOW.minus(Duration.ofHours(2)), conversation("A recent session"));
+        var summarizer = summarizer();
+        summarizer.runOnce(NOW);
+        assertThat(calls).extracting(ResponsesClient.Request::input).hasSize(2);
+        assertThat(calls.getFirst().input()).contains("A recent session");
+        assertThat(summary("s-old").get("status")).isEqualTo("ok");
+        assertThat(summary("s-new").get("status")).isEqualTo("ok");
+    }
+
+    @Test void longSessionsKeepTheirFullRequestCount() {
+        request("r1", "s1", null, "claude-opus", NOW.minus(Duration.ofDays(20)), conversation("Started long ago"));
+        var summarizer = summarizer();
+        summarizer.runOnce(NOW);
+        request("r2", "s1", null, "claude-opus", NOW.minus(Duration.ofHours(1)), conversation("Still going"));
+        summarizer.runOnce(NOW.plusSeconds(60));
+        assertThat(((Number) summary("s1").get("request_count")).intValue()).isEqualTo(2);
+    }
+
+    @Test void aRejectedKeyPausesTheBatchWithoutGivingUpOnSessions() {
+        for (int i = 0; i < 3; i++) request("r" + i, "s" + i, null, "claude-opus", NOW.minus(Duration.ofHours(2 + i)), conversation("Work " + i));
+        next = new ResponsesClient.Rejected(401, "HTTP 401 invalid_api_key");
+        // Far more runs than MAX_ATTEMPTS while the key is bad.
+        for (int run = 0; run < 8; run++) summarizer().runOnce(NOW.plus(Duration.ofMinutes(30).multipliedBy(run)).plusSeconds(run));
+        assertThat(calls).hasSize(8); // one call per run: the batch stops at the first rejection
+        assertThat(jdbc.queryForList("SELECT status FROM session_summaries", String.class)).doesNotContain("ok");
+        // Key fixed: every session is still summarized.
+        next = ok("Did the work.", "implementation", 100, 20);
+        for (int run = 0; run < 3; run++) summarizer().runOnce(NOW.plus(Duration.ofDays(1)).plus(Duration.ofMinutes(30).multipliedBy(run)));
+        assertThat(jdbc.queryForList("SELECT status FROM session_summaries", String.class)).containsOnly("ok");
     }
 }
