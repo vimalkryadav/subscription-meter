@@ -11,14 +11,23 @@ import org.springframework.stereotype.Component;
  * Live health of each deployment on this instance: requests in flight, time to first byte and error
  * rate (exponentially weighted), cooldowns after repeated transient failures, and quota blocks until
  * the provider's reported reset. Also publishes per-deployment Prometheus metrics.
+ *
+ * <p>Latency and error rate are only measured by traffic, so a deployment that stops being chosen would keep
+ * its last (possibly bad) figures forever and never be chosen again. After {@link #STALE} without a result
+ * they are forgotten and the deployment is scored as unknown, which lets it win traffic and be re-measured.
  */
 @Component
 public class DeploymentHealth {
     static final double ALPHA = 0.2;
+    static final Duration STALE = Duration.ofMinutes(30);
     private final MeterRegistry registry;
+    private final java.time.Clock clock;
     private final Map<String, Stats> stats = new ConcurrentHashMap<>();
 
-    public DeploymentHealth(MeterRegistry registry) { this.registry = registry; }
+    @org.springframework.beans.factory.annotation.Autowired
+    public DeploymentHealth(MeterRegistry registry) { this(registry, java.time.Clock.systemUTC()); }
+
+    DeploymentHealth(MeterRegistry registry, java.time.Clock clock) { this.registry = registry; this.clock = clock; }
 
     static final class Stats {
         final AtomicInteger inFlight = new AtomicInteger();
@@ -26,6 +35,7 @@ public class DeploymentHealth {
         volatile Instant cooldownUntil = Instant.EPOCH, quotaBlockedUntil = Instant.EPOCH;
         final Deque<Instant> recentFailures = new ArrayDeque<>();
         volatile String lastError;
+        volatile Instant lastResultAt = Instant.EPOCH;
     }
 
     /** Read-only view used by the routing policy and the admin page. */
@@ -43,7 +53,9 @@ public class DeploymentHealth {
 
     public View view(String id) {
         var s = of(id);
-        return new View(s.inFlight.get(), s.ttfbMs < 0 ? null : s.ttfbMs, s.errorRate, s.cooldownUntil, s.quotaBlockedUntil, s.lastError);
+        boolean stale = s.lastResultAt.plus(STALE).isBefore(clock.instant());
+        return new View(s.inFlight.get(), stale || s.ttfbMs < 0 ? null : s.ttfbMs, stale ? 0 : s.errorRate,
+                s.cooldownUntil, s.quotaBlockedUntil, s.lastError);
     }
 
     private void count(String id, String outcome) {
@@ -67,6 +79,10 @@ public class DeploymentHealth {
 
     public void success(String id, long ttfbMs) {
         var s = of(id);
+        Instant now = clock.instant();
+        // Start afresh after a quiet period instead of blending into figures that no longer describe the deployment.
+        if (s.lastResultAt.plus(STALE).isBefore(now)) { s.ttfbMs = -1; s.errorRate = 0; }
+        s.lastResultAt = now;
         s.ttfbMs = s.ttfbMs < 0 ? ttfbMs : s.ttfbMs * (1 - ALPHA) + ttfbMs * ALPHA;
         s.errorRate = s.errorRate * (1 - ALPHA);
         synchronized (s.recentFailures) { s.recentFailures.clear(); }
@@ -77,6 +93,8 @@ public class DeploymentHealth {
     /** A transient failure (timeout, 5xx, overloaded, connection error). Too many within a minute starts a cooldown. */
     public boolean transientFailure(String id, String reason, int allowedFails, int cooldownSeconds, Instant now) {
         var s = of(id);
+        if (s.lastResultAt.plus(STALE).isBefore(now)) { s.ttfbMs = -1; s.errorRate = 0; }
+        s.lastResultAt = now;
         s.errorRate = s.errorRate * (1 - ALPHA) + ALPHA;
         s.lastError = reason;
         count(id, "transient_failure");

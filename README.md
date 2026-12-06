@@ -345,7 +345,8 @@ The admin dashboard separates three different measurements:
   reported input, output and cache counters. This is a comparison value, not a
   subscription invoice. Missing counters, unknown models and unavailable historic
   rate cards remain partial or unpriced. No missing usage is treated as zero.
-- **Subscription expense allocation:** an administrator enters an actual invoice,
+- **Subscription expense allocation** (API and MCP only; not shown in the dashboard):
+  an administrator enters an actual invoice,
   currency, period, attributable gateway fraction and allocation basis. The
   allocation reconciles to the entered amount and exposes unallocated expense.
   It does not claim to reproduce the provider's subscription metering.

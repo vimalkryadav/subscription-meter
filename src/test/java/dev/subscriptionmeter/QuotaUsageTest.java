@@ -118,7 +118,8 @@ class QuotaUsageTest {
         jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES('other-week','openai','codex','seven_day',99,?,?,'other_source',TRUE)", Timestamp.from(now), Timestamp.from(now.plusSeconds(86400)));
         var windows = service.report(now, "openai").windows();
         assertThat(windows).extracting(QuotaUsageService.Window::bucket).containsExactly("five_hour", "seven_day");
-        assertThat(windows.getFirst().freshness()).isEqualTo("unavailable");
+        // A recent weekly-only report means this plan has no five-hour limit; still no percentage is invented.
+        assertThat(windows.getFirst().freshness()).isEqualTo("not_in_plan");
         assertThat(windows.getFirst().usedPercent()).isNull();
         assertThat(windows.getLast().usedPercent()).isEqualByComparingTo("12");
         assertThat(windows.getLast().resetsAt()).isEqualTo(now.plusSeconds(86400));
@@ -201,5 +202,38 @@ class QuotaUsageTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM provider_quota_snapshots",Integer.class)).isEqualTo(2);
             assertThat(jdbc.queryForObject("SELECT used_percentage FROM provider_quota_snapshots WHERE bucket='seven_day_fable'",BigDecimal.class)).isEqualByComparingTo("80");
         } finally { java.nio.file.Files.deleteIfExists(file); }
+    }
+
+    @Test void anOldWeeklyObservationDoesNotProveThereIsNoFiveHourLimit() {
+        jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES('codex-week','openai','codex','seven_day',12,?,?,'codex_headers_v1',TRUE)", Timestamp.from(now.minusSeconds(8 * 86400)), Timestamp.from(now.minusSeconds(86400)));
+        assertThat(service.report(now, "openai").windows().getFirst().freshness()).isEqualTo("unavailable");
+    }
+
+    void brokerCall(String key, Instant at, String state, int status, String cost, String reserved) {
+        jdbc.update("INSERT INTO broker_calls(id,created_at,key_id,purpose,state,status_code,cost_usd,reserved_usd) VALUES(?,?,?,'member_fallback',?,?,?,?)",
+            UUID.randomUUID().toString(), Timestamp.from(at), key, state, status, cost == null ? null : new BigDecimal(cost), new BigDecimal(reserved));
+    }
+
+    @Test void apiKeyUsageAppearsOnlyOnceTheKeyIsUsedThisBudgetWeek() {
+        assertThat(service.report(now, "").apiKey()).isNull();
+        jdbc.update("UPDATE broker_settings SET weekly_cap_usd=100 WHERE id=1");
+        jdbc.update("INSERT INTO broker_keys(id,name,purpose,member_id,key_hash,key_prefix,weekly_budget_usd,created_by) VALUES('k1','Fallback · Alice','member_fallback','alice','h1','sk-a',10,'test'),('k2','Session summaries','session_summary',NULL,'h2','sk-b',50,'test')");
+        // 2026-11-08 is a Sunday: the budget week started Monday 2026-11-02.
+        brokerCall("k1", Instant.parse("2026-11-01T23:00:00Z"), "settled", 200, "9.00", "9.00");
+        assertThat(service.report(now, "").apiKey()).isNull();
+        brokerCall("k1", Instant.parse("2026-11-03T10:00:00Z"), "settled", 200, "1.25", "2.00");
+        brokerCall("k1", Instant.parse("2026-11-04T10:00:00Z"), "reserved", 200, null, "0.50");
+        brokerCall("k2", Instant.parse("2026-11-05T10:00:00Z"), "failed", 401, null, "0.40");
+        var usage = service.report(now, "").apiKey();
+        assertThat(usage.weekStart()).isEqualTo(Instant.parse("2026-11-02T00:00:00Z"));
+        assertThat(usage.weeklyCapUsd()).isEqualByComparingTo("100");
+        assertThat(usage.calls()).isEqualTo(3);
+        assertThat(usage.failedCalls()).isEqualTo(1);
+        assertThat(usage.spentUsd()).isEqualByComparingTo("1.75");
+        var alice = usage.keys().getFirst();
+        assertThat(alice.memberName()).isEqualTo("Alice");
+        assertThat(alice.spentUsd()).isEqualByComparingTo("1.75");
+        assertThat(alice.weeklyBudgetUsd()).isEqualByComparingTo("10");
+        assertThat(service.report(now, "anthropic").apiKey()).isNull();
     }
 }

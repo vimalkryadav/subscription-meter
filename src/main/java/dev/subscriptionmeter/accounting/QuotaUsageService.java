@@ -24,7 +24,13 @@ public class QuotaUsageService {
                          Instant observedAt, Instant resetsAt, String source, String freshness,
                          Instant startsAt, Instant gatewayThrough, Long requests, Long usageObserved,
                          Long usageComplete, BigDecimal reportedTokens, List<Member> members) {}
-    public record Report(Instant generatedAt, String outsideUsage, List<Window> windows) {}
+    /** Pay-per-use spend through the OpenAI API key (the broker) in the broker's budget week. */
+    public record ApiKeyRow(String keyId, String name, String purpose, String memberName, long calls, long failedCalls,
+                            BigDecimal spentUsd, BigDecimal weeklyBudgetUsd, Instant lastCallAt) {}
+    public record ApiKeyUsage(Instant weekStart, Instant weekEnd, BigDecimal weeklyCapUsd, long calls, long failedCalls,
+                              BigDecimal spentUsd, List<ApiKeyRow> keys) {}
+    /** {@code apiKey} is null until the API key has been used in the current budget week. */
+    public record Report(Instant generatedAt, String outsideUsage, List<Window> windows, ApiKeyUsage apiKey) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Report report(Instant now, String provider) {
@@ -68,11 +74,39 @@ public class QuotaUsageService {
             var codexAccounts = new TreeSet<>(jdbc.queryForList("SELECT account FROM routing_deployments WHERE kind='codex' AND enabled=TRUE", String.class));
             windows.stream().filter(w -> w.provider().equals("openai")).map(Window::account).forEach(codexAccounts::add);
             for (String account : codexAccounts) {
+                // Codex reports every window it has on each response. A recent weekly observation with no five-hour
+                // one means this plan has no five-hour limit, which is different from not knowing.
+                boolean weeklyOnly = windows.stream().anyMatch(w -> w.provider().equals("openai") && w.account().equals(account)
+                        && w.bucket().equals("seven_day") && w.observedAt() != null && w.observedAt().isAfter(now.minus(Duration.ofDays(7))))
+                        && windows.stream().noneMatch(w -> w.provider().equals("openai") && w.account().equals(account) && !w.bucket().equals("seven_day"));
+                if (weeklyOnly) windows.add(new Window("openai", account, "five_hour", "all_models",
+                        null, null, null, null, "not_in_plan", null, null, null, null, null, null, List.of()));
                 for (String bucket : List.of("five_hour", "seven_day")) addMissing(windows, "openai", account, bucket);
             }
         }
         windows.sort(Comparator.comparing(Window::provider).thenComparing(Window::account).thenComparing(Window::bucket));
-        return new Report(now, "unknown", windows);
+        return new Report(now, "unknown", windows, provider.isEmpty() || provider.equals("openai") ? apiKey(now) : null);
+    }
+
+    private ApiKeyUsage apiKey(Instant now) {
+        Instant start = dev.subscriptionmeter.broker.BrokerStore.weekStart(now);
+        var rows = jdbc.queryForList("SELECT c.key_id,MAX(k.name) AS name,MAX(COALESCE(k.purpose,c.purpose)) AS purpose,MAX(m.name) AS member_name,"
+                + "COUNT(*) AS calls,SUM(CASE WHEN c.status_code IS NULL OR c.status_code>=400 THEN 1 ELSE 0 END) AS failed,"
+                // Same rule as BrokerStore.SPENT, which enforces the budgets.
+                + "COALESCE(SUM(CASE WHEN c.state='settled' THEN c.cost_usd WHEN c.state IN ('reserved','unknown') THEN c.reserved_usd ELSE 0 END),0)"
+                + " AS spent,MAX(k.weekly_budget_usd) AS budget,MAX(c.created_at) AS last_call"
+                + " FROM broker_calls c LEFT JOIN broker_keys k ON k.id=c.key_id LEFT JOIN members m ON m.id=COALESCE(k.member_id,c.member_id)"
+                + " WHERE c.created_at>=? AND c.created_at<=? GROUP BY c.key_id ORDER BY spent DESC,calls DESC",
+                Timestamp.from(start), Timestamp.from(now));
+        if (rows.isEmpty()) return null;
+        var keys = rows.stream().map(r -> new ApiKeyRow((String) r.get("key_id"), (String) r.get("name"), (String) r.get("purpose"),
+                (String) r.get("member_name"), ((Number) r.get("calls")).longValue(), ((Number) r.get("failed")).longValue(),
+                new BigDecimal(r.get("spent").toString()), r.get("budget") == null ? null : new BigDecimal(r.get("budget").toString()),
+                AccountingService.instant(r.get("last_call")))).toList();
+        var caps = jdbc.queryForList("SELECT weekly_cap_usd FROM broker_settings WHERE id=1", BigDecimal.class);
+        return new ApiKeyUsage(start, start.plus(Duration.ofDays(7)), caps.isEmpty() ? null : caps.getFirst(),
+                keys.stream().mapToLong(ApiKeyRow::calls).sum(), keys.stream().mapToLong(ApiKeyRow::failedCalls).sum(),
+                keys.stream().map(ApiKeyRow::spentUsd).reduce(BigDecimal.ZERO, BigDecimal::add), keys);
     }
 
     private static void addMissing(List<Window> windows, String provider, String account, String bucket) {
