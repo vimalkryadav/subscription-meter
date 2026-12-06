@@ -72,7 +72,7 @@ If the dashboard redirects unexpectedly, sign in again and reload it. A 403 usua
 | Connection | Member terminal settings and gateway capture/credential status | Current hostname and `/gateway` suffix |
 | Admin guide & MCP | Searchable operating instructions, setup and tool reference | Choose the relevant guide and section |
 
-The sidebar groups related views: **Overview** (Sessions and Metrics), **Usage & value** (Leaderboard), **Members & keys** (Access requests, Virtual key requests, and Accounts & sessions), **Routing & API** (OpenAI API), and **Operations & setup** (Connection and Admin guide & MCP). Request explorer stays a direct link. Existing view links open the corresponding subview. Long tables offer 10, 25, or 50 rows per page within their loaded results; Request explorer keeps its server-side cursor pagination. Metrics separates Overview, Performance and Errors & capture. Usage & value separates Member usage, Plan allowance and Subscription expenses. Operations opens on Health; Capacity, Recovery and Stream diagnostics load when selected. Request detail fetches retained input/output only when you open that section. Search and status filters narrow member and access-request lists, while key creation and secondary metadata expand on demand.
+The sidebar groups related views: **Overview** (Sessions and Metrics), **Usage & value** (Leaderboard), **Members & keys** (Access requests, Virtual key requests, and Accounts & sessions), **Routing & API** (OpenAI API), and **Operations & setup** (Connection and Admin guide & MCP). Request explorer stays a direct link. Existing view links open the corresponding subview. Long tables offer 10, 25, or 50 rows per page within their loaded results; Request explorer keeps its server-side cursor pagination. Metrics separates Overview, Performance and Errors & capture. Usage & value separates Member usage and Plan allowance. Operations opens on Health; Capacity, Recovery and Stream diagnostics load when selected. Request detail fetches retained input/output only when you open that section. Search and status filters narrow member and access-request lists, while key creation and secondary metadata expand on demand.
 
 Loading sections display **Loading…** instead of sample charts or empty-state placeholders; report refreshes preserve their previous height to reduce jumps. Empty states appear only after a successful response confirms there is no matching data.
 
@@ -218,7 +218,9 @@ Work categories include implementation, debugging, testing, refactoring, review,
 
 ## Record subscription expenses
 
-Use **Subscription expense allocation** only when you have the required facts. Enter provider, upstream account alias, period start and end, amount, currency, gateway allocation percentage, allocation basis and amount source.
+The dashboard no longer shows subscription expenses. Existing records are kept, and the API and MCP tools still create and allocate them.
+
+Record an expense only when you have the required facts. Enter provider, upstream account alias, period start and end, amount, currency, gateway allocation percentage, allocation basis and amount source.
 
 Supported currencies are USD, INR, EUR and GBP. Use the paid amount from the invoice when available and choose **Manually recorded invoice**. If the amount is an estimate, select the estimate source explicitly. Do not guess a price simply because the account is called Pro. Billing-period dates and taxes/currency can differ.
 
@@ -226,7 +228,7 @@ The gateway percentage is an administrator-declared expense allocation, not an o
 
 The end date is exclusive and must follow the start by no more than 366 days. Amounts have at most two decimal places and are bounded at 1,000,000. The API uses `gatewayFraction` from 0 to 1; the UI asks for percent from 0 to 100. For example, 40% is 0.4 in MCP/API arguments.
 
-Creation is not an idempotent upsert. If an expense submission times out, inspect the expense list before resubmitting; the first write may have succeeded. No edit/delete expense action is exposed in the dashboard or MCP. Verify the intended period and amount before creating a record.
+Creation is not an idempotent upsert. If an expense submission times out, inspect the expense list before resubmitting; the first write may have succeeded. No edit/delete expense action is exposed in the API or MCP. Verify the intended period and amount before creating a record.
 
 ## Accounts, sessions and action records
 
@@ -417,7 +419,7 @@ Members can request direct OpenAI-compatible access from **Virtual key**. Admini
 
 Use the portal's base URL (`/gateway/api/v1` on the public edge) with the issued virtual key as `OPENAI_API_KEY`. `GET /models`, `POST /responses`, and `POST /embeddings` are supported. Responses requests accept stateless text input, optional instructions, and streaming; Chat Completions, hosted tools, and stored conversations are not supported. Direct requests are paid immediately and use the broker's per-key limits and shared weekly cap. They do not use Claude or Codex subscription quota. Internal keys and broker admin endpoints are not exposed by this route.
 
-**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**; refreshing does not poll Codex.
+**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows its five-hour window as **Not part of this plan**; refreshing does not poll Codex. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
 
 
 ### Direct embeddings

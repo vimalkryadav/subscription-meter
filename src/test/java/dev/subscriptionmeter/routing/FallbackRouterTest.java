@@ -89,7 +89,11 @@ class FallbackRouterTest {
     @BeforeEach void setUp() {
         values = new Values(true, true);
         state = new RoutingState();
-        health = new DeploymentHealth(null);
+        health = new DeploymentHealth(null, new java.time.Clock() {
+            public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            public java.time.Clock withZone(java.time.ZoneId zone) { return this; }
+            public Instant instant() { return now.get(); }
+        });
         codex = new FakeTier("codex"); broker = new FakeTier("broker");
         anthropic = new FakeAnthropic(); claude2 = new FakeAnthropic();
         deployments = new ArrayList<>(List.of(dep("claude-primary", "anthropic", "primary", 1), dep("codex-primary", "codex", "codex", 1),

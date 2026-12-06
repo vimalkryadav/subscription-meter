@@ -105,6 +105,7 @@ public final class BrokerStore {
                 .add(out.multiply(BigDecimal.valueOf(Math.max(0, u.output())))).divide(MILLION, 6, RoundingMode.UP);
     }
 
+    /** Spend as budgets count it: settled cost, or the reserved estimate while a call is unsettled. Mirrored in QuotaUsageService. */
     private static final String SPENT = "COALESCE(SUM(CASE WHEN state='settled' THEN cost_usd WHEN state IN ('reserved','unknown') THEN reserved_usd ELSE 0 END),0)";
 
     public BigDecimal spent(Instant now, String keyId) {

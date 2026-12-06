@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import InvestigationRegion from './InvestigationRegion';
-import { count, date, Notice, Panel, Table, useResource } from './ui';
+import { count, date, money, Notice, Panel, Table, useResource } from './ui';
 import { openRequestScope } from './search';
 import { quotaLabel } from './quota';
 
@@ -13,14 +13,17 @@ interface Window {
   source: string | null; freshness: string; startsAt: string | null; gatewayThrough: string | null;
   requests: number | null; usageObserved: number | null; usageComplete: number | null; reportedTokens: number | null; members: Member[];
 }
-interface Report { generatedAt: string; outsideUsage: string; windows: Window[] }
+interface ApiKeyRow { keyId: string | null; name: string | null; purpose: string | null; memberName: string | null; calls: number; failedCalls: number; spentUsd: number; weeklyBudgetUsd: number | null; lastCallAt: string | null }
+interface ApiKeyUsage { weekStart: string; weekEnd: string; weeklyCapUsd: number | null; calls: number; failedCalls: number; spentUsd: number; keys: ApiKeyRow[] }
+interface Report { generatedAt: string; outsideUsage: string; windows: Window[]; apiKey: ApiKeyUsage | null }
+const purposes: Record<string, string> = { member_fallback: 'Fallback for member traffic', member_direct: 'Direct API access', session_summary: 'Session summaries' };
 const percent = (value: number | null) => value == null ? 'Unknown' : count(value) + '%';
 
 export default function QuotaUsage({ provider, revision, compact = false }: { provider: string; revision: number; compact?: boolean }) {
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider, refresh: String(revision) }));
   const [search, setSearch] = useState('');
   return <Panel title={compact ? "Codex session & weekly limits" : "Session & weekly limits"}>
-    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. If Codex hasn’t reported a five-hour session window, it shows Unknown.</p> : <>
+    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. A Codex plan with only a weekly limit shows its five-hour window as not part of the plan.</p> : <>
     <p className="cu-muted">Provider-reported account usage and member activity in the corresponding reset windows. These windows are independent of the filters in Member usage.</p>
     <Notice>Outside usage is unknown. A member’s gateway share measures reported tokens, not their percentage of the provider’s allowance. Model weighting, missing usage and activity outside this gateway prevent exact attribution.</Notice>
     <p className="cu-muted">The all-models weekly limit and Fable weekly limit are independent observations. Do not add their percentages. The Fable breakdown includes only recognized Fable requests.</p>
@@ -30,6 +33,7 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
       <div className="cu-grid cu-quota-windows">{resource.data.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
+      {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}
       {!compact && <p className="cu-muted">Gateway totals read at {date(resource.data.generatedAt)}. Refresh reads stored data; it does not contact providers. Recorded tokens include input, output, cache creation and cache reads. Partial records can change as audit processing catches up.</p>}
     </>}</InvestigationRegion>
   </Panel>;
@@ -42,10 +46,11 @@ function QuotaWindow({ window: w, search, compact }: { window: Window; search: s
   const freshness = w.freshness === 'reset_passed' ? 'Historical window · reset passed; current usage unknown'
     : w.freshness === 'stale' ? 'Stale observation · current usage unknown'
     : w.freshness === 'recent' ? 'Recent observation · not a live balance'
-    : w.freshness === 'unavailable' ? 'No observation for this limit · usage and reset unknown' : 'Invalid reset window · member breakdown unavailable';
+    : w.freshness === 'unavailable' ? 'No observation for this limit · usage and reset unknown'
+    : w.freshness === 'not_in_plan' ? 'Not part of this plan · only a weekly limit is reported' : 'Invalid reset window · member breakdown unavailable';
   return <article className="cu-quota-window">
     <div className="cu-bar"><h3>{label}</h3><span className="cu-badge">{w.provider === 'openai' ? 'Codex' : 'Claude'} / {w.account}</span></div>
-    <p className="cu-quota-value">{percent(w.usedPercent)} <span>last reported account usage</span></p>
+    {w.freshness === 'not_in_plan' ? <p className="cu-quota-value">No limit <span>this plan reports no five-hour window</span></p> : <p className="cu-quota-value">{percent(w.usedPercent)} <span>last reported account usage</span></p>}
     {w.usedPercent !== null && <div className="cu-track" role="meter" aria-label={label + ' last reported account usage'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}><span style={{ width: w.usedPercent + '%' }} /></div>}
     <p className="cu-muted">{freshness}</p>
     <dl className="cu-coverage"><div><dt>Provider observation</dt><dd>{date(w.observedAt)}</dd></div><div><dt>Reported reset</dt><dd>{date(w.resetsAt)}</dd></div><div><dt>Source</dt><dd>{w.source === 'codex_headers_v1' ? 'Codex response headers' : w.source === 'upstream_headers_v1' ? 'Upstream response headers' : w.source === 'coder_statusline' ? 'Trusted Coder status line' : w.source || 'Unavailable'}</dd></div></dl>
@@ -62,5 +67,20 @@ function QuotaWindow({ window: w, search, compact }: { window: Window; search: s
       </Table>
       {!w.members.length && <p className="cu-muted">No retained gateway requests in this window. This does not imply zero account usage.</p>}
     </>}
+  </article>;
+}
+
+/** Pay-per-use spend through the OpenAI API key. Shown once the key is used in the current budget week. */
+function ApiKeySpend({ usage }: { usage: ApiKeyUsage }) {
+  const share = usage.weeklyCapUsd ? Math.min(100, 100 * usage.spentUsd / usage.weeklyCapUsd) : null;
+  return <article className="cu-quota-window">
+    <div className="cu-bar"><h3>OpenAI API key · this week</h3><span className="cu-badge">Pay per use</span></div>
+    <p className="cu-quota-value">{money(usage.spentUsd)} <span>{usage.weeklyCapUsd == null ? 'spent · no weekly cap set' : 'of ' + money(usage.weeklyCapUsd) + ' weekly cap'}</span></p>
+    {share !== null && <div className="cu-track" role="meter" aria-label="API key weekly spend" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share)}><span style={{ width: share + '%' }} /></div>}
+    <p className="cu-muted">Budget week {date(usage.weekStart)} – {date(usage.weekEnd)} (UTC, Monday to Monday). Unlike the subscriptions above, every call here is billed. Spend counts settled costs, plus the reserved estimate for calls still in progress.</p>
+    <p>{count(usage.calls)} calls{usage.failedCalls ? ' · ' + count(usage.failedCalls) + ' failed' : ''}</p>
+    <Table headings={['Key', 'Used for', 'Calls', 'Spent / weekly budget', 'Last call']} empty={!usage.keys.length} label="API key spend by key">
+      {usage.keys.map(key => <tr key={key.keyId || 'unknown'}><td>{key.name || 'Unknown key'}{key.memberName && <><br /><span className="cu-muted">{key.memberName}</span></>}</td><td>{purposes[key.purpose || ''] || key.purpose || 'Unknown'}</td><td>{count(key.calls)}{key.failedCalls ? <><br /><span className="cu-muted">{count(key.failedCalls)} failed</span></> : null}</td><td>{money(key.spentUsd)}{key.weeklyBudgetUsd != null && ' / ' + money(key.weeklyBudgetUsd)}</td><td>{date(key.lastCallAt)}</td></tr>)}
+    </Table>
   </article>;
 }
