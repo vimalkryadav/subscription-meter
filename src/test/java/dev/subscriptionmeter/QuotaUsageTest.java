@@ -117,10 +117,8 @@ class QuotaUsageTest {
         jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES('codex-week','openai','codex','seven_day',12,?,?,'codex_headers_v1',TRUE)", Timestamp.from(now.minusSeconds(60)), Timestamp.from(now.plusSeconds(86400)));
         jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES('other-week','openai','codex','seven_day',99,?,?,'other_source',TRUE)", Timestamp.from(now), Timestamp.from(now.plusSeconds(86400)));
         var windows = service.report(now, "openai").windows();
-        assertThat(windows).extracting(QuotaUsageService.Window::bucket).containsExactly("five_hour", "seven_day");
-        // A recent weekly-only report means this plan has no five-hour limit; still no percentage is invented.
-        assertThat(windows.getFirst().freshness()).isEqualTo("not_in_plan");
-        assertThat(windows.getFirst().usedPercent()).isNull();
+        // A recent weekly-only report means this plan has no five-hour limit, so no five-hour window is listed.
+        assertThat(windows).extracting(QuotaUsageService.Window::bucket).containsExactly("seven_day");
         assertThat(windows.getLast().usedPercent()).isEqualByComparingTo("12");
         assertThat(windows.getLast().resetsAt()).isEqualTo(now.plusSeconds(86400));
     }
@@ -207,6 +205,15 @@ class QuotaUsageTest {
     @Test void anOldWeeklyObservationDoesNotProveThereIsNoFiveHourLimit() {
         jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES('codex-week','openai','codex','seven_day',12,?,?,'codex_headers_v1',TRUE)", Timestamp.from(now.minusSeconds(8 * 86400)), Timestamp.from(now.minusSeconds(86400)));
         assertThat(service.report(now, "openai").windows().getFirst().freshness()).isEqualTo("unavailable");
+        assertThat(service.report(now, "openai").windows()).extracting(QuotaUsageService.Window::bucket).containsExactly("five_hour", "seven_day");
+    }
+
+    @Test void aReportedCodexFiveHourWindowIsShown() {
+        for (String bucket : new String[] {"five_hour", "seven_day"})
+            jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES(?,'openai','codex',?,40,?,?,'codex_headers_v1',TRUE)", bucket, bucket, Timestamp.from(now.minusSeconds(60)), Timestamp.from(now.plusSeconds(3600)));
+        var windows = service.report(now, "openai").windows();
+        assertThat(windows).extracting(QuotaUsageService.Window::bucket).containsExactly("five_hour", "seven_day");
+        assertThat(windows.getFirst().usedPercent()).isEqualByComparingTo("40");
     }
 
     void brokerCall(String key, Instant at, String state, int status, String cost, String reserved) {

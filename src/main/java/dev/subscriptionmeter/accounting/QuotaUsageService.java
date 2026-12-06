@@ -75,13 +75,11 @@ public class QuotaUsageService {
             windows.stream().filter(w -> w.provider().equals("openai")).map(Window::account).forEach(codexAccounts::add);
             for (String account : codexAccounts) {
                 // Codex reports every window it has on each response. A recent weekly observation with no five-hour
-                // one means this plan has no five-hour limit, which is different from not knowing.
+                // one means this plan has no five-hour limit, so no five-hour card is shown (not even as unknown).
                 boolean weeklyOnly = windows.stream().anyMatch(w -> w.provider().equals("openai") && w.account().equals(account)
                         && w.bucket().equals("seven_day") && w.observedAt() != null && w.observedAt().isAfter(now.minus(Duration.ofDays(7))))
                         && windows.stream().noneMatch(w -> w.provider().equals("openai") && w.account().equals(account) && !w.bucket().equals("seven_day"));
-                if (weeklyOnly) windows.add(new Window("openai", account, "five_hour", "all_models",
-                        null, null, null, null, "not_in_plan", null, null, null, null, null, null, List.of()));
-                for (String bucket : List.of("five_hour", "seven_day")) addMissing(windows, "openai", account, bucket);
+                for (String bucket : weeklyOnly ? List.of("seven_day") : List.of("five_hour", "seven_day")) addMissing(windows, "openai", account, bucket);
             }
         }
         windows.sort(Comparator.comparing(Window::provider).thenComparing(Window::account).thenComparing(Window::bucket));
