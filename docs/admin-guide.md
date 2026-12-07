@@ -419,7 +419,7 @@ Members can request direct OpenAI-compatible access from **Virtual key**. Admini
 
 Use the portal's base URL (`/gateway/api/v1` on the public edge) with the issued virtual key as `OPENAI_API_KEY`. `GET /models`, `POST /responses`, and `POST /embeddings` are supported. Responses requests accept stateless text input, optional instructions, and streaming; Chat Completions, hosted tools, and stored conversations are not supported. Direct requests are paid immediately and use the broker's per-key limits and shared weekly cap. They do not use Claude or Codex subscription quota. Internal keys and broker admin endpoints are not exposed by this route.
 
-**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows its five-hour window as **Not part of this plan**; refreshing does not poll Codex. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
+**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows no five-hour card; refreshing does not poll Codex. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
 
 
 ### Direct embeddings

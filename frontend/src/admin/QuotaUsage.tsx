@@ -23,7 +23,7 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider, refresh: String(revision) }));
   const [search, setSearch] = useState('');
   return <Panel title={compact ? "Codex session & weekly limits" : "Session & weekly limits"}>
-    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. A Codex plan with only a weekly limit shows its five-hour window as not part of the plan.</p> : <>
+    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. A Codex plan with only a weekly limit shows no five-hour card.</p> : <>
     <p className="cu-muted">Provider-reported account usage and member activity in the corresponding reset windows. These windows are independent of the filters in Member usage.</p>
     <Notice>Outside usage is unknown. A member’s gateway share measures reported tokens, not their percentage of the provider’s allowance. Model weighting, missing usage and activity outside this gateway prevent exact attribution.</Notice>
     <p className="cu-muted">The all-models weekly limit and Fable weekly limit are independent observations. Do not add their percentages. The Fable breakdown includes only recognized Fable requests.</p>
@@ -46,11 +46,10 @@ function QuotaWindow({ window: w, search, compact }: { window: Window; search: s
   const freshness = w.freshness === 'reset_passed' ? 'Historical window · reset passed; current usage unknown'
     : w.freshness === 'stale' ? 'Stale observation · current usage unknown'
     : w.freshness === 'recent' ? 'Recent observation · not a live balance'
-    : w.freshness === 'unavailable' ? 'No observation for this limit · usage and reset unknown'
-    : w.freshness === 'not_in_plan' ? 'Not part of this plan · only a weekly limit is reported' : 'Invalid reset window · member breakdown unavailable';
+    : w.freshness === 'unavailable' ? 'No observation for this limit · usage and reset unknown' : 'Invalid reset window · member breakdown unavailable';
   return <article className="cu-quota-window">
     <div className="cu-bar"><h3>{label}</h3><span className="cu-badge">{w.provider === 'openai' ? 'Codex' : 'Claude'} / {w.account}</span></div>
-    {w.freshness === 'not_in_plan' ? <p className="cu-quota-value">No limit <span>this plan reports no five-hour window</span></p> : <p className="cu-quota-value">{percent(w.usedPercent)} <span>last reported account usage</span></p>}
+    <p className="cu-quota-value">{percent(w.usedPercent)} <span>last reported account usage</span></p>
     {w.usedPercent !== null && <div className="cu-track" role="meter" aria-label={label + ' last reported account usage'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}><span style={{ width: w.usedPercent + '%' }} /></div>}
     <p className="cu-muted">{freshness}</p>
     <dl className="cu-coverage"><div><dt>Provider observation</dt><dd>{date(w.observedAt)}</dd></div><div><dt>Reported reset</dt><dd>{date(w.resetsAt)}</dd></div><div><dt>Source</dt><dd>{w.source === 'codex_headers_v1' ? 'Codex response headers' : w.source === 'upstream_headers_v1' ? 'Upstream response headers' : w.source === 'coder_statusline' ? 'Trusted Coder status line' : w.source || 'Unavailable'}</dd></div></dl>
