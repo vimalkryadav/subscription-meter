@@ -49,6 +49,11 @@
         uri strip_prefix /gateway
         reverse_proxy app:8180
     }
+    handle /browser/* {
+        reverse_proxy browser-relay:8191 {
+            flush_interval -1
+        }
+    }
     handle {
         respond "Not found" 404
     }

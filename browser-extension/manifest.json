@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Control Usage Browser",
+  "version": "0.1.0",
+  "description": "Lets your own agents (Claude Code, Codex, or any MCP client) use tabs you share in this Chrome, through your Control Usage relay.",
+  "minimum_chrome_version": "125",
+  "permissions": ["debugger", "tabs", "tabGroups", "storage", "alarms"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Control Usage Browser" },
+  "options_page": "options.html",
+  "icons": { "128": "icon128.png" }
+}

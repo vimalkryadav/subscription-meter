@@ -12,6 +12,9 @@ The dashboard's **Admin guide & MCP** page provides searchable sections and Mark
 The same source is maintained in the [detailed administrator guide](docs/admin-guide.md)
 and [MCP setup/tool reference](docs/mcp-guide.md).
 
+The [browser relay](docs/browser-relay.md) lets members' own agents (Claude Code, Codex or any MCP client)
+use tabs they share in their Chrome on any of their laptops, through `browser-extension/`.
+
 The local TypeScript MCP bridge in `mcp/` provides reporting tools and optional administrative
 actions through the existing HTTPS admin APIs. It uses a private, origin-bound, expiring admin
 session; sensitive capture access is separately enabled. It issues no member/provider credentials,

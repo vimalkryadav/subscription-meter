@@ -16,4 +16,6 @@ git merge-base --is-ancestor "$release_sha" origin/main
 git checkout --detach "$release_sha"
 export CONTROL_USAGE_RUNTIME_ROOT=/home/coder/subscription-meter
 export CONTROL_USAGE_DOCKER_SUDO=1
-exec python3 scripts/blue_green.py --sha "$release_sha" --image "$release_image"
+python3 scripts/blue_green.py --sha "$release_sha" --image "$release_image"
+# The shared browser relay follows the active release, restarting only when its code changed.
+python3 scripts/deploy_browser_relay.py --sha "$release_sha" --image "$release_image"

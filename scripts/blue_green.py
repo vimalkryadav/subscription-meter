@@ -49,7 +49,7 @@ def prepare_image(image,sha,require_audit_contract=False):
 
 def run(args, **kwargs):
     if args and args[0]=="docker" and os.environ.get("CONTROL_USAGE_DOCKER_SUDO")=="1":
-        names="BLUE_IMAGE,BLUE_RELEASE,GREEN_IMAGE,GREEN_RELEASE,AUDIT_WORKER_IMAGE,BROKER_IMAGE,METER_AUDIT_TRANSPORT,METER_AUDIT_KAFKA_BOOTSTRAP_SERVERS,METER_AUDIT_KAFKA_TOPIC,METER_AUDIT_KAFKA_GROUP,METER_AUDIT_KAFKA_PARTITIONS"
+        names="BLUE_IMAGE,BLUE_RELEASE,GREEN_IMAGE,GREEN_RELEASE,AUDIT_WORKER_IMAGE,BROKER_IMAGE,BROWSER_RELAY_IMAGE,METER_AUDIT_TRANSPORT,METER_AUDIT_KAFKA_BOOTSTRAP_SERVERS,METER_AUDIT_KAFKA_TOPIC,METER_AUDIT_KAFKA_GROUP,METER_AUDIT_KAFKA_PARTITIONS"
         args=["sudo","-n","--preserve-env="+names,*args]
     return subprocess.run(args, cwd=ROOT, check=True, text=True, **kwargs)
 
@@ -123,9 +123,28 @@ def render_config(template, color, sha):
         text, count = re.subn(pattern, add_route, text)
         if count != 1:
             raise ValueError("Missing or ambiguous gateway matcher; review edge configuration")
+    text = with_browser_route(text)
     if "reverse_proxy app-"+color+":8180" not in text or "/releases/"+sha+"/index.html" not in text:
         raise ValueError("Unrecognized Caddy template; review manually")
     return text
+
+
+BROWSER_ROUTE = """    handle /browser/* {
+        reverse_proxy browser-relay:8191 {
+            flush_interval -1
+        }
+    }
+"""
+
+
+def with_browser_route(text):
+    """The shared browser relay sits beside the app; add its route once, ahead of the catch-all."""
+    if "handle /browser/*" in text:
+        return text
+    catch_all = "    handle {\n        respond \"Not found\" 404"
+    if text.count(catch_all) != 1:
+        raise ValueError("Missing or ambiguous catch-all route; review edge configuration")
+    return text.replace(catch_all, BROWSER_ROUTE + catch_all)
 
 
 def install_assets(image, sha):
