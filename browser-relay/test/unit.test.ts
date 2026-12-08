@@ -87,3 +87,24 @@ it('reads bearer keys and hashes them like the gateway', () => {
   assert.equal(bearer('Basic abc'), null);
   assert.equal(keyHash('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
+
+it('names public relays with https in the download, local ones with http', async () => {
+  const { Relay } = await import('../src/relay.js');
+  const { StaticMemberAuth } = await import('../src/auth.js');
+  const { MemoryAudit } = await import('../src/audit.js');
+  const { resolve } = await import('node:path');
+  const { inflateRawSync } = await import('node:zlib');
+  const relay = new Relay({ port: 0, host: '127.0.0.1', auth: new StaticMemberAuth({}), audit: new MemoryAudit(), extensionDir: resolve(import.meta.dirname, '../../../browser-extension') });
+  const port = await relay.start();
+  try {
+    const config = async (host?: string) => {
+      const zip = Buffer.from(await (await fetch(`http://127.0.0.1:${port}/browser/extension.zip`, { headers: host ? { 'x-forwarded-host': host, 'x-forwarded-proto': 'http' } : {} })).arrayBuffer());
+      const at = zip.indexOf('control-usage-browser/config.json');
+      const start = at + 'control-usage-browser/config.json'.length, size = zip.readUInt32LE(at - 30 + 18);
+      void inflateRawSync;
+      return JSON.parse(zip.subarray(start, start + size).toString());
+    };
+    assert.equal((await config('team.trycloudflare.com')).relayUrl, 'https://team.trycloudflare.com/browser');
+    assert.equal((await config()).relayUrl, `http://127.0.0.1:${port}/browser`);
+  } finally { await relay.stop(); }
+});

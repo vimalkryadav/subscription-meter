@@ -103,7 +103,10 @@ export class Relay {
     if (path === this.base + '/extension.zip' && req.method === 'GET' && this.options.extensionDir) {
       // The download names this relay, so a member only adds their key and a browser name.
       const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim();
-      const proto = String(req.headers['x-forwarded-proto'] ?? 'http').split(',')[0].trim() === 'https' ? 'https' : 'http';
+      // Behind the tunnel the edge itself is plain http, so forwarded headers say http. Public hostnames
+      // are always reached over https; only loopback and bare addresses (local runs) use http.
+      const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|\d+\.\d+\.\d+\.\d+)(:\d+)?$/.test(host);
+      const proto = local ? 'http' : 'https';
       const config = /^[A-Za-z0-9.:[\]-]+$/.test(host) ? { relayUrl: `${proto}://${host}${this.base}` } : {};
       const zip = zipFolder(this.options.extensionDir, { 'config.json': JSON.stringify(config, null, 2) + '\n' });
       res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="control-usage-browser.zip"', 'cache-control': 'no-store' });
