@@ -61,6 +61,7 @@ public class RoutingController {
             row.put("priority", d.priority()); row.put("weight", d.weight()); row.put("enabled", d.enabled());
             row.put("maxConcurrency", d.maxConcurrency()); row.put("contextWindowTokens", d.contextWindowTokens());
             row.put("credentialFile", d.credentialFile()); row.put("seeded", DeploymentRegistry.SEEDED.contains(d.id()));
+            row.put("reservedFor", d.reservedFor());
             row.put("connected", d.broker() || d.anthropic() || clients.openai(d).available());
             row.put("usedPercent", balancer.usedPercent(d, now));
             row.put("inFlight", h.inFlight()); row.put("firstByteMs", h.ttfbMs() == null ? null : Math.round(h.ttfbMs()));
@@ -111,17 +112,20 @@ public class RoutingController {
 
     public record DeploymentInput(@NotBlank @Size(max = 100) String name, @NotBlank String kind, @NotBlank String account,
                                   @NotNull Integer priority, @NotNull Integer weight, @NotNull Boolean enabled,
-                                  Integer maxConcurrency, Integer contextWindowTokens, String credentialFile) {}
+                                  Integer maxConcurrency, Integer contextWindowTokens, String credentialFile,
+                                  @Pattern(regexp = "[0-9a-f-]{36}") String reservedFor) {}
 
     private Map<String, Object> save(String id, DeploymentInput in, boolean creating, HttpServletRequest request) {
         var d = new Deployment(id, in.name().strip(), in.kind(), in.account(), in.priority(), in.weight(), in.enabled(),
-                in.maxConcurrency(), in.contextWindowTokens(), in.credentialFile() == null || in.credentialFile().isBlank() ? null : in.credentialFile().strip());
+                in.maxConcurrency(), in.contextWindowTokens(), in.credentialFile() == null || in.credentialFile().isBlank() ? null : in.credentialFile().strip(),
+                in.reservedFor() == null || in.reservedFor().isBlank() ? null : in.reservedFor());
         try { registry.save(d, creating, actor(request)); }
         catch (DeploymentRegistry.Invalid e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
         var details = new LinkedHashMap<String, Object>();
         details.put("kind", d.kind()); details.put("account", d.account()); details.put("priority", d.priority()); details.put("weight", d.weight());
         details.put("enabled", d.enabled()); details.put("maxConcurrency", d.maxConcurrency()); details.put("contextWindowTokens", d.contextWindowTokens());
         details.put("hasExtraCredentials", d.credentialFile() != null);
+        details.put("reservedFor", d.reservedFor());
         audit.record(request, creating ? "routing.deployment.create" : "routing.deployment.update", id, details);
         return status();
     }

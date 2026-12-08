@@ -134,7 +134,7 @@ public class FallbackRouter {
         String sessionKey = member == null || session == null ? null : member + ":" + session;
         String assigned = explicit ? null : state.assignment(sessionKey, now);
         String strategy = RoutingPolicy.STRATEGIES.contains(s.strategy()) ? s.strategy() : "claude_first";
-        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, body.length / 4, assigned), strategy,
+        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, body.length / 4, assigned, member), strategy,
                 d -> new RoutingPolicy.Signals(health.view(d.id()), env.usedPercent(d, now), env.servesModel(d, upstreamModel)), now)
                 .stream().filter(d -> !d.broker() || member != null).toList();
 
