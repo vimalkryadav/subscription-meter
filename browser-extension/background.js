@@ -85,7 +85,7 @@ async function share(tabId) {
 async function unshare(tabId) {
   if (!shared.has(tabId)) return;
   shared.delete(tabId);
-  if (attached.delete(tabId)) await chrome.debugger.detach({ tabId }).catch(() => undefined);
+  if (attached.delete(tabId)) { await chrome.debugger.detach({ tabId }).catch(() => undefined); await rememberAttached(); }
   send({ method: 'tabs.removed', params: { tabId } });
   await refreshBadge();
 }
@@ -133,7 +133,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 });
 chrome.debugger.onDetach.addListener((source, reason) => {
   if (source.tabId === undefined) return;
-  attached.delete(source.tabId);
+  if (attached.delete(source.tabId)) void rememberAttached();
   send({ method: 'debugger.detached', params: { tabId: source.tabId, reason } });
 });
 
@@ -141,19 +141,37 @@ function requireShared(tabId) {
   if (typeof tabId !== 'number' || !shared.has(tabId)) throw new Error('This tab is not shared with the agent (it is not in the Agent tab group).');
 }
 
+// One attach per tab at a time: the relay may ask twice for a new tab (it opened it, and it joined the group).
+const attaching = new Map();
 async function attach(target) {
   requireShared(target?.tabId);
-  if (attached.has(target.tabId)) return {};
-  try {
-    await chrome.debugger.attach({ tabId: target.tabId }, '1.3');
-  } catch (e) {
-    // Still attached from before a service-worker restart: take it over again.
-    if (!/already attached/i.test(String(e?.message))) throw e;
-    await chrome.debugger.detach({ tabId: target.tabId }).catch(() => undefined);
-    await chrome.debugger.attach({ tabId: target.tabId }, '1.3');
+  const tabId = target.tabId;
+  if (attached.has(tabId)) return {};
+  let pending = attaching.get(tabId);
+  if (!pending) {
+    pending = attachOnce(tabId).finally(() => attaching.delete(tabId));
+    attaching.set(tabId, pending);
   }
-  attached.add(target.tabId);
+  await pending;
   return {};
+}
+
+async function attachOnce(tabId) {
+  try {
+    await chrome.debugger.attach({ tabId }, '1.3');
+  } catch (e) {
+    if (!/already attached/i.test(String(e?.message))) throw e;
+    // Attached by this extension before its service worker restarted: reuse that attachment.
+    const { attachedTabs = [] } = await chrome.storage.session.get('attachedTabs');
+    if (!attachedTabs.includes(tabId)) throw new Error('Another debugger (DevTools or another extension) is attached to this tab. Close it and try again.');
+  }
+  attached.add(tabId);
+  await rememberAttached();
+}
+
+/** Survives service-worker restarts (not browser restarts, which end every attachment anyway). */
+function rememberAttached() {
+  return chrome.storage.session.set({ attachedTabs: [...attached] });
 }
 
 const handlers = {
