@@ -69,5 +69,15 @@ class DeployBrowserRelayTest(unittest.TestCase):
             self.run_deploy(["healthy"])
 
 
+class SudoEnvironmentTest(unittest.TestCase):
+    def test_sudo_keeps_the_relay_image_variable(self):
+        calls = []
+        with mock.patch.dict(relay.bg.os.environ, {"CONTROL_USAGE_DOCKER_SUDO": "1"}), \
+             mock.patch.object(relay.bg.subprocess, "run", side_effect=lambda args, **kw: calls.append(args)):
+            relay.bg.run(["docker", "compose", "up"])
+        preserved = [a for a in calls[0] if a.startswith("--preserve-env=")][0]
+        self.assertIn("BROWSER_RELAY_IMAGE", preserved.split("=", 1)[1].split(","))
+
+
 if __name__ == "__main__":
     unittest.main()
