@@ -15,7 +15,22 @@ interface Window {
 }
 interface ApiKeyRow { keyId: string | null; name: string | null; purpose: string | null; memberName: string | null; calls: number; failedCalls: number; spentUsd: number; weeklyBudgetUsd: number | null; lastCallAt: string | null }
 interface ApiKeyUsage { weekStart: string; weekEnd: string; weeklyCapUsd: number | null; calls: number; failedCalls: number; spentUsd: number; keys: ApiKeyRow[] }
-interface Report { generatedAt: string; outsideUsage: string; windows: Window[]; apiKey: ApiKeyUsage | null }
+interface Account { provider: string; account: string; name: string; reservedFor: string | null }
+interface Report { generatedAt: string; outsideUsage: string; windows: Window[]; apiKey: ApiKeyUsage | null; accounts?: Account[] }
+
+/** Windows grouped per account, in routing order; accounts seen only in observations follow. */
+function byAccount(report: Report) {
+  const key = (provider: string, account: string) => provider + '/' + account;
+  const known = new Map((report.accounts ?? []).map(a => [key(a.provider, a.account), a]));
+  const groups = new Map<string, { info: Account; windows: Window[] }>();
+  for (const a of report.accounts ?? []) groups.set(key(a.provider, a.account), { info: a, windows: [] });
+  for (const w of report.windows) {
+    const k = key(w.provider, w.account);
+    if (!groups.has(k)) groups.set(k, { info: known.get(k) ?? { provider: w.provider, account: w.account, name: w.account, reservedFor: null }, windows: [] });
+    groups.get(k)!.windows.push(w);
+  }
+  return [...groups.values()].filter(g => g.windows.length);
+}
 const purposes: Record<string, string> = { member_fallback: 'Fallback for member traffic', member_direct: 'Direct API access', session_summary: 'Session summaries' };
 const percent = (value: number | null) => value == null ? 'Unknown' : count(value) + '%';
 
@@ -32,7 +47,10 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
     <Notice error>{resource.error}</Notice>
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
-      <div className="cu-grid cu-quota-windows">{resource.data.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
+      {byAccount(resource.data).map(group => <section key={group.info.provider + '/' + group.info.account}>
+        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor && <span className="cu-badge">Only for {group.info.reservedFor}</span>}</div>
+        <div className="cu-grid cu-quota-windows">{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
+      </section>)}
       {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}
       {!compact && <p className="cu-muted">Gateway totals read at {date(resource.data.generatedAt)}. Refresh reads stored data; it does not contact providers. Recorded tokens include input, output, cache creation and cache reads. Partial records can change as audit processing catches up.</p>}
     </>}</InvestigationRegion>

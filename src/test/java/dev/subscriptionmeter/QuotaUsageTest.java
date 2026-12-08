@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class QuotaUsageTest {
     final Instant now = Instant.parse("2026-11-08T12:00:00Z");
@@ -110,7 +111,9 @@ class QuotaUsageTest {
         assertThat(windows.stream().filter(w -> w.account().equals("primary")).findFirst().orElseThrow().usedPercent()).isEqualByComparingTo("20");
         assertThat(service.report(now, "openai").windows()).hasSize(2).allSatisfy(w -> assertThat(w.freshness()).isEqualTo("unavailable"));
         jdbc.update("DELETE FROM provider_quota_snapshots");
-        assertThat(service.report(now, "anthropic").windows()).isEmpty();
+        // The connected primary account stays listed, with every limit unknown rather than invented.
+        assertThat(service.report(now, "anthropic").windows()).extracting(w -> w.account() + "/" + w.bucket() + "/" + w.freshness())
+                .containsExactlyInAnyOrder("primary/five_hour/unavailable", "primary/seven_day/unavailable");
     }
 
     @Test void reportsCodexWeeklyWithoutInventingAFiveHourLimit() {
@@ -242,5 +245,18 @@ class QuotaUsageTest {
         assertThat(alice.spentUsd()).isEqualByComparingTo("1.75");
         assertThat(alice.weeklyBudgetUsd()).isEqualByComparingTo("10");
         assertThat(service.report(now, "anthropic").apiKey()).isNull();
+    }
+
+    @Test void everyConnectedClaudeAccountIsListedWithItsNameAndReservation() {
+        jdbc.update("INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,credential_file,reserved_for,updated_by) VALUES('claude-second','Second Claude','anthropic','claude-second',1,100,TRUE,'/run/control-usage-extra/claude-second','alice','test')");
+        var report = service.report(now, "");
+        assertThat(report.windows()).filteredOn(w -> w.account().equals("claude-second"))
+                .extracting(QuotaUsageService.Window::bucket, QuotaUsageService.Window::freshness)
+                .containsExactlyInAnyOrder(tuple("five_hour", "unavailable"), tuple("seven_day", "unavailable"));
+        assertThat(report.accounts()).filteredOn(a -> a.account().equals("claude-second"))
+                .extracting(QuotaUsageService.Account::name, QuotaUsageService.Account::reservedFor).containsExactly(tuple("Second Claude", "Alice"));
+        assertThat(report.accounts()).filteredOn(a -> a.account().equals("primary")).extracting(QuotaUsageService.Account::reservedFor).containsExactly((String) null);
+        jdbc.update("UPDATE routing_deployments SET enabled=FALSE WHERE id='claude-second'");
+        assertThat(service.report(now, "anthropic").windows()).noneMatch(w -> w.account().equals("claude-second"));
     }
 }
