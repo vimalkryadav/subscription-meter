@@ -129,7 +129,7 @@ function DeploymentForm({ existing, members, busy, onSave, onCancel }: { existin
       <label>Context window, tokens (empty = unknown)<input type="number" min="1000" max="10000000" value={context} onChange={e => setContext(e.target.value)} /></label>
       {!(existing?.seeded) && existing?.kind !== 'broker' && <label>Credential file<input required={!existing} pattern="/run/control-usage-extra/[A-Za-z0-9._-]+" value={credential} onChange={e => setCredential(e.target.value)} placeholder="/run/control-usage-extra/claude-team-2" /></label>}
       {reservable && <Select label="Who may use it" value={reservedFor} onChange={setReservedFor} items={[{ value: '', label: 'Everyone (shared)' },
-        ...members.filter(m => m.active || m.id === reservedFor).map(m => ({ value: m.id, label: 'Only ' + m.name + ', after the shared account runs out' }))]} />}
+        ...members.filter(m => m.active || m.id === reservedFor).map(m => ({ value: m.id, label: 'Only ' + m.name + ': used first for them, shared accounts after its limit' }))]} />}
       <div className="cu-bar"><button className="cu-primary" disabled={busy}>{existing ? 'Save deployment' : 'Add deployment'}</button><button type="button" onClick={onCancel}>Cancel</button></div>
     </form></Panel>;
 }
