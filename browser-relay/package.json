@@ -1,0 +1,26 @@
+{
+  "name": "@control-usage/browser-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13.0" },
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "node dist/server.js",
+    "test": "npm run build && node --test --test-concurrency=1 dist/test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/mcp": "0.0.86",
+    "playwright": "1.66.0-alpha-2026-11-18",
+    "playwright-core": "1.66.0-alpha-2026-11-18",
+    "pg": "8.23.1",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/pg": "8.23.1",
+    "@types/ws": "8.18.2",
+    "typescript": "7.0.2"
+  }
+}

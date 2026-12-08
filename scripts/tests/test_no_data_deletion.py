@@ -7,7 +7,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-CAPTURED = r'(requests|request_details|request_events|gateway_access|audit_operations|capture_blobs)'
+CAPTURED = r'(requests|request_details|request_events|gateway_access|audit_operations|capture_blobs|browser_events)'
 PATTERNS = [
     re.compile(r'add_retention_policy', re.I),
     re.compile(r'drop_chunks', re.I),

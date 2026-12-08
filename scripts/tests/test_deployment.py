@@ -215,6 +215,17 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             deploy.render_config(template.replace("method POST", "method GET"), "green", "a" * 40)
 
+    def test_browser_relay_route_is_added_once_before_the_catch_all(self):
+        deploy = load("blue_green")
+        template = (ROOT / "deploy/public-gateway.Caddyfile").read_text()
+        without = template.replace(deploy.BROWSER_ROUTE, "")
+        self.assertNotIn("/browser/*", without)
+        render = deploy.render_config(deploy.render_config(without, "green", "a" * 40), "blue", "b" * 40)
+        self.assertEqual(render.count("handle /browser/*"), 1)
+        self.assertEqual(render.count("reverse_proxy browser-relay:8191"), 1)
+        self.assertLess(render.index("handle /browser/*"), render.index('respond "Not found" 404'))
+        self.assertEqual(deploy.render_config(template, "green", "a" * 40).count("handle /browser/*"), 1)
+
     def test_bootstrap_only_pauses_new_gateway_and_auth_routes(self):
         bootstrap=load("bootstrap_blue_green")
         initial=(ROOT/"deploy/public-gateway.Caddyfile").read_text()

@@ -24,3 +24,5 @@ frontend/node_modules/
 
 mcp/node_modules/
 mcp/dist/
+browser-relay/node_modules/
+browser-relay/dist/

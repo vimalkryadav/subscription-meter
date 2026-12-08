@@ -1,3 +1,8 @@
 *
 !target/
 !target/subscription-meter-0.1.0.jar
+!browser-relay/
+browser-relay/node_modules/
+browser-relay/dist/
+browser-relay/test/
+!browser-extension/

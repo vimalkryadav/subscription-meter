@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; --ok: #15803d; --bad: #b91c1c; --muted: #6b7280; font: 13px/1.45 system-ui, sans-serif; }
+body { margin: 0; padding: 14px; min-width: 300px; }
+h1 { font-size: 15px; margin: 0 0 8px; }
+p { margin: 6px 0; }
+.muted { color: var(--muted); }
+.state { font-weight: 600; }
+.state.connected { color: var(--ok); }
+.state.error, .state.unconfigured { color: var(--bad); }
+button { font: inherit; padding: 6px 10px; margin: 4px 6px 0 0; cursor: pointer; }
+label { display: block; margin: 10px 0 2px; font-weight: 600; }
+input { font: inherit; width: 100%; box-sizing: border-box; padding: 6px; }
+main { max-width: 560px; }

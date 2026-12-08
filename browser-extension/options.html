@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Control Usage Browser settings</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+  <h1>Control Usage Browser</h1>
+  <p class="muted">Connect this Chrome to your relay. Your agents (Claude Code, Codex, or any MCP client using your member key) can then use the tabs you put in the “Agent” tab group, and nothing else.</p>
+  <form id="form">
+    <label for="relayUrl">Relay address</label>
+    <input id="relayUrl" required placeholder="https://your-platform-host/browser" autocomplete="off">
+    <label for="key">Member key</label>
+    <input id="key" type="password" required autocomplete="off" placeholder="The same key Claude Code uses with the gateway">
+    <label for="name">Name for this browser</label>
+    <input id="name" required maxlength="60" placeholder="Work laptop">
+    <p><button type="submit">Save and connect</button> <span id="saved" class="muted"></span></p>
+  </form>
+  <p class="muted">This browser’s id: <code id="deviceId"></code></p>
+  <script src="options.js" type="module"></script>
+</main></body></html>

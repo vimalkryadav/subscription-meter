@@ -84,6 +84,34 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 310s
+  # Lets members' own agents use tabs they share in their Chrome (browser-extension/). Shared service:
+  # scripts/deploy_browser_relay.py updates it after a release only when its code changed.
+  browser-relay:
+    image: ${BROWSER_RELAY_IMAGE:-control-usage-unconfigured}
+    profiles: [browser]
+    restart: unless-stopped
+    working_dir: /relay
+    entrypoint: [node, /relay/dist/server.js]
+    environment:
+      PGHOST: timescaledb
+      PGDATABASE: meter
+      PGUSER: meter
+      PGPASSWORD: ${DATABASE_PASSWORD:?Run scripts/bootstrap.py first}
+      RELAY_PORT: "8191"
+      RELAY_EXTENSION_DIR: /relay/extension
+      HOME: /tmp
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8191/browser/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    mem_limit: 768m
+    cpus: "1.0"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 20s
 secrets:
   deploy-token: {file: ./secrets/deploy-token}
   # Real OpenAI key: mounted only into openai-broker. Empty disables OpenAI calls.

@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head>
+<body>
+  <h1>Control Usage Browser</h1>
+  <p><span id="state" class="state">…</span> <span id="detail" class="muted"></span></p>
+  <p id="member" class="muted"></p>
+  <p id="tabs" class="muted"></p>
+  <div>
+    <button id="share">Share this tab</button>
+    <button id="unshare" hidden>Stop sharing this tab</button>
+  </div>
+  <div>
+    <button id="reconnect">Reconnect</button>
+    <button id="options">Settings</button>
+  </div>
+  <p id="error" class="state error"></p>
+  <p class="muted">Agents only see tabs in the green “Agent” tab group. Drag a tab out of the group to take it back.</p>
+  <script src="popup.js" type="module"></script>
+</body></html>
