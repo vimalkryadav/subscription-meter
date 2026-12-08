@@ -72,17 +72,23 @@ class RoutingPolicyTest {
         assertThat(ids(RoutingPolicy.order(List.of(shared, mine, key), new RoutingPolicy.Request(false, 10, "mine", "m2"), "balanced", claudeOut, NOW))).containsExactly("key");
     }
 
-    @Test void itsMemberUsesItOnlyAfterTheSharedAccountOfTheSameKind() {
+    @Test void itsMemberUsesItFirstAndTheSharedAccountsOnlyWhenItCannotServe() {
         var shared = dep("claude", "anthropic", 1, 100); var codex = dep("codex", "codex", 1, 100); var mine = reserved("mine", "m1");
+        var key = dep("key", "broker", 2, 100);
         var request = new RoutingPolicy.Request(false, 10, null, "m1");
-        // The reserved account is fresh and the shared one half used: still the shared one first, the reserved one right after it.
-        java.util.function.Function<Deployment, RoutingPolicy.Signals> halfUsed = d -> new RoutingPolicy.Signals(IDLE, d == shared ? 50.0 : d == codex ? 90.0 : 0.0, true);
-        assertThat(ids(RoutingPolicy.order(List.of(mine, codex, shared), request, "balanced", halfUsed, NOW))).containsExactly("claude", "mine", "codex");
-        // Even a session already on the reserved account goes back to the shared one while it can serve.
-        assertThat(ids(RoutingPolicy.order(List.of(mine, codex, shared), new RoutingPolicy.Request(false, 10, "mine", "m1"), "balanced", halfUsed, NOW)))
-                .containsExactly("claude", "mine", "codex");
-        // Shared Claude out of quota: the reserved account competes on its own merits, ahead of a busier Codex.
-        java.util.function.Function<Deployment, RoutingPolicy.Signals> claudeOut = d -> new RoutingPolicy.Signals(IDLE, d == shared ? 100.0 : d == codex ? 60.0 : 5.0, true);
-        assertThat(ids(RoutingPolicy.order(List.of(mine, codex, shared), request, "balanced", claudeOut, NOW))).containsExactly("mine", "codex");
+        // Even when it is busier than the shared accounts, the reserved account comes first.
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> mostlyUsed = d -> new RoutingPolicy.Signals(IDLE, d == mine ? 90.0 : 5.0, true);
+        assertThat(ids(RoutingPolicy.order(List.of(shared, codex, mine, key), request, "balanced", mostlyUsed, NOW))).containsExactly("mine", "claude", "codex", "key");
+        // A session already on a shared account still goes back to the reserved one.
+        assertThat(ids(RoutingPolicy.order(List.of(shared, codex, mine), new RoutingPolicy.Request(false, 10, "claude", "m1"), "balanced", mostlyUsed, NOW)))
+                .first().isEqualTo("mine");
+        // Out of quota: the shared accounts take over, then the API key.
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> exhausted = d -> new RoutingPolicy.Signals(IDLE, d == mine ? 100.0 : 5.0, true);
+        assertThat(ids(RoutingPolicy.order(List.of(shared, codex, mine, key), request, "balanced", exhausted, NOW))).containsExactly("claude", "codex", "key");
+        // At its concurrency cap it waits behind the shared accounts instead of blocking.
+        var capped = new Deployment("mine", "mine", "anthropic", "mine", 1, 100, true, 1, null, "/run/control-usage-extra/mine", "m1");
+        var busy = new DeploymentHealth.View(1, null, 0, Instant.EPOCH, Instant.EPOCH, null);
+        assertThat(ids(RoutingPolicy.order(List.of(shared, capped), request, "balanced", d -> new RoutingPolicy.Signals(d == capped ? busy : IDLE, 0.0, true), NOW)))
+                .containsExactly("claude", "mine");
     }
 }

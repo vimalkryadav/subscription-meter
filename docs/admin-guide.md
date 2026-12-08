@@ -410,7 +410,7 @@ Health (in flight, rolling time to first byte and error rate, cooldowns, quota b
 
 Each account gets its own account label, so its quota observations, ledger attribution and health are tracked separately. Primary deployments can be disabled but not removed.
 
-**Reserving an account for one member.** Set **Who may use it** on an extra account to one member. No other member is ever routed to it, even when every shared account is out of quota. That member keeps using the shared account of the same kind while it can serve; the reserved account is tried straight after it, so a quota refusal, cooldown or concurrency limit on the shared account moves their requests to the reserved one. Once the shared account can serve again, their sessions move back. The primary accounts and the OpenAI API key cannot be reserved.
+**Reserving an account for one member.** Set **Who may use it** on an extra account to one member. No other member is ever routed to it, even when every shared account is out of quota. That member's requests go to the reserved account first; only when it is out of quota, cooling down after errors or at its concurrency limit do they go to the shared accounts (and, last, the OpenAI API key). Once it can serve again, their sessions move back to it. The primary accounts and the OpenAI API key cannot be reserved.
 
 
 ### Workspace overview and leaderboard

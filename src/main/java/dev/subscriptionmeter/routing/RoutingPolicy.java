@@ -64,26 +64,17 @@ public final class RoutingPolicy {
         Comparator<Deployment> tiebreak = Comparator.comparing((Deployment d) -> !d.anthropic()).thenComparing(Deployment::id);
         var comparator = byPriority.thenComparing(notSaturated).thenComparing(assignedFirst).thenComparing(claudeFirst).thenComparing(byScore).thenComparing(tiebreak);
         candidates.sort(comparator);
-        return holdBackReserved(candidates, saturated);
+        return reservedFirst(candidates, saturated);
     }
 
     /**
-     * A member's reserved account is their overflow: while a shared account of the same kind can serve,
-     * the reserved one is tried only right after it (so a quota refusal moves straight on to it). Once
-     * no shared account of that kind can serve, it keeps its place by the strategy.
+     * A member's reserved account is theirs first: it leads their order whenever it can serve, and the
+     * shared accounts are tried only once it is out of quota, cooling down or busy.
      */
-    private static List<Deployment> holdBackReserved(List<Deployment> sorted, Set<String> saturated) {
-        var result = new ArrayList<>(sorted);
-        for (var r : sorted) {
-            if (!r.reserved()) continue;
-            int lastShared = -1;
-            for (int i = 0; i < result.size(); i++) {
-                var d = result.get(i);
-                if (!d.reserved() && d.kind().equals(r.kind()) && !saturated.contains(d.id())) lastShared = i;
-            }
-            int at = result.indexOf(r);
-            if (lastShared > at) { result.remove(at); result.add(lastShared, r); }
-        }
+    private static List<Deployment> reservedFirst(List<Deployment> sorted, Set<String> saturated) {
+        var first = sorted.stream().filter(d -> d.reserved() && !saturated.contains(d.id())).toList();
+        var result = new ArrayList<>(first);
+        sorted.stream().filter(d -> !first.contains(d)).forEach(result::add);
         return result;
     }
 }
