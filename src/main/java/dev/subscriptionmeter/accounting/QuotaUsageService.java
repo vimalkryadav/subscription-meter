@@ -30,7 +30,9 @@ public class QuotaUsageService {
     public record ApiKeyUsage(Instant weekStart, Instant weekEnd, BigDecimal weeklyCapUsd, long calls, long failedCalls,
                               BigDecimal spentUsd, List<ApiKeyRow> keys) {}
     /** {@code apiKey} is null until the API key has been used in the current budget week. */
-    public record Report(Instant generatedAt, String outsideUsage, List<Window> windows, ApiKeyUsage apiKey) {}
+    /** A routed account: its deployment name and, when reserved, the one member who may use it. */
+    public record Account(String provider, String account, String name, String reservedFor) {}
+    public record Report(Instant generatedAt, String outsideUsage, List<Window> windows, ApiKeyUsage apiKey, List<Account> accounts) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Report report(Instant now, String provider) {
@@ -70,6 +72,11 @@ public class QuotaUsageService {
         for (String account : claudeAccounts) {
             for (String bucket : List.of("seven_day", "seven_day_fable")) addMissing(windows, "anthropic", account, bucket);
         }
+        if (provider.isEmpty() || provider.equals("anthropic")) {
+            // Every connected Claude account is listed, even before its first observation.
+            for (String account : jdbc.queryForList("SELECT account FROM routing_deployments WHERE kind='anthropic' AND enabled=TRUE", String.class))
+                if (!claudeAccounts.contains(account)) for (String bucket : List.of("five_hour", "seven_day")) addMissing(windows, "anthropic", account, bucket);
+        }
         if (provider.isEmpty() || provider.equals("openai")) {
             var codexAccounts = new TreeSet<>(jdbc.queryForList("SELECT account FROM routing_deployments WHERE kind='codex' AND enabled=TRUE", String.class));
             windows.stream().filter(w -> w.provider().equals("openai")).map(Window::account).forEach(codexAccounts::add);
@@ -83,7 +90,11 @@ public class QuotaUsageService {
             }
         }
         windows.sort(Comparator.comparing(Window::provider).thenComparing(Window::account).thenComparing(Window::bucket));
-        return new Report(now, "unknown", windows, provider.isEmpty() || provider.equals("openai") ? apiKey(now) : null);
+        var accounts = jdbc.queryForList("""
+            SELECT CASE WHEN d.kind='anthropic' THEN 'anthropic' ELSE 'openai' END AS provider, d.account, d.name, m.name AS reserved_for
+            FROM routing_deployments d LEFT JOIN members m ON m.id=d.reserved_for WHERE d.kind IN ('anthropic','codex') ORDER BY d.priority, d.id
+            """).stream().map(r -> new Account((String) r.get("provider"), (String) r.get("account"), (String) r.get("name"), (String) r.get("reserved_for"))).toList();
+        return new Report(now, "unknown", windows, provider.isEmpty() || provider.equals("openai") ? apiKey(now) : null, accounts);
     }
 
     private ApiKeyUsage apiKey(Instant now) {
