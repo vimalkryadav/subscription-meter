@@ -29,7 +29,7 @@ public class DeploymentRegistry {
         c = jdbc.queryForList("SELECT * FROM routing_deployments ORDER BY priority, id").stream().map(r -> new Deployment(
                 (String) r.get("id"), (String) r.get("name"), (String) r.get("kind"), (String) r.get("account"),
                 ((Number) r.get("priority")).intValue(), ((Number) r.get("weight")).intValue(), Boolean.TRUE.equals(r.get("enabled")),
-                integer(r.get("max_concurrency")), integer(r.get("context_window_tokens")), (String) r.get("credential_file"))).toList();
+                integer(r.get("max_concurrency")), integer(r.get("context_window_tokens")), (String) r.get("credential_file"), (String) r.get("reserved_for"))).toList();
         cached = c; cachedAt = now;
         return c;
     }
@@ -48,26 +48,29 @@ public class DeploymentRegistry {
         if (d.credentialFile() != null && (d.broker() || !CREDENTIAL.matcher(d.credentialFile()).matches()))
             throw new Invalid("Extra credentials must be a file under /run/control-usage-extra/ (not for the broker)");
         if (d.broker() && !d.id().equals("openai-api-key")) throw new Invalid("There is one broker deployment; manage its keys under OpenAI API");
+        if (d.reserved() && (SEEDED.contains(d.id()) || d.broker())) throw new Invalid("Only an extra Claude or Codex account can be reserved for a member");
     }
 
     public void save(Deployment d, boolean creating, String actor) throws Invalid {
         validate(d);
+        if (d.reserved() && jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE id=? AND active=TRUE", Long.class, d.reservedFor()) == 0)
+            throw new Invalid("Reserve the account for an active member");
         if (creating) {
             if (find(d.id()).isPresent()) throw new Invalid("A deployment with this id exists");
             if (all().stream().anyMatch(x -> x.account().equals(d.account()))) throw new Invalid("Account label already used");
             if (d.credentialFile() == null) throw new Invalid("A new account needs its own credential file");
             jdbc.update("""
-                INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,max_concurrency,context_window_tokens,credential_file,updated_by)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?)
-                """, d.id(), d.name(), d.kind(), d.account(), d.priority(), d.weight(), d.enabled(), d.maxConcurrency(), d.contextWindowTokens(), d.credentialFile(), actor);
+                INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,max_concurrency,context_window_tokens,credential_file,reserved_for,updated_by)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                """, d.id(), d.name(), d.kind(), d.account(), d.priority(), d.weight(), d.enabled(), d.maxConcurrency(), d.contextWindowTokens(), d.credentialFile(), d.reservedFor(), actor);
         } else {
             var existing = find(d.id()).orElseThrow(() -> new Invalid("Unknown deployment"));
             if (!existing.kind().equals(d.kind()) || !existing.account().equals(d.account())) throw new Invalid("Kind and account cannot change");
             if (SEEDED.contains(d.id()) && !Objects.equals(existing.credentialFile(), d.credentialFile())) throw new Invalid("Primary credentials are fixed");
             jdbc.update("""
                 UPDATE routing_deployments SET name=?,priority=?,weight=?,enabled=?,max_concurrency=?,context_window_tokens=?,credential_file=?,
-                updated_at=?,updated_by=? WHERE id=?
-                """, d.name(), d.priority(), d.weight(), d.enabled(), d.maxConcurrency(), d.contextWindowTokens(), d.credentialFile(),
+                reserved_for=?,updated_at=?,updated_by=? WHERE id=?
+                """, d.name(), d.priority(), d.weight(), d.enabled(), d.maxConcurrency(), d.contextWindowTokens(), d.credentialFile(), d.reservedFor(),
                     Timestamp.from(Instant.now()), actor, d.id());
         }
         cached = null;

@@ -16,7 +16,9 @@ public final class RoutingPolicy {
     public record Signals(DeploymentHealth.View health, Double usedPercent, boolean servesModel) {}
 
     /** What the policy needs to know about the request. */
-    public record Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment) {}
+    public record Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment, String member) {
+        public Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment) { this(explicitOpenAI, estimatedTokens, assignedDeployment, null); }
+    }
 
     private RoutingPolicy() {}
 
@@ -42,6 +44,8 @@ public final class RoutingPolicy {
         var known = new HashMap<String, Signals>();
         for (var d : deployments) {
             if (!d.enabled()) continue;
+            // A reserved account is invisible to everyone but its member.
+            if (d.reserved() && !d.reservedFor().equals(request.member())) continue;
             // Explicit model selection is subscription-only; it must not bypass the paid-fallback gate.
             if (request.explicitOpenAI() && !d.codex()) continue;
             var s = signals.apply(d);
@@ -60,6 +64,26 @@ public final class RoutingPolicy {
         Comparator<Deployment> tiebreak = Comparator.comparing((Deployment d) -> !d.anthropic()).thenComparing(Deployment::id);
         var comparator = byPriority.thenComparing(notSaturated).thenComparing(assignedFirst).thenComparing(claudeFirst).thenComparing(byScore).thenComparing(tiebreak);
         candidates.sort(comparator);
-        return candidates;
+        return holdBackReserved(candidates, saturated);
+    }
+
+    /**
+     * A member's reserved account is their overflow: while a shared account of the same kind can serve,
+     * the reserved one is tried only right after it (so a quota refusal moves straight on to it). Once
+     * no shared account of that kind can serve, it keeps its place by the strategy.
+     */
+    private static List<Deployment> holdBackReserved(List<Deployment> sorted, Set<String> saturated) {
+        var result = new ArrayList<>(sorted);
+        for (var r : sorted) {
+            if (!r.reserved()) continue;
+            int lastShared = -1;
+            for (int i = 0; i < result.size(); i++) {
+                var d = result.get(i);
+                if (!d.reserved() && d.kind().equals(r.kind()) && !saturated.contains(d.id())) lastShared = i;
+            }
+            int at = result.indexOf(r);
+            if (lastShared > at) { result.remove(at); result.add(lastShared, r); }
+        }
+        return result;
     }
 }

@@ -200,7 +200,7 @@ ALTER TABLE routing_settings ADD COLUMN IF NOT EXISTS strategy VARCHAR(20) NOT N
 CREATE TABLE IF NOT EXISTS routing_deployments (
   id VARCHAR(40) PRIMARY KEY, name VARCHAR(100) NOT NULL, kind VARCHAR(20) NOT NULL, account VARCHAR(80) NOT NULL UNIQUE,
   priority INTEGER NOT NULL, weight INTEGER NOT NULL, enabled BOOLEAN NOT NULL, max_concurrency INTEGER,
-  context_window_tokens INTEGER, credential_file VARCHAR(300),
+  context_window_tokens INTEGER, credential_file VARCHAR(300), reserved_for VARCHAR(36),
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_by VARCHAR(80) NOT NULL
 );
 INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,updated_by)

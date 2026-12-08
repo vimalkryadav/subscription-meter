@@ -4,7 +4,7 @@ import type { Price } from './Broker';
 
 interface DeploymentRow {
   id: string; name: string; kind: 'anthropic' | 'codex' | 'broker'; account: string; priority: number; weight: number; enabled: boolean;
-  maxConcurrency: number | null; contextWindowTokens: number | null; credentialFile: string | null; seeded: boolean; connected: boolean;
+  maxConcurrency: number | null; contextWindowTokens: number | null; credentialFile: string | null; reservedFor: string | null; seeded: boolean; connected: boolean;
   usedPercent: number | null; inFlight: number; sessions: number; firstByteMs: number | null; errorRate: number; cooldownUntil: string | null; quotaBlockedUntil: string | null; lastError: string | null;
 }
 interface RoutingStatus {
@@ -22,6 +22,7 @@ const strategies = [
   { value: 'least_busy', label: 'Least busy' },
 ];
 const kinds: Record<string, string> = { anthropic: 'Claude subscription', codex: 'Codex login', broker: 'OpenAI API key' };
+interface Member { id: string; name: string; active: boolean }
 const pct = (v: number | null) => v == null ? '—' : Math.round(v) + '%';
 
 function healthLabel(d: DeploymentRow) {
@@ -33,7 +34,7 @@ function healthLabel(d: DeploymentRow) {
 }
 
 export default function Routing() {
-  const status = useResource<RoutingStatus>('/admin/routing'), broker = useResource<{ prices: Price[] }>('/admin/broker/state'), save = useMutation();
+  const status = useResource<RoutingStatus>('/admin/routing'), broker = useResource<{ prices: Price[] }>('/admin/broker/state'), members = useResource<Member[]>('/admin/members'), save = useMutation();
   const [form, setForm] = useState<Record<string, string> | null>(null), [message, setMessage] = useState('');
   const [editing, setEditing] = useState<DeploymentRow | null>(null), [adding, setAdding] = useState(false);
   const data = status.data;
@@ -63,7 +64,7 @@ export default function Routing() {
 
       <Panel title="Deployments"><p className="cu-muted">Subscriptions are always tried before the paid API key, regardless of configured priority. Within a priority, the strategy decides; a session’s current deployment comes first. Concurrency caps apply per app instance. A busy subscription does not trigger paid fallback.</p>
         <Table headings={['Deployment', 'Priority / weight', 'Status', 'Quota used', 'Sessions / in flight', 'Response headers', 'Error rate', '']} empty={!data.deployments.length}>{data.deployments.map(d => <tr key={d.id}>
-          <td>{d.name}<br /><span className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</span></td>
+          <td>{d.name}<br /><span className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</span>{d.reservedFor && <><br /><span className="cu-badge">Only for {members.data?.find(m => m.id === d.reservedFor)?.name ?? 'one member'}</span></>}</td>
           <td>{d.priority} / {d.weight}{d.maxConcurrency ? <><br /><span className="cu-muted">cap {d.maxConcurrency}</span></> : null}{d.contextWindowTokens ? <><br /><span className="cu-muted">≤{count(d.contextWindowTokens)} tokens</span></> : null}</td>
           <td>{healthLabel(d) === 'Serving' ? <span className="cu-badge">Serving</span> : healthLabel(d)}{d.lastError && <><br /><span className="cu-muted">last error: {d.lastError}</span></>}</td>
           <td>{d.kind === 'broker' ? 'budget-capped' : pct(d.usedPercent)}</td>
@@ -72,8 +73,8 @@ export default function Routing() {
           <td>{Math.round(d.errorRate * 100)}%</td>
           <td><div className="cu-bar"><button className="cu-link" onClick={() => { setEditing(d); setAdding(false); }}>Edit</button>{!d.seeded && <button className="cu-link" onClick={async () => { try { await save.run('/admin/routing/deployments/' + encodeURIComponent(d.id), 'DELETE'); status.refresh(); } catch { /* shown above */ } }}>Remove</button>}</div></td>
         </tr>)}</Table>
-        {editing && <DeploymentForm key={editing.id} existing={editing} busy={save.busy} onCancel={() => setEditing(null)} onSave={(id, body) => saveDeployment(id, body, false)} />}
-        {adding ? <DeploymentForm busy={save.busy} onCancel={() => setAdding(false)} onSave={(id, body) => saveDeployment(id, body, true)} />
+        {editing && <DeploymentForm key={editing.id} existing={editing} members={members.data ?? []} busy={save.busy} onCancel={() => setEditing(null)} onSave={(id, body) => saveDeployment(id, body, false)} />}
+        {adding ? <DeploymentForm members={members.data ?? []} busy={save.busy} onCancel={() => setAdding(false)} onSave={(id, body) => saveDeployment(id, body, true)} />
           : <button onClick={() => { setAdding(true); setEditing(null); }}>Add a Claude or Codex account</button>}
       </Panel>
 
@@ -106,15 +107,17 @@ export default function Routing() {
   </>;
 }
 
-function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: DeploymentRow; busy: boolean; onSave: (id: string, body: Record<string, unknown>) => void; onCancel: () => void }) {
+function DeploymentForm({ existing, members, busy, onSave, onCancel }: { existing?: DeploymentRow; members: Member[]; busy: boolean; onSave: (id: string, body: Record<string, unknown>) => void; onCancel: () => void }) {
   const [id, setId] = useState(existing?.id ?? ''), [name, setName] = useState(existing?.name ?? ''), [kind, setKind] = useState<string>(existing?.kind ?? 'anthropic');
   const [account, setAccount] = useState(existing?.account ?? ''), [priority, setPriority] = useState(String(existing?.priority ?? 1)), [weight, setWeight] = useState(String(existing?.weight ?? 100));
   const [enabled, setEnabled] = useState(String(existing?.enabled ?? true)), [cap, setCap] = useState(existing?.maxConcurrency == null ? '' : String(existing.maxConcurrency));
   const [context, setContext] = useState(existing?.contextWindowTokens == null ? '' : String(existing.contextWindowTokens)), [credential, setCredential] = useState(existing?.credentialFile ?? '');
+  const [reservedFor, setReservedFor] = useState(existing?.reservedFor ?? '');
+  const reservable = !existing?.seeded && existing?.kind !== 'broker';
   const optional = (v: string) => v.trim() === '' ? null : Number(v);
   return <Panel title={existing ? 'Edit ' + existing.name : 'Add an account'}>
     {!existing && <p className="cu-muted">Put the new account’s credential file in the server’s <code>secrets/extra-credentials/</code> folder (for a Claude subscription: its OAuth token; for Codex: an access token kept fresh by a refresher). It appears in the app at <code>/run/control-usage-extra/&lt;file&gt;</code>.</p>}
-    <form className="cu-filter-grid" onSubmit={e => { e.preventDefault(); onSave(existing ? existing.id : id.trim(), { name: name.trim(), kind, account: account.trim(), priority: Number(priority), weight: Number(weight), enabled: enabled === 'true', maxConcurrency: optional(cap), contextWindowTokens: optional(context), credentialFile: credential.trim() || null }); }}>
+    <form className="cu-filter-grid" onSubmit={e => { e.preventDefault(); onSave(existing ? existing.id : id.trim(), { name: name.trim(), kind, account: account.trim(), priority: Number(priority), weight: Number(weight), enabled: enabled === 'true', maxConcurrency: optional(cap), contextWindowTokens: optional(context), credentialFile: credential.trim() || null, reservedFor: reservable && reservedFor ? reservedFor : null }); }}>
       {!existing && <label>Id<input required pattern="[a-z0-9-]{3,40}" value={id} onChange={e => setId(e.target.value)} placeholder="claude-team-2" /></label>}
       <label>Name<input required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
       {!existing && <Select label="Kind" value={kind} onChange={setKind} items={[{ value: 'anthropic', label: 'Claude subscription' }, { value: 'codex', label: 'Codex login' }]} />}
@@ -125,6 +128,8 @@ function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: Deplo
       <label>Concurrency cap (empty = none)<input type="number" min="1" max="1000" value={cap} onChange={e => setCap(e.target.value)} /></label>
       <label>Context window, tokens (empty = unknown)<input type="number" min="1000" max="10000000" value={context} onChange={e => setContext(e.target.value)} /></label>
       {!(existing?.seeded) && existing?.kind !== 'broker' && <label>Credential file<input required={!existing} pattern="/run/control-usage-extra/[A-Za-z0-9._-]+" value={credential} onChange={e => setCredential(e.target.value)} placeholder="/run/control-usage-extra/claude-team-2" /></label>}
+      {reservable && <Select label="Who may use it" value={reservedFor} onChange={setReservedFor} items={[{ value: '', label: 'Everyone (shared)' },
+        ...members.filter(m => m.active || m.id === reservedFor).map(m => ({ value: m.id, label: 'Only ' + m.name + ', after the shared account runs out' }))]} />}
       <div className="cu-bar"><button className="cu-primary" disabled={busy}>{existing ? 'Save deployment' : 'Add deployment'}</button><button type="button" onClick={onCancel}>Cancel</button></div>
     </form></Panel>;
 }
