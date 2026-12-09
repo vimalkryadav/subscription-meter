@@ -396,7 +396,7 @@ Routing works over a **deployment registry** (Routing → Deployments). Seeded d
 3. **Attempts** each in order, classifying every outcome:
    - **Transient** (529, 500/502/503/504, connection errors, no response headers within the configured timeout): retried with backoff (0.5 s, 1.5 s, honouring short `retry-after`). After the configured number of failures within a minute, the deployment **cools down** for the configured time.
    - **Quota** (429): the deployment is skipped until the provider's reported reset.
-   - **Context too long:** the next deployment is tried.
+   - **Context too long:** the next subscription is tried, but never the paid OpenAI API key; if no other subscription can take it, the member gets an HTTP 400 "prompt is too long" so Claude Code compacts instead of billing a huge request.
    - **Other refusals:** returned to the member. An expired or invalid Codex credential (HTTP 401) allows another deployment to be tried. Policy denials and other non-retryable refusals do not trigger paid fallback. Paid calls are never retried automatically.
 
    A request is only retried elsewhere before any byte reaches the member. Requests in flight count until the reply finishes streaming. OpenAI upstream body reads also have an idle timeout; interruptions after streaming starts do not trigger a provider switch.

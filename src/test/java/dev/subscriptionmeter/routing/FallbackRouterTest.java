@@ -387,6 +387,70 @@ class FallbackRouterTest {
         assertThat(body(failed)).contains("\"type\":\"error\"");
     }
 
+    static final String CLAUDE_TOO_LONG = "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: 250000 tokens > 200000 maximum\"}}";
+    static final String CODEX_TOO_LONG = "{\"error\":{\"message\":\"Your input exceeds the context window of this model.\",\"code\":\"context_length_exceeded\"}}";
+
+    @Test void aPromptTooLongForTheSubscriptionsIsNeverSentToThePaidKey() throws Exception {
+        anthropic.status = 400; anthropic.errorBody = CLAUDE_TOO_LONG;
+        codex.status = 400; codex.body = CODEX_TOO_LONG;
+        for (boolean streaming : List.of(true, false)) {
+            try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s-" + streaming), request("claude-opus-5-5", streaming))) {
+                assertThat(reply.status()).isEqualTo(400);
+                assertThat(body(reply)).contains("\"invalid_request_error\"", "prompt is too long: 250000 tokens > 200000 maximum");
+            }
+        }
+        assertThat(codex.bodies).hasSize(2); // another subscription may have a larger window, so it is still tried
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void aNonStreamingCompactionTooLongEverywhereIsNeverBilled() throws Exception {
+        // Production: Claude refused a huge compaction as too long, Codex failed inside its reply, then the paid key took it.
+        anthropic.status = 400; anthropic.errorBody = CLAUDE_TOO_LONG;
+        codex.okBody = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\"}}\n\n"
+                + "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"Your input exceeds the context window of this model.\"}}}\n\n";
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s1"), request("claude-opus-5-5", false))) {
+            assertThat(reply.status()).isEqualTo(400);
+            assertThat(body(reply)).contains("\"type\":\"error\"", "\"invalid_request_error\"", "prompt is too long");
+        }
+        assertThat(codex.bodies).hasSize(1);
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void tooLongForCodexWhileClaudeIsOutOfQuotaIsStillNotBilled() throws Exception {
+        claudeOutOfQuota();
+        codex.status = 400; codex.body = CODEX_TOO_LONG;
+        for (boolean streaming : List.of(true, false)) {
+            try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s-" + streaming), request("claude-opus-5-5", streaming))) {
+                assertThat(reply.status()).isEqualTo(400);
+                assertThat(reply.routedProvider()).isEqualTo("local");
+                assertThat(body(reply)).contains("\"type\":\"error\"", "\"invalid_request_error\"", "prompt is too long");
+            }
+        }
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void tooLongForClaudeAndCodexOutOfQuotaIsNotBilled() throws Exception {
+        anthropic.status = 400; anthropic.errorBody = CLAUDE_TOO_LONG;
+        codex.status = 429;
+        try (var reply = send("s1", "claude-opus-5-5")) {
+            assertThat(reply.status()).isEqualTo(400);
+            assertThat(body(reply)).contains("prompt is too long");
+        }
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void quotaRefusalsStillFallBackToThePaidKey() throws Exception {
+        claudeOutOfQuota();
+        codex.status = 429;
+        for (boolean streaming : List.of(true, false)) {
+            try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s-" + streaming), request("claude-opus-5-5", streaming))) {
+                assertThat(reply.status()).isEqualTo(200);
+                assertThat(reply.routedAccount()).isEqualTo("broker");
+            }
+        }
+        assertThat(broker.bodies).hasSize(2);
+    }
+
     @Test void aBusyDeploymentIsStillPreferredOverTheApiKey() throws Exception {
         values = values.strategy("balanced");
         deployments.set(1, new Deployment("codex-primary", "Codex", "codex", "codex", 1, 100, true, 1, null, null));
