@@ -97,7 +97,7 @@ services:
       timescaledb: {condition: service_healthy}
       audit-topic-init: {condition: service_completed_successfully}
     mem_limit: 768m
-    cpus: "0.5"
+    cpus: "1.0"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

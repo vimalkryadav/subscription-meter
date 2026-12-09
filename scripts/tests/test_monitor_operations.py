@@ -118,6 +118,24 @@ class MonitorTests(unittest.TestCase):
             for hour in range(0,30): m.runway_check(self.capacity(now+hour*3600,14*gib,33*gib),now+hour*3600,history)
             self.assertEqual(m.runway_check(self.capacity(now+30*3600,14*gib,33*gib),now+30*3600,history),('ok',999.0,'days'))
             self.assertEqual(m.runway_check(self.capacity(now,14*gib,33*gib),now+3600,history)[0],'unknown')
+    def test_worker_backlog_warns_when_the_worker_falls_behind(self):
+        now=1800000000
+        def answers(lowest,current):
+            def query(expression,at):
+                self.assertEqual(at,now)
+                self.assertIn('up{job="control-usage-audit-worker"} == 1',expression)
+                return lowest if 'min_over_time' in expression else current
+            return query
+        cases=[((0,0),'ok'),((900,30000),'ok'),  # a burst that drains is fine
+               ((1500,1600),'failed'),            # never drained below 1,024 in 15 minutes
+               ((10,60000),'failed')]             # already a tenth of the admission limit
+        for (lowest,current),state in cases:
+            with patch.object(m,'query',side_effect=answers(lowest,current)):
+                self.assertEqual(m.backlog_check(now),(state,max(lowest,current),'records'))
+        with patch.object(m,'query',side_effect=TimeoutError('down')),patch.object(m,'read_json',return_value={}):
+            self.assertEqual(m.collect(now)['worker_backlog'][0],'unknown')
+        self.assertIn('worker_backlog',m.CHECKS)
+
     def test_body_integrity_is_a_reported_check(self):
         self.assertIn('body_integrity',m.CHECKS);self.assertIn('growth_runway',m.CHECKS)
 

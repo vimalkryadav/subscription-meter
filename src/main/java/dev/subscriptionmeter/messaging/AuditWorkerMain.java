@@ -36,9 +36,8 @@ public final class AuditWorkerMain {
         var projector=new JdbcAuditProjector(jdbc,new TransactionTemplate(new DataSourceTransactionManager(ds)),
                 Integer.parseInt(env("AUDIT_RETENTION_DAYS","0")),Integer.parseInt(env("AUDIT_METADATA_RETENTION_DAYS","0")));
         Properties p=new Properties();p.put("bootstrap.servers",required("METER_AUDIT_KAFKA_BOOTSTRAP_SERVERS"));
-        p.put("group.id",env("METER_AUDIT_KAFKA_GROUP","control-usage-audit-v1"));p.put("enable.auto.commit",false);
-        p.put("auto.offset.reset","none");p.put("max.poll.records",16);p.put("max.partition.fetch.bytes",524288);
-        p.put("fetch.max.bytes",4194304);p.put("allow.auto.create.topics",false);
+        p.put("group.id",env("METER_AUDIT_KAFKA_GROUP","control-usage-audit-v1"));
+        p.putAll(consumerLimits());
         var stopped=new AtomicBoolean();
         try(var ownedDataSource=ds;
             var telemetry=new AuditWorkerTelemetry(env("METER_AUDIT_WORKER_BIND","127.0.0.1"),Integer.parseInt(env("METER_AUDIT_WORKER_PORT","9091")));
@@ -67,6 +66,16 @@ public final class AuditWorkerMain {
         }catch(WakeupException e){if(!stopped.get())throw e;}
         // A poison record or database failure exits nonzero without offset commit. The supervisor
         // restarts with backoff; investigation/replay is required, never silently skip audit data.
+    }
+    /**
+     * One database transaction per poll, so larger polls mean far fewer commits under load. Small records (most
+     * operations) fill a poll by count; large request bodies (192 KiB parts, at most 512 KiB on the wire) fill it by
+     * bytes. A fetch returns at most 4 MiB per partition and 8 MiB in all, so a batch holds at most about that much
+     * encoded data plus its decoded copy: tens of MiB, well inside the 512 MiB heap.
+     */
+    static Map<String,Object> consumerLimits(){
+        return Map.of("enable.auto.commit",false,"auto.offset.reset","none","max.poll.records",JdbcAuditProjector.MAX_BATCH,
+                "max.partition.fetch.bytes",4*1024*1024,"fetch.max.bytes",8*1024*1024,"allow.auto.create.topics",false);
     }
     private static String env(String name,String fallback){return System.getenv().getOrDefault(name,fallback);}
     private static String required(String name){String value=System.getenv(name);if(value==null||value.isBlank())throw new IllegalArgumentException("Missing "+name);return value;}

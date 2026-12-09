@@ -9,6 +9,7 @@ const explanations: Record<string, string> = {
   prometheus: 'Confirms metrics can be collected from a serving gateway.',
   worker_ready: 'Confirms the audit consumer is polling and its database is available.',
   worker_lag: 'Records waiting for projection. A sustained backlog above 1,024 needs attention.',
+  worker_backlog: 'Warns well before the gateway would refuse audit records (at 500,000 waiting, or two minutes without worker progress): the backlog has not drained below 1,024 in 15 minutes, or exceeds 50,000.',
   audit_guard: 'Confirms the gateway can admit audited requests within its safety limits.',
   upstream_auth: 'Observed 401/403 responses in the last ten minutes. No test inference is sent.',
   disk: 'Requires at least 10 GiB and 10% free on the workspace filesystem.',

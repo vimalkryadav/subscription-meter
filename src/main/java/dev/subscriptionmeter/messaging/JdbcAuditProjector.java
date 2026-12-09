@@ -10,6 +10,11 @@ import java.util.*;
 
 /** Kafka offsets may be committed only after accept returns. Parts and projections commit atomically. */
 public final class JdbcAuditProjector {
+    /**
+     * Records per projection transaction (the worker's max.poll.records). Memory stays bounded by the worker's fetch
+     * size, not by this count: a poll returns at most what one fetch brought back (see AuditWorkerMain).
+     */
+    public static final int MAX_BATCH=256;
     private final JdbcTemplate jdbc;
     private final JdbcAuditStore store;
     private final TransactionTemplate transactions;
@@ -28,7 +33,7 @@ public final class JdbcAuditProjector {
         acceptBatch(List.of(e));
     }
     public void acceptBatch(List<AuditEnvelope> batch){
-        if(batch.size()>64)throw new AuditUnavailableException("Projection batch exceeds bound");
+        if(batch.size()>MAX_BATCH)throw new AuditUnavailableException("Projection batch exceeds bound");
         for(var e:batch)codec.decode(codec.encode(e));
         transactions.executeWithoutResult(status->{for(var e:batch)projectPart(e);});
     }
