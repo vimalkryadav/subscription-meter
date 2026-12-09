@@ -13,13 +13,20 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / 'deploy/operations'
-CHECKS = ('gateway', 'prometheus', 'worker_ready', 'worker_lag', 'audit_guard', 'upstream_auth', 'disk', 'backup', 'restore', 'backup_capacity',
+CHECKS = ('gateway', 'prometheus', 'worker_ready', 'worker_lag', 'worker_backlog', 'audit_guard', 'upstream_auth', 'disk', 'backup', 'restore', 'backup_capacity',
           'body_integrity', 'growth_runway')
 # Alert when either budget is projected to run out within this many days.
 RUNWAY_ALERT_DAYS = 14
 RUNWAY_MIN_HISTORY_HOURS = 24
 RUNWAY_KEEP_HOURS = 8 * 24
 ROOT_DISK_FLOOR = 10 * 1024**3
+# The gateway refuses new audit records at 500,000 waiting (or when the worker stops committing for two minutes).
+# Warn long before: a backlog that has not drained below 1,024 in 15 minutes means the worker is not keeping up,
+# and 50,000 waiting is a tenth of the admission limit.
+BACKLOG_WINDOW = '15m'
+BACKLOG_DRAINED = 1024
+BACKLOG_HIGH = 50_000
+WORKER_UP = ' and on(instance,job) (up{job="control-usage-audit-worker"} == 1))'
 
 def read_json(path):
     with path.open('rb') as stream:
@@ -101,6 +108,13 @@ def runway_check(capacity, now, history_path):
     if days == float('inf'): return ('ok', 999.0, 'days')
     return ('ok' if days >= RUNWAY_ALERT_DAYS else 'failed', round(min(days, 999.0), 1), 'days')
 
+def backlog_check(now):
+    """Failed when the worker is falling behind: its backlog never drained in the window, or it is already high."""
+    lowest = query('max(min_over_time(control_usage_audit_worker_records_lag[' + BACKLOG_WINDOW + '])' + WORKER_UP, now)
+    current = query('max(control_usage_audit_worker_records_lag' + WORKER_UP, now)
+    healthy = 0 <= lowest <= BACKLOG_DRAINED and 0 <= current <= BACKLOG_HIGH
+    return ('ok' if healthy else 'failed', round(max(lowest, current)), 'records')
+
 def collect(now):
     result = {}
     def check(key, operation):
@@ -135,6 +149,7 @@ def collect(now):
     metric('prometheus', 'max(up' + selector + ')', lambda v: v == 1)
     metric('worker_ready', 'min(control_usage_audit_worker_ready and on(instance,job) (up{job="control-usage-audit-worker"} == 1))', lambda v: v == 1)
     metric('worker_lag', 'max(control_usage_audit_worker_records_lag and on(instance,job) (up{job="control-usage-audit-worker"} == 1))', lambda v: 0 <= v <= 1024, 'records')
+    check('worker_backlog', lambda: backlog_check(now))
     metric('audit_guard', 'max(meter_audit_guard_ready' + selector + ' and on(instance,job) (up' + selector + ' == 1))', lambda v: v == 1)
     if result.get('prometheus', ('unknown',))[0] == 'ok':
         metric('upstream_auth', 'sum(increase(meter_requests_total{status=~"401|403"}[10m])) or vector(0)', lambda v: v == 0, 'responses / 10 min')

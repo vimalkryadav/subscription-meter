@@ -21,9 +21,12 @@ public class KafkaAuditConfiguration {
     @Bean(destroyMethod="close") KafkaAuditSafetyGuard auditSafetyGuard(Admin auditKafkaAdmin,
             @Value("${meter.audit.kafka.topic:control-usage.audit.v1}")String topic,
             @Value("${meter.audit.kafka.group:control-usage-audit-v1}")String group,
-            @Value("${meter.audit.kafka.partitions:1}")int partitions,MeterRegistry metrics){
-        var guard=new KafkaAuditSafetyGuard(auditKafkaAdmin,topic,group,partitions);
+            @Value("${meter.audit.kafka.partitions:1}")int partitions,
+            @Value("${meter.audit.kafka.max-backlog:500000}")long maxBacklog,
+            @Value("${meter.audit.kafka.worker-stall-seconds:120}")long stallSeconds,MeterRegistry metrics){
+        var guard=new KafkaAuditSafetyGuard(auditKafkaAdmin,topic,group,partitions,maxBacklog,stallSeconds);
         metrics.gauge("meter.audit.guard.ready",guard,g->g.ready()?1:0);
+        metrics.gauge("meter.audit.guard.backlog.records",guard,KafkaAuditSafetyGuard::backlog);
         metrics.gauge("meter.audit.broker.log.bytes",guard,KafkaAuditSafetyGuard::logBytes);
         for(var reason:KafkaAuditSafetyGuard.Reason.values())metrics.gauge("meter.audit.guard.reason",io.micrometer.core.instrument.Tags.of("reason",reason.name()),guard,g->g.reason()==reason?1:0);
         return guard;
