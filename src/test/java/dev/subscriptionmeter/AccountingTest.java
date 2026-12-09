@@ -176,6 +176,67 @@ class AccountingTest {
             assertThat(new PendingAssessmentQuery(jdbc).nextIds()).containsExactlyElementsOf(old).hasSize(25);
         });
     }
+    // ---- Incremental candidate search: work bounded by recent traffic plus one sweep slice, never all history ----
+
+    void requestAt(String id,Instant started){
+        jdbc.update("INSERT INTO requests(id,member_id,started_at,path,model,state,status_code,usage_components,usage_complete,usage_seen,input_tokens,output_tokens) VALUES(?,'alice',?,'/v1/messages','claude-opus-5-5','complete',200,'{}',FALSE,TRUE,100,20)",id,Timestamp.from(started));
+        jdbc.update("INSERT INTO request_details(request_id,started_at,member_id,upstream_mode,method,path,request_body,capture_state) VALUES(?,?,'alice','subscription','POST','/v1/messages',?,'complete')",id,Timestamp.from(started),"{\"messages\":[{\"role\":\"user\",\"content\":\"debug this crash\"}]}");
+    }
+    PendingAssessmentQuery slices(Instant now,int span){
+        return new PendingAssessmentQuery(jdbc,java.time.Clock.fixed(now,java.time.ZoneOffset.UTC),java.time.Duration.ofMinutes(10),span);
+    }
+    static List<String> ids(String prefix,int from,int to){
+        var out=new ArrayList<String>();for(int n=from;n<to;n++)out.add(String.format("%s-%02d",prefix,n));return out;
+    }
+    void assessAll(){while(service.projectPending()>0){}}
+
+    @Test void eachRunChecksOneBoundedSliceOfHistoryAndWrapsAround(){
+        for(int n=0;n<30;n++)request(String.format("old-%02d",n),"alice","{}",false); // identical started_at: slices split ties by id
+        var query=slices(from.plus(java.time.Duration.ofDays(30)),10);
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("old",0,10));
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("old",10,20));
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("old",20,30));
+        assertThat(query.nextIds()).isEmpty(); // end of history: the sweep starts over
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("old",0,10));
+    }
+
+    @Test void anOldRequestThatChangesLaterIsReassessedWithinOneSweep(){
+        for(int n=0;n<30;n++)request(String.format("old-%02d",n),"alice","{}",false);
+        assessAll();
+        var query=slices(from.plus(java.time.Duration.ofDays(30)),10);
+        assertThat(query.nextIds()).isEmpty();
+        // Usage arrives late for a request the sweep has already passed, and a capture changes for one it has not reached.
+        jdbc.update("UPDATE requests SET usage_components=?,usage_complete=TRUE WHERE id='old-03'","{\"input\":100,\"output\":20,\"cache_read\":0,\"cache_write\":0}");
+        jdbc.update("UPDATE request_details SET event_count=7 WHERE request_id='old-25'");
+        var seen=new ArrayList<String>();
+        for(int run=0;run<5;run++)seen.addAll(query.nextIds());
+        assertThat(seen).containsExactlyInAnyOrder("old-25","old-03");
+        assertThat(service.projectPending()).isEqualTo(2);assertThat(service.projectPending()).isZero();
+    }
+
+    @Test void recentRequestsAreFoundOnTheNextRunWhereverTheSweepIs(){
+        Instant now=from.plus(java.time.Duration.ofDays(30));
+        for(int n=0;n<30;n++)requestAt(String.format("hist-%02d",n),from.plusSeconds(n));
+        var query=slices(now,10);
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("hist",0,10));
+        requestAt("new-00",now.minusSeconds(5));
+        assertThat(query.nextIds()).startsWith("new-00").containsAll(ids("hist",10,20)).hasSize(11);
+        // A request written late with an old start time (a backlogged audit worker) is behind the sweep and outside
+        // the window: the sweep still reaches it once it wraps around.
+        requestAt("late-00",from.minusSeconds(60));
+        var seen=new ArrayList<String>();
+        for(int run=0;run<4;run++)seen.addAll(query.nextIds());
+        assertThat(seen).contains("late-00");
+    }
+
+    @Test void theSweepIsNotBlockedByMoreThanOneBatchOfWorkInASlice(){
+        for(int n=0;n<60;n++)request(String.format("many-%02d",n),"alice","{}",false);
+        var query=slices(from.plus(java.time.Duration.ofDays(30)),100);
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("many",0,25));
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("many",25,50));
+        assertThat(query.nextIds()).containsExactlyElementsOf(ids("many",50,60));
+    }
+
     private void event(String id,int sequence,String type,String data){
         jdbc.update("INSERT INTO request_events(request_id,request_started_at,observed_at,sequence,elapsed_ms,event_type,event_data) VALUES(?,?,?,?,1,?,?)",id,Timestamp.from(from.plusSeconds(1)),Timestamp.from(from.plusSeconds(sequence)),sequence,type,data);
     }
