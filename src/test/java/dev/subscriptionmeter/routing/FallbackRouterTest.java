@@ -43,7 +43,7 @@ class FallbackRouterTest {
 
     static final class FakeTier implements ResponsesTarget {
         final String account; final List<String> bodies = new ArrayList<>(); final Deque<Integer> statuses = new ArrayDeque<>();
-        int status = 200; String body = SSE_OK; long delayMs;
+        int status = 200; String body = SSE_OK, okBody = SSE_OK; long delayMs;
         FakeTier(String account) { this.account = account; }
         public String account() { return account; }
         public boolean available() { return true; }
@@ -51,7 +51,7 @@ class FallbackRouterTest {
             bodies.add(new String(b, StandardCharsets.UTF_8));
             if (delayMs > 0) try { Thread.sleep(delayMs); } catch (InterruptedException e) { throw new IOException(e); }
             int code = statuses.isEmpty() ? status : statuses.removeFirst();
-            return response(code, code == 200 ? SSE_OK : body);
+            return response(code, code == 200 ? okBody : body);
         }
     }
 
@@ -365,6 +365,26 @@ class FallbackRouterTest {
         var fatal = send("s2", "claude-opus-5-5");
         assertThat(fatal.status()).isEqualTo(400); // other 400s are the client's problem: returned as is
         assertThat(codex.bodies).hasSize(1);
+    }
+
+    @Test void aNonStreamingFallbackThatFailsMidReplyIsNeverA200() throws Exception {
+        // Compaction: a large non-streaming request. Claude says it is too long; Codex accepts the stream, then fails in it.
+        anthropic.status = 400; anthropic.errorBody = "{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: 250000 tokens > 200000 maximum\"}}";
+        codex.okBody = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\"}}\n\n"
+                + "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"Your input exceeds the context window of this model.\"}}}\n\n";
+        broker.okBody = codex.okBody;
+        var tooLong = router.route(anthropic, "POST", "/v1/messages", headers("s1"), request("claude-opus-5-5", false));
+        assertThat(tooLong.status()).isEqualTo(400);
+        assertThat(body(tooLong)).contains("\"type\":\"error\"", "too long");
+
+        // Any other failure inside the reply is retried, and at worst returned as an error status.
+        anthropic.status = 429;
+        codex.okBody = "data: {\"type\":\"response.created\",\"response\":{\"id\":\"r\"}}\n\n"
+                + "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"server error\"}}}\n\n";
+        broker.okBody = codex.okBody;
+        var failed = router.route(anthropic, "POST", "/v1/messages", headers("s2"), request("claude-opus-5-5", false));
+        assertThat(failed.status()).isNotEqualTo(200);
+        assertThat(body(failed)).contains("\"type\":\"error\"");
     }
 
     @Test void aBusyDeploymentIsStillPreferredOverTheApiKey() throws Exception {

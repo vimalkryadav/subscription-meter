@@ -192,6 +192,13 @@ public final class ResponsesToAnthropic {
         };
     }
 
+    /** The upstream failed mid-reply: {@code body} is an Anthropic error object, which must not be sent as a 200. */
+    public static final class Failed extends IOException {
+        private final byte[] body;
+        Failed(byte[] body, String message) { super(message); this.body = body; }
+        public byte[] body() { return body.clone(); }
+    }
+
     /** Builds a complete Anthropic message (non-streaming client request) from the same events. */
     public static byte[] aggregate(InputStream upstream, ResponsesToAnthropic converter) throws IOException {
         var message = AnthropicToResponses.JSON.createObjectNode();
@@ -223,7 +230,7 @@ public final class ResponsesToAnthropic {
                 }
             }
         }
-        if (error != null) return AnthropicToResponses.JSON.writeValueAsBytes(error);
+        if (error != null) throw new Failed(AnthropicToResponses.JSON.writeValueAsBytes(error), error.path("error").path("message").asString(""));
         toolJson.forEach((i, json) -> {
             JsonNode parsed;
             try { parsed = AnthropicToResponses.JSON.readTree(json.isEmpty() ? "{}" : json.toString()); }
