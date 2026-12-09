@@ -345,6 +345,18 @@ public class FallbackRouter {
                 } else {
                     hs.put("content-type", List.of("application/json"));
                     try { out = new ByteArrayInputStream(ResponsesToAnthropic.aggregate(upstream, converter)); }
+                    catch (ResponsesToAnthropic.Failed e) {
+                        // A failure reported inside the reply is still a failure: never send it with HTTP 200.
+                        close(both);
+                        if (contextTooLong(e.body())) return new Outcome(Kind.CONTEXT, json(400,
+                                Map.of("type", "error", "error", Map.of("type", "invalid_request_error", "message", label + ": prompt is too long. " + e.getMessage())),
+                                "openai", d.account(), t.upstreamModel()));
+                        last = new Outcome(Kind.TRANSIENT, json(529,
+                                Map.of("type", "error", "error", Map.of("type", "overloaded_error", "message", e.getMessage())), "openai", d.account(), t.upstreamModel()));
+                        if (giveUp(d, "reply failed", s, attempt)) return last;
+                        env.sleep(backoff(attempt, null));
+                        continue;
+                    }
                     catch (IOException e) {
                         close(both);
                         if (giveUp(d, "reply interrupted", s, attempt)) return last;

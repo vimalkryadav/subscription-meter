@@ -139,6 +139,17 @@ class TranslationTest {
         assertThat(observer.snapshot().output()).isEqualTo(80);
     }
 
+    @Test void aFailedReplyIsNotAggregatedIntoASuccessfulBody() {
+        String failed = "data: {\"type\":\"response.created\"}\n\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"Your input exceeds the context window of this model.\"}}}\n\n";
+        assertThatThrownBy(() -> ResponsesToAnthropic.aggregate(new ByteArrayInputStream(failed.getBytes(StandardCharsets.UTF_8)), new ResponsesToAnthropic("m", Map.of())))
+                .isInstanceOf(ResponsesToAnthropic.Failed.class)
+                .satisfies(e -> {
+                    var body = AnthropicToResponses.JSON.readTree(((ResponsesToAnthropic.Failed) e).body());
+                    assertThat(body.path("type").asString()).isEqualTo("error");
+                    assertThat(FallbackRouter.contextTooLong(((ResponsesToAnthropic.Failed) e).body())).isTrue();
+                });
+    }
+
     @Test void truncatedOrFailedStreamsBecomeAnthropicErrors() throws Exception {
         String cut = "data: {\"type\":\"response.created\"}\n\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"delta\":\"x\"}\n\n";
         String text = new String(ResponsesToAnthropic.streaming(new ByteArrayInputStream(cut.getBytes()), new ResponsesToAnthropic("m", Map.of())).readAllBytes());
