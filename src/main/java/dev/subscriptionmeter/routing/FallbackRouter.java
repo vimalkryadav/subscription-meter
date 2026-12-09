@@ -17,7 +17,8 @@ import tools.jackson.databind.JsonNode;
  * The routing engine for Claude Code's Anthropic requests. Deployments (Claude subscriptions, Codex logins,
  * and last of all the OpenAI API key) are filtered and ordered by {@link RoutingPolicy}; each attempt is
  * classified: transient errors are retried with backoff (and repeated failures cool a deployment down),
- * quota refusals block a deployment until its reset, context-length errors move on, and anything is only
+ * quota refusals block a deployment until its reset, context-length errors move on to other subscriptions (never
+ * to the paid API key: a prompt too long for one subscription is refused rather than billed), and anything is only
  * retried elsewhere before the first byte reaches the client, so nothing is ever duplicated.
  */
 @Component
@@ -155,7 +156,7 @@ public class FallbackRouter {
             }
         }
 
-        Routed claudeRefusal = null, lastFailure = null;
+        Routed claudeRefusal = null, lastFailure = null, tooLong = null;
         boolean busy = false;
         var pending = new ArrayDeque<>(order);
         var deferred = new ArrayList<Deployment>();
@@ -168,6 +169,9 @@ public class FallbackRouter {
             }
             var d = pending.removeFirst();
             if (d.broker() && busy) break;
+            // A prompt a subscription refused as too long is never sent to the paid key: it would bill a huge
+            // request (often a compaction) that the member's own subscriptions could not take.
+            if (d.broker() && tooLong != null) continue;
             Outcome o = d.anthropic()
                     ? attemptAnthropic(d, transport(d, anthropic), method, path, outgoing,
                         assigned != null && !assigned.equals(d.id()) ? withoutThinking(body) : body, clientStreaming, s)
@@ -175,13 +179,20 @@ public class FallbackRouter {
             switch (o.kind()) {
                 case SUCCESS -> { if (!explicit) state.assign(sessionKey, d.id(), clock.get()); return o.reply(); }
                 case QUOTA -> { if (d.anthropic()) claudeRefusal = o.reply(); else lastFailure = o.reply(); }
-                case TRANSIENT, CONTEXT -> { if (o.reply() != null) lastFailure = o.reply(); }
+                case TRANSIENT -> { if (o.reply() != null) lastFailure = o.reply(); }
+                case CONTEXT -> {
+                    if (o.reply() != null) lastFailure = o.reply();
+                    if (!d.broker() && (tooLong == null || !"anthropic".equals(tooLong.provider()))) tooLong = o.reply() != null && d.anthropic()
+                            ? o.reply() : anthropicError(400, "invalid_request_error", "prompt is too long for every available subscription. "
+                            + "Run /compact or start a new conversation.");
+                }
                 case FATAL -> { return o.reply(); }
                 case BUSY -> { if (d.broker() || rechecking) busy = true; else deferred.add(d); }
                 case SKIPPED -> { if (o.reply() != null) lastFailure = o.reply(); }
             }
         }
         if (busy) return anthropicError(503, "overloaded_error", "An upstream deployment is at its concurrency limit. Try again shortly.");
+        if (tooLong != null) return tooLong; // Claude Code recognises "prompt is too long" and compacts or tells the user
         if (claudeRefusal != null) return claudeRefusal; // everything else is exhausted: Anthropic's own refusal
         if (lastFailure != null) return lastFailure;
         return anthropicError(429, "rate_limit_error", explicit ? "No Codex subscription can serve this model right now. Try again later or choose a Claude model for automatic routing."
