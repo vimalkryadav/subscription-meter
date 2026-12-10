@@ -20,6 +20,42 @@ else:
 
 MARKER = '# control-usage managed launcher v1'
 
+# Accounts behind the gateway accept up to about 1M tokens. Without this,
+# Claude Code compacts only at the model limit, leaving no room for the
+# compaction request itself; compacting earlier leaves headroom. Unlike the
+# authentication values, this never replaces a value the user set: setup adds
+# a name only when absent and records what it added, so undo removes only that.
+AUTO_COMPACT_WINDOW_TOKENS = 800000
+COMPACTION = {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': str(AUTO_COMPACT_WINDOW_TOKENS)}
+
+def owned_compaction(env, name, *records):
+    return name in env and any(name in record and env[name] == record[name] for record in records)
+
+def add_compaction(env, *records):
+    # Add absent names and refresh values an earlier run of this installer wrote.
+    added = {}
+    for name, value in COMPACTION.items():
+        if name not in env or owned_compaction(env, name, *records):
+            env[name] = value
+            added[name] = value
+    return added
+
+def remove_compaction(env, *records):
+    # Remove only installer-written values; report later user edits as preserved.
+    preserved = []
+    for name in COMPACTION:
+        if not any(name in record for record in records) or name not in env:
+            continue
+        if owned_compaction(env, name, *records):
+            env.pop(name)
+        else:
+            preserved.append(name)
+    return preserved
+
+def valid_compaction_record(record):
+    return (isinstance(record, dict) and set(record) <= set(COMPACTION)
+            and all(isinstance(v, str) for v in record.values()))
+
 def redirected(path):
     try:
         info = path.lstat()
@@ -157,13 +193,28 @@ def configure_profile(home, url, token):
     for name in ('ANTHROPIC_API_KEY','CLAUDE_CODE_OAUTH_TOKEN','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY'):
         env[name] = ''
     env.update(ANTHROPIC_BASE_URL=url+'/gateway', ANTHROPIC_AUTH_TOKEN=token)
+    record = home / '.config/control-usage/separate-profile-added.json'
+    previous = read_profile_record(record)
+    added = add_compaction(env, previous)
     wrapper = '#!/bin/sh\n'+MARKER+'\n'
     wrapper += 'unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_REFRESH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY\n'
     wrapper += 'export CLAUDE_CONFIG_DIR='+shlex.quote(str(profile))+'\n'
     wrapper += 'exec claude "$@"\n'
+    # Record ownership before writing settings, keeping names recorded earlier
+    # so an interrupted run can still be undone.
+    atomic(record, json.dumps({'version': 1, 'added': {**previous, **added}}, indent=2)+'\n', 0o600)
     atomic(settings, json.dumps(data, indent=2)+'\n', 0o600)
     atomic(launcher, wrapper, 0o700)
     return launcher
+
+def read_profile_record(path):
+    regular(path)
+    if not path.exists():
+        return {}
+    state = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(state, dict) or state.get('version') != 1 or not valid_compaction_record(state.get('added')):
+        raise ValueError('Setup record is invalid; no settings replaced.')
+    return state['added']
 
 def remove_profile(home):
     profile = home / '.config/control-usage/claude'
@@ -174,12 +225,16 @@ def remove_profile(home):
     regular(launcher)
     if launcher.exists() and MARKER not in launcher.read_text(): raise ValueError('Unrecognized launcher; nothing removed.')
     settings = profile / 'settings.json';regular(settings)
+    record = home / '.config/control-usage/separate-profile-added.json'
+    added = read_profile_record(record)
     if settings.exists():
         data = json.loads(settings.read_text())
         if not isinstance(data,dict) or not isinstance(data.get('env',{}),dict): raise ValueError('Invalid settings; remove the private token manually.')
         for name in ('ANTHROPIC_BASE_URL','ANTHROPIC_AUTH_TOKEN'):
             data.get('env',{}).pop(name,None)
+        remove_compaction(data.get('env',{}), added)
         atomic(settings,json.dumps(data,indent=2)+'\n',0o600)
+    if record.exists(): record.unlink()
     if launcher.exists(): launcher.unlink()
 
 # These values override inherited authentication/provider choices only while installed.
@@ -229,7 +284,10 @@ def read_backup(path):
             or not isinstance(state.get('applied'), dict)
             or not isinstance(state.get('previous', {}), dict)
             or set(state['applied']) != set(MANAGED)
-            or not all(isinstance(v, str) for v in state['applied'].values())):
+            or not all(isinstance(v, str) for v in state['applied'].values())
+            # Backups written before compaction settings existed have no records.
+            or not valid_compaction_record(state.get('added', {}))
+            or not valid_compaction_record(state.get('added_previous', {}))):
         raise ValueError('Setup backup is invalid; no settings replaced.')
     return state
 
@@ -248,8 +306,12 @@ def configure(home, url, token):
         # interrupted reinstall by recognizing the previously installed values.
         state['previous'] = state['applied']
         state['applied'] = applied
+        env = data.setdefault('env', {})
+        env.update(applied)
+        added = add_compaction(env, state.get('added', {}), state.get('added_previous', {}))
+        state['added_previous'] = state.get('added', {})
+        state['added'] = added
         atomic(backup, json.dumps(state, indent=2)+'\n', 0o600)
-        data.setdefault('env', {}).update(applied)
         atomic(settings, json.dumps(data, indent=2)+'\n', 0o600)
     return settings
 
@@ -274,6 +336,7 @@ def remove(home):
                 env[name] = original[name]
             else:
                 env.pop(name, None)
+        preserved += remove_compaction(env, state.get('added', {}), state.get('added_previous', {}))
         if not env and 'env' not in state['original']:
             data.pop('env', None)
         if settings.exists():
@@ -318,6 +381,7 @@ def main():
             print('Setup saved in ~/.claude/settings.json. In any new terminal run: claude')
             print('Private backup: ~/.config/control-usage/direct-setup-backup.json. Run this installer with --remove to undo.')
         print('Saved provider login and shell startup files were not changed.')
+        print('Claude Code will compact conversations at '+format(AUTO_COMPACT_WINDOW_TOKENS, ',')+' tokens, below the gateway limit, unless you already set your own value.')
         print('Use /status to check the gateway. Re-run setup after key rotation or a tunnel URL change; restart running sessions.')
     except (ValueError, OSError) as error:
         # JSON errors can contain private source snippets; never echo file content or key values.
