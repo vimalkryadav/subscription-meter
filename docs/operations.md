@@ -109,7 +109,7 @@ restore or a whole-workspace disaster recovery exercise.
 
 Unknown data, auth failures, disk pressure, backup failures, unresolved audit writes and unfinished deployments are reported as `needs_attention`. There are no automatic code edits, arbitrary commands, credential changes, database restores or restart loops. Code changes continue through CI and blue/green release verification. Logs go to the system journal and the dashboard; no external notification channel is configured. This same-workspace scheduler cannot detect total workspace loss from outside.
 
-Install `deploy/control-usage-recovery.service` and `.timer` into `/etc/systemd/system/`, reload systemd, then enable the timer. Gateway capacity maintenance runs independently every five seconds; the hourly job is an additional review. The existing hourly 24-hour history cleanup remains enabled.
+Install `deploy/control-usage-recovery.service` and `.timer` into `/etc/systemd/system/`, reload systemd, then enable the timer. Gateway capacity maintenance runs independently every five seconds; the hourly job is an additional review. The separate committed-history cleanup (`control-usage-audit-maintenance.timer`) runs every 15 minutes and keeps 3 hours of Kafka history; see [audit pipeline](audit-pipeline.md#scheduled-committed-history-maintenance).
 
 Install `deploy/control-usage-backup-capacity.service` and `.timer` alongside the backup units, reload systemd, and enable the capacity timer. Its only public output is the sanitized `deploy/operations/backup-capacity.json` report.
 

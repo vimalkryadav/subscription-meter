@@ -21,7 +21,7 @@ public final class AuditWorkerMain {
             try(var admin=org.apache.kafka.clients.admin.Admin.create(Map.of("bootstrap.servers",required("METER_AUDIT_KAFKA_BOOTSTRAP_SERVERS")))){
                 String topic=env("METER_AUDIT_KAFKA_TOPIC","control-usage.audit.v1"),group=env("METER_AUDIT_KAFKA_GROUP","control-usage-audit-v1");
                 if(args[0].equals("--bootstrap-group"))AuditGroupBootstrap.initialize(admin,topic,group);
-                else AuditCommittedPruner.prune(admin,topic,group,args[0].equals("--prune-committed-now")?Duration.ZERO:Duration.ofDays(1));
+                else AuditCommittedPruner.prune(admin,topic,group,args[0].equals("--prune-committed-now")?Duration.ZERO:AuditCommittedPruner.SCHEDULED_HISTORY);
             }
             System.out.println("Audit maintenance completed using verified consumer offsets.");return;
         }

@@ -55,7 +55,7 @@ The production guard requires a fresh successful probe: correct topic partitions
 
 Bootstrap a **new empty-log consumer group once**, after topic creation, using the worker entrypoint with `--bootstrap-group` (or the optional `audit-group-init` Compose service). Existing offsets and a nonzero retained log start are rejected. Worker `auto.offset.reset=none` turns missing/lost offsets into a stopped process requiring recovery.
 
-Automatic time/size-based broker deletion is disabled so an unprojected backlog cannot age out. Each gateway now checks fresh broker size every five seconds on a separate maintenance thread. At 512 MiB it invokes the committed-offset pruner without the usual 24-hour history delay. This deletes only already-projected Kafka history; retained database captures are unchanged. Invalid/missing consumer watermarks abort cleanup. Reclamation is asynchronous and may not keep pace with a burst: the 768 MiB admission guard remains enforced. Metrics expose broker log bytes and cleanup outcomes. Run the worker entrypoint with `--prune-committed` as reviewed scheduled maintenance or manually: it retains 24 hours of Kafka history and deletes only records at or below the canonical worker's committed offsets. If the log budget is reached sooner, `--prune-committed-now` explicitly removes already projected records up to that same watermark without the history delay. Neither command deletes unprojected records or database audit history. They require only Kafka configuration, not database/provider credentials. Segment reclamation is asynchronous, so admission may remain blocked until Kafka frees eligible segments. If the worker cannot advance, fix projection first; pruning cannot recover space occupied by unprojected records. Do not use blanket topic deletion or offset resets as a capacity fix.
+Automatic time/size-based broker deletion is disabled so an unprojected backlog cannot age out. Each gateway now checks fresh broker size every five seconds on a separate maintenance thread. At 512 MiB it invokes the committed-offset pruner without the usual 3-hour history delay. This deletes only already-projected Kafka history; retained database captures are unchanged. Invalid/missing consumer watermarks abort cleanup. Reclamation is asynchronous and may not keep pace with a burst: the 768 MiB admission guard remains enforced. Metrics expose broker log bytes and cleanup outcomes. Run the worker entrypoint with `--prune-committed` as reviewed scheduled maintenance or manually: it retains 3 hours of Kafka history (`AuditCommittedPruner.SCHEDULED_HISTORY`) and deletes only records at or below the canonical worker's committed offsets. If the log budget is reached sooner, `--prune-committed-now` explicitly removes already projected records up to that same watermark without the history delay. Neither command deletes unprojected records or database audit history. They require only Kafka configuration, not database/provider credentials. Segment reclamation is asynchronous, so admission may remain blocked until Kafka frees eligible segments. If the worker cannot advance, fix projection first; pruning cannot recover space occupied by unprojected records. Do not use blanket topic deletion or offset resets as a capacity fix.
 
 Keep deduplication identities at least as long as any supported replay horizon. Completed identities currently remain as durable tombstones; automatic tombstone deletion is deliberately absent. With the default retention of 0 (keep forever) the worker never expires anything. If a positive capture/metadata retention is configured, it expires incomplete payloads in bounded groups of 100 after that period, preserves a `retention_expired` tombstone, and refuses to reconstruct expired bodies on delayed replay. No silent resurrection after retention deletion occurs. Consumer oldest-record-age alerts, dedicated storage monitoring, poison-message repair tooling and deployed resource/load verification remain release gates.
 
@@ -73,14 +73,36 @@ The integration fixture binds only localhost ports 29092 and 25432. It creates a
 ## Scheduled committed-history maintenance
 
 `deploy/control-usage-audit-maintenance.timer` invokes `scripts/maintain_audit.py`
-hourly on the Coder host. The script requires a stable Kafka deployment and the
-pinned running worker, serializes its own invocations, and runs only
-`--prune-committed`: it keeps 24 hours of Kafka history and never advances beyond
-the canonical worker's committed offsets. Database capture is unaffected. The
+every 15 minutes (`OnCalendar=*:0/15`, up to two minutes of jitter, catching up a
+missed run after downtime) on the Coder host. The script requires a stable Kafka
+deployment and the pinned running worker, serializes its own invocations, and runs
+only `--prune-committed`: it keeps 3 hours of Kafka history and never advances
+beyond the canonical worker's committed offsets, so a lagging worker only shrinks
+what is removed and unprojected records are never deleted. Database capture is unaffected. The
 service has a 90-second timeout, requires no provider credential, and skips
 unconfigured/JDBC deployments or a deployment currently switching. Install only
 these named units; do not modify other workspace services. Disk/backlog guards
 still apply if the queue reaches its capacity before the history window expires.
+
+Sizing: a quiet day leaves about 370 MiB in the topic and a busy day reached the
+768 MiB admission guard while 24 hours were kept. Keeping 3 hours, pruned every
+15 minutes, holds at most about 3¼ hours of projected records: that busy day
+averaged roughly 32 MiB an hour, so twice that rate leaves about 210 MiB plus any
+unprojected backlog, well under the 512 MiB pressure prune.
+
+The kept history is enforced by the worker image that `audit-group-init` runs, so
+a new value takes effect only after the pinned worker is upgraded (see
+`deploy/BLUE_GREEN.md`); until then the timer keeps running with the old image's
+history. The systemd units are copies under `/etc/systemd/system`, not updated by
+a release. After the release checkout contains a changed unit, reinstall it:
+
+```sh
+cd /home/coder/control-usage-deploy
+sudo install -m 0644 deploy/control-usage-audit-maintenance.service deploy/control-usage-audit-maintenance.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart control-usage-audit-maintenance.timer
+systemctl list-timers control-usage-audit-maintenance.timer
+```
 
 ## Capacity rejection and incident recovery
 

@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
-"""Prune only committed Kafka history older than 24h; retain database audit records."""
+"""Prune only committed Kafka history older than 3h; retain database audit records.
+
+Runs every 15 minutes (deploy/control-usage-audit-maintenance.timer). The worker's
+--prune-committed never removes records past the consumer group's committed offset,
+so unprojected records survive however far the worker lags.
+"""
 import fcntl
 import json
 import time
 import monitor_operations as monitor
 import blue_green as deploy
+
+# Kafka history kept after projection. The worker enforces it as
+# AuditCommittedPruner.SCHEDULED_HISTORY; tests keep the two equal.
+KEPT_HISTORY_HOURS=3
 
 
 def main(pressure=False):

@@ -1,5 +1,5 @@
 [Unit]
-Description=Prune committed control-usage Kafka history older than 24 hours
+Description=Prune committed control-usage Kafka history older than 3 hours
 After=docker.service
 
 [Service]
