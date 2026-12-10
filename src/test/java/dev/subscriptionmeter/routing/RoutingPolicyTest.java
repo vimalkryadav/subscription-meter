@@ -91,4 +91,86 @@ class RoutingPolicyTest {
         assertThat(ids(RoutingPolicy.order(List.of(shared, capped), request, "balanced", d -> new RoutingPolicy.Signals(d == capped ? busy : IDLE, 0.0, true), NOW)))
                 .containsExactly("claude", "mine");
     }
+
+    static Deployment spare(String id, String member, int belowPercent) {
+        return new Deployment(id, id, "anthropic", id, 1, 100, true, null, null, "/run/control-usage-extra/" + id, member, false, belowPercent);
+    }
+
+    @Test void othersUseASpareAccountAfterTheSharedSubscriptionsAndBeforeTheKey() {
+        var shared = dep("claude", "anthropic", 1, 100); var codex = dep("codex", "codex", 1, 100); var lent = spare("lent", "m1", 80);
+        var key = dep("key", "broker", 2, 100); var later = dep("later", "anthropic", 3, 100);
+        // Even idle and with the best score, it comes after every shared subscription of its priority, but before a lower priority and the key.
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> lentIsBest = d -> new RoutingPolicy.Signals(IDLE, d == lent ? 0.0 : 60.0, true);
+        var all = List.of(shared, codex, lent, key, later);
+        assertThat(ids(RoutingPolicy.order(all, new RoutingPolicy.Request(false, 10, null, "m2"), "balanced", lentIsBest, NOW)))
+                .containsExactly("claude", "codex", "lent", "later", "key");
+        // Keys without a member are treated like any other member.
+        assertThat(ids(RoutingPolicy.order(all, new RoutingPolicy.Request(false, 10, null, null), "balanced", lentIsBest, NOW)))
+                .containsExactly("claude", "codex", "lent", "later", "key");
+        // A session another member already has on it still prefers the shared accounts.
+        assertThat(ids(RoutingPolicy.order(all, new RoutingPolicy.Request(false, 10, "lent", "m2"), "balanced", lentIsBest, NOW)))
+                .containsExactly("claude", "codex", "lent", "later", "key");
+        // When the shared subscriptions are out, others are served by it instead of the paid key.
+        var blocked = new DeploymentHealth.View(0, null, 0, Instant.EPOCH, NOW.plusSeconds(600), "quota");
+        assertThat(ids(RoutingPolicy.order(List.of(shared, codex, lent, key), new RoutingPolicy.Request(false, 10, null, "m2"), "balanced",
+                d -> new RoutingPolicy.Signals(d == shared || d == codex ? blocked : IDLE, 10.0, true), NOW))).containsExactly("lent", "key");
+        // A shared account at its concurrency cap is tried (and deferred) before the spare one.
+        var capped = new Deployment("claude", "claude", "anthropic", "claude", 1, 100, true, 1, null, null);
+        var busy = new DeploymentHealth.View(1, null, 0, Instant.EPOCH, Instant.EPOCH, null);
+        assertThat(ids(RoutingPolicy.order(List.of(capped, lent, key), new RoutingPolicy.Request(false, 10, null, "m2"), "balanced",
+                d -> new RoutingPolicy.Signals(d == capped ? busy : IDLE, 10.0, true), NOW))).containsExactly("claude", "lent", "key");
+        // Its own member still gets it first, exactly as an exclusive reservation.
+        assertThat(ids(RoutingPolicy.order(List.of(shared, codex, lent, key), new RoutingPolicy.Request(false, 10, null, "m1"), "balanced",
+                d -> new RoutingPolicy.Signals(IDLE, d == lent ? 90.0 : 5.0, true), NOW))).containsExactly("lent", "claude", "codex", "key");
+    }
+
+    @Test void othersStopUsingASpareAccountWhenItsQuotaRunsLow() {
+        var shared = dep("claude", "anthropic", 1, 100); var lent = spare("lent", "m1", 80); var key = dep("key", "broker", 2, 100);
+        var others = new RoutingPolicy.Request(false, 10, null, "m2"); var owner = new RoutingPolicy.Request(false, 10, null, "m1");
+        java.util.function.Function<Double, java.util.function.Function<Deployment, RoutingPolicy.Signals>> lentAt =
+                used -> d -> new RoutingPolicy.Signals(IDLE, d == lent ? used : Double.valueOf(5.0), true);
+        assertThat(ids(RoutingPolicy.order(List.of(shared, lent, key), others, "balanced", lentAt.apply(79.9), NOW))).containsExactly("claude", "lent", "key");
+        assertThat(ids(RoutingPolicy.order(List.of(shared, lent, key), others, "balanced", lentAt.apply(80.0), NOW))).containsExactly("claude", "key");
+        // Unknown usage (no observation yet) counts as spare.
+        assertThat(ids(RoutingPolicy.order(List.of(shared, lent, key), others, "balanced", lentAt.apply(null), NOW))).containsExactly("claude", "lent", "key");
+        // The member it is reserved for keeps the headroom above the threshold.
+        assertThat(ids(RoutingPolicy.order(List.of(shared, lent, key), owner, "balanced", lentAt.apply(95.0), NOW))).containsExactly("lent", "claude", "key");
+        // The threshold is per account.
+        var stingy = spare("stingy", "m1", 50);
+        assertThat(ids(RoutingPolicy.order(List.of(shared, stingy, key), others, "balanced",
+                d -> new RoutingPolicy.Signals(IDLE, d == stingy ? 50.0 : 5.0, true), NOW))).containsExactly("claude", "key");
+        assertThat(RoutingPolicy.lendable(stingy, new RoutingPolicy.Signals(IDLE, 49.0, true))).isTrue();
+        // An exclusive reservation is never lent, whatever its usage.
+        var exclusive = reserved("mine", "m1");
+        assertThat(ids(RoutingPolicy.order(List.of(shared, exclusive, key), others, "balanced", d -> new RoutingPolicy.Signals(IDLE, 0.0, true), NOW)))
+                .containsExactly("claude", "key");
+    }
+
+    @Test void anotherMembersSpareAccountNeverJumpsAheadOfTheirOwnReservation() {
+        var shared = dep("claude", "anthropic", 1, 100); var lent = spare("lent", "m1", 80); var theirs = reserved("theirs", "m2");
+        var order = RoutingPolicy.order(List.of(shared, lent, theirs), new RoutingPolicy.Request(false, 10, null, "m2"), "balanced",
+                d -> new RoutingPolicy.Signals(IDLE, d == lent ? 0.0 : 50.0, true), NOW);
+        assertThat(ids(order)).containsExactly("theirs", "claude", "lent");
+    }
+
+    @Test void severalReservedAccountsSpreadNewSessionsByScoreAndKeepSessionsWhereTheyAre() {
+        var shared = dep("claude", "anthropic", 1, 100); var a = reserved("res-a", "m1"); var b = spare("res-b", "m1", 80);
+        var all = List.of(shared, a, b);
+        var fresh = new RoutingPolicy.Request(false, 10, null, "m1");
+        // New sessions go to whichever reserved account has more quota left; both get sessions as usage shifts.
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> aBusier = d -> new RoutingPolicy.Signals(IDLE, d == a ? 60.0 : d == b ? 20.0 : 0.0, true);
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> bBusier = d -> new RoutingPolicy.Signals(IDLE, d == a ? 30.0 : d == b ? 70.0 : 0.0, true);
+        assertThat(ids(RoutingPolicy.order(all, fresh, "balanced", aBusier, NOW))).containsExactly("res-b", "res-a", "claude");
+        assertThat(ids(RoutingPolicy.order(all, fresh, "balanced", bBusier, NOW))).containsExactly("res-a", "res-b", "claude");
+        // Load and latency count too.
+        var loaded = new DeploymentHealth.View(6, 12_000.0, 0, Instant.EPOCH, Instant.EPOCH, null);
+        assertThat(ids(RoutingPolicy.order(all, fresh, "balanced", d -> new RoutingPolicy.Signals(d == b ? loaded : IDLE, 10.0, true), NOW)))
+                .containsExactly("res-a", "res-b", "claude");
+        // A session stays on its reserved account even when the other one now scores better.
+        assertThat(ids(RoutingPolicy.order(all, new RoutingPolicy.Request(false, 10, "res-a", "m1"), "balanced", aBusier, NOW)).getFirst()).isEqualTo("res-a");
+        assertThat(ids(RoutingPolicy.order(all, new RoutingPolicy.Request(false, 10, "res-b", "m1"), "balanced", bBusier, NOW)).getFirst()).isEqualTo("res-b");
+        // ...and moves only when its account cannot serve.
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> aExhausted = d -> new RoutingPolicy.Signals(IDLE, d == a ? 100.0 : 50.0, true);
+        assertThat(ids(RoutingPolicy.order(all, new RoutingPolicy.Request(false, 10, "res-a", "m1"), "balanced", aExhausted, NOW))).containsExactly("res-b", "claude");
+    }
 }

@@ -39,4 +39,25 @@ class DeploymentRegistryTest {
         var primary = new Deployment("claude-primary", "Claude subscription", "anthropic", "primary", 1, 100, true, null, null, null, MEMBER);
         assertThatThrownBy(() -> registry.save(primary, false, "admin")).hasMessageContaining("extra Claude or Codex");
     }
+
+    @Test void sharingASpareReservationRoundTripsAndExistingRowsStayExclusive() throws Exception {
+        // A row written before the option existed (as by V019) reads back as "only them" with the default threshold.
+        jdbc.update("INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,credential_file,reserved_for,updated_by) "
+                + "VALUES('claude-second','Second','anthropic','claude-second',1,100,TRUE,'/run/control-usage-extra/claude-second',?,'test')", MEMBER);
+        var legacy = registry.find("claude-second").orElseThrow();
+        assertThat(legacy.reservedExclusive()).isTrue();
+        assertThat(legacy.spareBelowPercent()).isEqualTo(Deployment.DEFAULT_SPARE_BELOW_PERCENT);
+
+        var lent = new Deployment("claude-alice", "Alice's Claude", "anthropic", "claude-alice", 1, 100, true, null, null,
+                "/run/control-usage-extra/claude-alice", MEMBER, false, 70);
+        registry.save(lent, true, "admin");
+        var saved = registry.find("claude-alice").orElseThrow();
+        assertThat(saved.reservedExclusive()).isFalse();
+        assertThat(saved.spareBelowPercent()).isEqualTo(70);
+        registry.save(extra(MEMBER), false, "admin");
+        assertThat(registry.find("claude-alice").orElseThrow().reservedExclusive()).isTrue();
+        var silly = new Deployment("claude-alice", "Alice's Claude", "anthropic", "claude-alice", 1, 100, true, null, null,
+                "/run/control-usage-extra/claude-alice", MEMBER, false, 5);
+        assertThatThrownBy(() -> registry.save(silly, false, "admin")).hasMessageContaining("10-100%");
+    }
 }
