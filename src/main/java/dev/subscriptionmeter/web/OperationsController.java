@@ -18,8 +18,10 @@ public class OperationsController {
         Map.entry("worker_ready","Audit worker readiness"), Map.entry("worker_lag","Audit projection lag"), Map.entry("worker_backlog","Audit worker keeping up"),
         Map.entry("audit_guard","Audit admission guard"), Map.entry("upstream_auth","Upstream authentication responses"),
         Map.entry("disk","Workspace disk headroom"), Map.entry("backup","Latest backup"), Map.entry("restore","Latest restore rehearsal"), Map.entry("backup_capacity","Backup capacity headroom"),
-        Map.entry("body_integrity","Stored request bodies rebuild exactly"), Map.entry("growth_runway","Days until storage limits"));
-    private static final Map<String,String> UNITS = Map.of("worker_lag","records","worker_backlog","records","upstream_auth","responses / 10 min","disk","GiB free","backup","hours","restore","hours","body_integrity","rows / hour","growth_runway","days");
+        Map.entry("body_integrity","Stored request bodies rebuild exactly"), Map.entry("growth_runway","Days until storage limits"),
+        Map.entry("offsite_backup","Latest off-site backup copy"));
+    private static final Map<String,String> UNITS = Map.ofEntries(Map.entry("worker_lag","records"),Map.entry("worker_backlog","records"),Map.entry("upstream_auth","responses / 10 min"),Map.entry("disk","GiB free"),Map.entry("backup","hours"),Map.entry("restore","hours"),Map.entry("body_integrity","rows / hour"),Map.entry("growth_runway","days"),
+        Map.entry("offsite_backup","hours"));
     @org.springframework.beans.factory.annotation.Autowired
     public OperationsController(@Value("${METER_OPERATIONS_REPORT:}") String path) { this(path, Clock.systemUTC()); }
     OperationsController(String path, Clock clock) { this.path=path; this.clock=clock; }

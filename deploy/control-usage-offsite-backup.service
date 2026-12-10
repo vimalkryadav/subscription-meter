@@ -1,0 +1,15 @@
+[Unit]
+Description=Encrypted off-site copy of completed control-usage database backups
+After=network-online.target control-usage-backup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=coder
+WorkingDirectory=/home/coder/control-usage-deploy
+Environment=CONTROL_USAGE_BACKUP_DIR=/home/coder/control-usage-backups
+ExecStart=/usr/bin/python3 /home/coder/control-usage-deploy/scripts/offsite_backup.py
+TimeoutStartSec=21600
+UMask=0077
+Nice=10
+IOSchedulingClass=idle

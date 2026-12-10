@@ -18,6 +18,7 @@ const explanations: Record<string, string> = {
   restore: 'Successful isolated restore rehearsal within eight days; a failed latest attempt needs attention.',
   body_integrity: 'Request bodies stored as pieces must rebuild exactly; any mismatch or error in the last hour needs a look (the body stays inline).',
   growth_runway: 'Projected days until the database reaches the backup budget or the root disk drops below 10 GiB, from up to a week of hourly samples. Alerts under 14 days.',
+  offsite_backup: 'Newest encrypted copy of a backup in Google Drive, read back and checked against its SHA-256, must be under 36 hours old; a failed upload or verification needs attention.',
 };
 type View = 'health' | 'capacity' | 'recovery' | 'stream';
 export default function Operations() {

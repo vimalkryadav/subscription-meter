@@ -28,9 +28,10 @@ Archives stay in `/home/coder/control-usage-backups`, outside the repository and
 public assets. The directory is mode 0700 and archives/manifests are mode 0600.
 Backups contain sensitive captured content, account password hashes and session
 hashes. They must never be committed, served, or attached to an issue. They are
-local, unencrypted copies protected by filesystem permissions; these copies do
-not protect against disk loss, workspace loss, or an operator with host access.
-No extra infrastructure or off-host storage has been provisioned.
+local, unencrypted copies protected by filesystem permissions; on their own they
+do not protect against disk loss, workspace loss, or an operator with host access.
+Each completed backup is also copied off the server, encrypted, to the owner's
+Google Drive; see [Off-site copies](#off-site-copies).
 
 The backup and its row-count inventory share one exported, read-only PostgreSQL
 snapshot. A completed custom-format archive receives a SHA-256 checksum and the
@@ -81,6 +82,88 @@ the broker volume and replay backlog when recovering an audit-consistent state.
 
 Timescale backup procedure: [logical backup and restore](https://github.com/timescale/Tiger-Data-Docs/blob/main/src/content/docs/deploy/self-hosted/backup-and-restore/logical-backup.mdx).
 
+## Off-site copies
+
+`control-usage-offsite-backup.timer` runs `scripts/offsite_backup.py` at 03:15 and
+15:15 UTC (up to five minutes of jitter, catching up after downtime). The 03:15 run
+picks up the backup that started at 01:15; the 15:15 run retries anything that
+failed overnight and otherwise does nothing. It is a separate unit, not a step of
+`control-usage-backup.service`, so a slow or failed upload never counts against
+the dump's time limit or marks the backup itself as failed.
+
+**What is copied.** Every completed backup in the backup directory (the same
+`backup-*.dump` + `backup-*.json` pairs that `backup_database.py` lists as complete)
+whose dump still matches the SHA-256 in its manifest, the check a restore drill
+makes before it starts. A dump that no longer matches is skipped and reported in
+the journal, never copied. Newest backups are sent first.
+
+**Where.** `archive:db-backups/<backup name>/` holds three files:
+`<backup name>.dump`, its original `<backup name>.json` manifest (needed by the
+restore procedure), and `offsite-manifest.json` (size, sha256, created_at,
+source path, and the time of a passed restore drill, if any). The job writes
+nothing else and never touches `archive:days/`.
+
+**Encryption.** `archive:` is an rclone crypt remote over
+`gdrive:control-usage-archive` (Drive `drive.file` scope). Files are encrypted on
+the server before upload (names too, with rclone's default crypt settings); Google
+only stores ciphertext. The crypt password and salt are in the `coder` user's rclone
+config (`sudo -u coder rclone config file` prints its path) and in the owner's
+password manager. Without
+them the off-site copies cannot be read, so a lost server is recoverable only with
+the password-manager copy.
+
+**Verification and state.** After uploading, the job downloads each file back
+through `archive:` (`rclone hashsum sha256 --download`) and compares it with the
+local SHA-256. A mismatch or transfer error marks that copy failed, the run exits
+non-zero, and the next run sends it again (`--ignore-times`, so a corrupt copy of
+the same size is replaced). Progress is kept in the private
+`/home/coder/control-usage-backups/offsite-state.json`, so reruns skip copies that
+are already verified and an interrupted upload is only re-checked, not resent.
+When a later restore drill passes, the two small manifests are refreshed off-site;
+the dump is not sent again. Local backups are only read: the job never deletes,
+moves or rewrites them. Local retention (above) is unchanged.
+
+**Monitoring.** The sanitized `deploy/operations/offsite-backup.json` report has
+timestamps and counts only. The `offsite_backup` check in Operations fails when
+the newest verified off-site copy was created more than 36 hours ago, or when the
+latest run failed an upload or verification. Before the first run it is unknown.
+While it is not healthy, hourly recovery reports `needs_attention` and does not run
+its automatic committed-history cleanup, as for the other backup checks.
+
+**Retention.** The off-site job keeps every copy. It never deletes backups from
+Drive or changes local retention.
+
+**Restoring from an off-site copy.** On the server (or a replacement with the same
+rclone config restored from the password manager), download one backup into an
+empty, private directory, then use the existing isolated restore drill on it:
+
+```sh
+rclone lsf --dirs-only archive:db-backups/            # pick a backup name
+mkdir -m 0700 /home/coder/offsite-restore
+rclone copy archive:db-backups/<backup name>/ /home/coder/offsite-restore/ \
+  --include '<backup name>.dump' --include '<backup name>.json'
+rclone hashsum sha256 /home/coder/offsite-restore/    # compare with offsite-manifest.json
+cd /home/coder/control-usage-deploy
+CONTROL_USAGE_DOCKER_SUDO=1 CONTROL_USAGE_BACKUP_DIR=/home/coder/offsite-restore \
+  python3 scripts/backup_database.py --verify-latest
+```
+
+`--verify-latest` checks the checksum and restores the downloaded archive into a
+network-less throwaway database and compares the recorded row counts, exactly as
+the weekly drill does. Recovering production from that archive then follows the
+reviewed disaster-recovery process described above (there is deliberately no
+command that restores over production). Do not download into the live backup
+directory: the archive would join local retention.
+
+Check a run by hand with:
+
+```sh
+cd /home/coder/control-usage-deploy
+CONTROL_USAGE_BACKUP_DIR=/home/coder/control-usage-backups python3 scripts/offsite_backup.py
+journalctl -u control-usage-offsite-backup.service
+cat deploy/operations/offsite-backup.json
+```
+
 ## Installing on the dedicated workspace
 
 Create `deploy/operations` in the deployment checkout with mode0755 before the
@@ -95,6 +178,19 @@ chmod 0755 deploy/operations
 sudo install -m 0644 deploy/control-usage-backup.service deploy/control-usage-backup.timer deploy/control-usage-restore-check.service deploy/control-usage-restore-check.timer deploy/control-usage-monitor.service deploy/control-usage-monitor.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now control-usage-backup.timer control-usage-restore-check.timer control-usage-monitor.timer
+```
+
+Off-site copies need the `archive:` rclone remote configured for the `coder` user
+(check with `sudo -u coder rclone listremotes`). Install and start them, then run
+once now so the `offsite_backup` check turns healthy without waiting for 03:15:
+
+```sh
+cd /home/coder/control-usage-deploy
+sudo install -m 0644 deploy/control-usage-offsite-backup.service deploy/control-usage-offsite-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now control-usage-offsite-backup.timer
+sudo systemctl start control-usage-offsite-backup.service   # first run uploads every retained backup
+systemctl status control-usage-offsite-backup.service
 ```
 
 The first reviewed backup plus isolated restore was exercised on Coder twice,
