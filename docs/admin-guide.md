@@ -432,6 +432,13 @@ Each account gets its own account label, so its quota observations, ledger attri
 
 **Reserving an account for one member.** Set **Who may use it** on an extra account to one member. No other member is ever routed to it, even when every shared account is out of quota. That member's requests go to the reserved account first; only when it is out of quota, cooling down after errors or at its concurrency limit do they go to the shared accounts (and, last, the OpenAI API key). Once it can serve again, their sessions move back to it. The primary accounts and the OpenAI API key cannot be reserved.
 
+Once an account is reserved, **Others** chooses how it is shared:
+
+- **Only <member>** (the default, and what every account reserved before this option keeps): nobody else is ever routed to it, as described above.
+- **<member> first, others when spare**: the member still gets it first, exactly as above. Every other member may also be routed to it, but only after all of the shared subscriptions of the same priority (Claude and Codex, including ones at their concurrency cap) and their own reserved accounts have been tried, and always before the OpenAI API key. A session another member has on it returns to a shared account as soon as one can serve. To keep headroom for the member it is reserved for, other members are routed to it only while its tightest quota window (five-hour or weekly) is below **Others may use it while quota used is below** (80% by default, 10-100%); above that, only its member uses it until the window resets. An account with no quota observation yet counts as spare. Concurrency caps, cooldowns and quota refusals apply as for any account.
+
+**Several accounts for one member.** You can reserve several accounts for the same member. Their new sessions are spread across those accounts by the balanced score (quota left, load and latency, scaled by weight), and each session stays on the account it started on until that account cannot serve. Give each account its own credential file and account label.
+
 
 ### Workspace overview and leaderboard
 

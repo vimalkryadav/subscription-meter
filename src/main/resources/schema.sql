@@ -203,6 +203,8 @@ CREATE TABLE IF NOT EXISTS routing_deployments (
   context_window_tokens INTEGER, credential_file VARCHAR(300), reserved_for VARCHAR(36),
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_by VARCHAR(80) NOT NULL
 );
+ALTER TABLE routing_deployments ADD COLUMN IF NOT EXISTS reserved_exclusive BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE routing_deployments ADD COLUMN IF NOT EXISTS reserved_spare_below_percent INTEGER NOT NULL DEFAULT 80;
 INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,updated_by)
 SELECT 'claude-primary','Claude subscription','anthropic','primary',1,100,TRUE,'migration:V013' WHERE NOT EXISTS (SELECT 1 FROM routing_deployments WHERE id='claude-primary');
 INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,updated_by)

@@ -15,7 +15,7 @@ interface Window {
 }
 interface ApiKeyRow { keyId: string | null; name: string | null; purpose: string | null; memberName: string | null; calls: number; failedCalls: number; spentUsd: number; weeklyBudgetUsd: number | null; lastCallAt: string | null }
 interface ApiKeyUsage { weekStart: string; weekEnd: string; weeklyCapUsd: number | null; calls: number; failedCalls: number; spentUsd: number; keys: ApiKeyRow[] }
-interface Account { provider: string; account: string; name: string; reservedFor: string | null }
+interface Account { provider: string; account: string; name: string; reservedFor: string | null; reservedExclusive?: boolean }
 interface Report { generatedAt: string; outsideUsage: string; windows: Window[]; apiKey: ApiKeyUsage | null; accounts?: Account[] }
 
 /** Windows grouped per account, in routing order; accounts seen only in observations follow. */
@@ -48,7 +48,7 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
       {byAccount(resource.data).map(group => <section key={group.info.provider + '/' + group.info.account}>
-        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor && <span className="cu-badge">Only for {group.info.reservedFor}</span>}</div>
+        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor && <span className="cu-badge">{group.info.reservedExclusive === false ? group.info.reservedFor + ' first, others when spare' : 'Only for ' + group.info.reservedFor}</span>}</div>
         <div className="cu-grid cu-quota-windows">{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
       </section>)}
       {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}

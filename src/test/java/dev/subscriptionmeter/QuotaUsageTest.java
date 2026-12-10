@@ -254,7 +254,7 @@ class QuotaUsageTest {
                 .extracting(QuotaUsageService.Window::bucket, QuotaUsageService.Window::freshness)
                 .containsExactlyInAnyOrder(tuple("five_hour", "unavailable"), tuple("seven_day", "unavailable"));
         assertThat(report.accounts()).filteredOn(a -> a.account().equals("claude-second"))
-                .extracting(QuotaUsageService.Account::name, QuotaUsageService.Account::reservedFor).containsExactly(tuple("Second Claude", "Alice"));
+                .extracting(QuotaUsageService.Account::name, QuotaUsageService.Account::reservedFor, QuotaUsageService.Account::reservedExclusive).containsExactly(tuple("Second Claude", "Alice", true));
         assertThat(report.accounts()).filteredOn(a -> a.account().equals("primary")).extracting(QuotaUsageService.Account::reservedFor).containsExactly((String) null);
         jdbc.update("UPDATE routing_deployments SET enabled=FALSE WHERE id='claude-second'");
         assertThat(service.report(now, "anthropic").windows()).noneMatch(w -> w.account().equals("claude-second"));

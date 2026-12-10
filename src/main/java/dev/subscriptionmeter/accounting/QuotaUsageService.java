@@ -31,7 +31,8 @@ public class QuotaUsageService {
                               BigDecimal spentUsd, List<ApiKeyRow> keys) {}
     /** {@code apiKey} is null until the API key has been used in the current budget week. */
     /** A routed account: its deployment name and, when reserved, the one member who may use it. */
-    public record Account(String provider, String account, String name, String reservedFor) {}
+    /** {@code reservedExclusive} is false when the reserved account is lent to other members as spare capacity. */
+    public record Account(String provider, String account, String name, String reservedFor, boolean reservedExclusive) {}
     public record Report(Instant generatedAt, String outsideUsage, List<Window> windows, ApiKeyUsage apiKey, List<Account> accounts) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -91,9 +92,10 @@ public class QuotaUsageService {
         }
         windows.sort(Comparator.comparing(Window::provider).thenComparing(Window::account).thenComparing(Window::bucket));
         var accounts = jdbc.queryForList("""
-            SELECT CASE WHEN d.kind='anthropic' THEN 'anthropic' ELSE 'openai' END AS provider, d.account, d.name, m.name AS reserved_for
+            SELECT CASE WHEN d.kind='anthropic' THEN 'anthropic' ELSE 'openai' END AS provider, d.account, d.name, m.name AS reserved_for, d.reserved_exclusive
             FROM routing_deployments d LEFT JOIN members m ON m.id=d.reserved_for WHERE d.kind IN ('anthropic','codex') ORDER BY d.priority, d.id
-            """).stream().map(r -> new Account((String) r.get("provider"), (String) r.get("account"), (String) r.get("name"), (String) r.get("reserved_for"))).toList();
+            """).stream().map(r -> new Account((String) r.get("provider"), (String) r.get("account"), (String) r.get("name"), (String) r.get("reserved_for"),
+                    !Boolean.FALSE.equals(r.get("reserved_exclusive")))).toList();
         return new Report(now, "unknown", windows, provider.isEmpty() || provider.equals("openai") ? apiKey(now) : null, accounts);
     }
 
