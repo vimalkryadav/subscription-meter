@@ -19,12 +19,20 @@ import tools.jackson.databind.JsonNode;
  * classified: transient errors are retried with backoff (and repeated failures cool a deployment down),
  * quota refusals block a deployment until its reset, context-length errors move on to other subscriptions (never
  * to the paid API key: a prompt too long for one subscription is refused rather than billed), and anything is only
- * retried elsewhere before the first byte reaches the client, so nothing is ever duplicated.
+ * retried elsewhere before the first byte reaches the client, so nothing is ever duplicated. Requests estimated above
+ * {@link #PAID_MAX_INPUT_TOKENS} are never sent to the paid API key, whose price doubles for them.
  */
 @Component
 public class FallbackRouter {
     public static final String MEMBER = "x-meter-member", SESSION = "x-meter-session";
     private static final Logger LOG = LoggerFactory.getLogger(FallbackRouter.class);
+    /**
+     * Largest estimated input (tokens) ever sent to the paid API key. OpenAI bills a whole request above 272,000 input
+     * tokens at double the input rate (1.5x output), so such requests are served by subscriptions or not at all.
+     */
+    static final long PAID_MAX_INPUT_TOKENS = 272_000;
+    /** What a member sees when the paid key was skipped for size: deliberately generic, and not worth retrying. */
+    static final String SESSION_LIMIT_MESSAGE = "Session limit exhausted. Please try again later.";
     private static final ExecutorService ATTEMPTS = Executors.newVirtualThreadPerTaskExecutor();
 
     /** Everything the engine consults, so tests can supply fakes. */
@@ -77,6 +85,19 @@ public class FallbackRouter {
 
     static Routed anthropicError(int status, String type, String message) {
         return json(status, Map.of("type", "error", "error", Map.of("type", type, "message", message)), "local", "gateway", null);
+    }
+
+    static Routed sessionLimitExhausted() {
+        var error = new LinkedHashMap<String, Object>();
+        error.put("type", "rate_limit_error");
+        error.put("message", SESSION_LIMIT_MESSAGE);
+        var value = new LinkedHashMap<String, Object>();
+        value.put("type", "error");
+        value.put("error", error);
+        var reply = json(429, value, "local", "gateway", null);
+        var hs = new LinkedHashMap<>(reply.headers());
+        hs.put("x-should-retry", List.of("false")); // Claude Code would otherwise retry a refusal that will not change soon
+        return new Routed(reply.status(), hs, reply.body(), reply.provider(), reply.account(), reply.model(), null);
     }
 
     private static String errorType(int status) {
@@ -135,7 +156,8 @@ public class FallbackRouter {
         String sessionKey = member == null || session == null ? null : member + ":" + session;
         String assigned = explicit ? null : state.assignment(sessionKey, now);
         String strategy = RoutingPolicy.STRATEGIES.contains(s.strategy()) ? s.strategy() : "claude_first";
-        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, body.length / 4, assigned, member), strategy,
+        long estimatedTokens = body.length / 4;
+        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, estimatedTokens, assigned, member), strategy,
                 d -> new RoutingPolicy.Signals(health.view(d.id()), env.usedPercent(d, now), env.servesModel(d, upstreamModel)), now)
                 .stream().filter(d -> !d.broker() || member != null).toList();
 
@@ -157,7 +179,7 @@ public class FallbackRouter {
         }
 
         Routed claudeRefusal = null, lastFailure = null, tooLong = null;
-        boolean busy = false;
+        boolean busy = false, paidCapped = false;
         var pending = new ArrayDeque<>(order);
         var deferred = new ArrayList<Deployment>();
         boolean rechecking = false;
@@ -172,6 +194,13 @@ public class FallbackRouter {
             // A prompt a subscription refused as too long is never sent to the paid key: it would bill a huge
             // request (often a compaction) that the member's own subscriptions could not take.
             if (d.broker() && tooLong != null) continue;
+            // A request above the paid input cap would be billed at the doubled long-context rate: never send it.
+            if (d.broker() && estimatedTokens > PAID_MAX_INPUT_TOKENS) {
+                LOG.info("paid fallback skipped: request above paid input cap ({} > {} estimated tokens, member {})",
+                        estimatedTokens, PAID_MAX_INPUT_TOKENS, member);
+                paidCapped = true;
+                continue;
+            }
             Outcome o = d.anthropic()
                     ? attemptAnthropic(d, transport(d, anthropic), method, path, outgoing,
                         assigned != null && !assigned.equals(d.id()) ? withoutThinking(body) : body, clientStreaming, s)
@@ -191,8 +220,13 @@ public class FallbackRouter {
                 case SKIPPED -> { if (o.reply() != null) lastFailure = o.reply(); }
             }
         }
+        // Precedence when nothing served: busy (503) first, since a subscription may free up within seconds; then a
+        // subscription's "prompt is too long" (400), which lets Claude Code compact; then, if the paid key was the only
+        // option left and the input cap skipped it, a generic non-retryable 429 that does not mention the cap; only
+        // then Claude's own quota refusal, the last failure seen, and the generic message.
         if (busy) return anthropicError(503, "overloaded_error", "An upstream deployment is at its concurrency limit. Try again shortly.");
         if (tooLong != null) return tooLong; // Claude Code recognises "prompt is too long" and compacts or tells the user
+        if (paidCapped) return sessionLimitExhausted();
         if (claudeRefusal != null) return claudeRefusal; // everything else is exhausted: Anthropic's own refusal
         if (lastFailure != null) return lastFailure;
         return anthropicError(429, "rate_limit_error", explicit ? "No Codex subscription can serve this model right now. Try again later or choose a Claude model for automatic routing."

@@ -479,6 +479,75 @@ class FallbackRouterTest {
         assertThat(codex.bodies).isEmpty();
     }
 
+    // ---- Paid input cap ----
+
+    /** A request whose ~4-bytes-per-token estimate is above the paid input cap. */
+    static byte[] largeRequest(boolean stream) {
+        int filler = (int) (FallbackRouter.PAID_MAX_INPUT_TOKENS * 4) + 1_000;
+        return new String(request("claude-opus-5-5", stream)).replace("\"hi\"", "\"" + "x".repeat(filler) + "\"").getBytes();
+    }
+
+    @Test void aLargeRequestIsNeverSentToThePaidKeyAndMembersSeeAGenericLimit() throws Exception {
+        claudeOutOfQuota();
+        codex.status = 429;
+        for (boolean streaming : List.of(true, false)) {
+            byte[] large = largeRequest(streaming);
+            assertThat((long) large.length / 4).isGreaterThan(FallbackRouter.PAID_MAX_INPUT_TOKENS);
+            try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s-" + streaming), large)) {
+                assertThat(reply.status()).isEqualTo(429);
+                assertThat(reply.routedProvider()).isEqualTo("local");
+                assertThat(reply.headers()).containsEntry("x-should-retry", List.of("false"));
+                assertThat(AnthropicToResponses.JSON.readTree(body(reply))).isEqualTo(AnthropicToResponses.JSON.readTree("{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\","
+                        + "\"message\":\"Session limit exhausted. Please try again later.\"}}"));
+            }
+        }
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void aSmallRequestInTheSameSituationStillReachesThePaidKey() throws Exception {
+        claudeOutOfQuota();
+        codex.status = 429;
+        try (var reply = send("s1", "claude-opus-5-5")) {
+            assertThat(reply.status()).isEqualTo(200);
+            assertThat(reply.routedAccount()).isEqualTo("broker");
+        }
+        assertThat(broker.bodies).hasSize(1);
+    }
+
+    @Test void aLargeRequestIsServedNormallyBySubscriptions() throws Exception {
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s1"), largeRequest(true))) {
+            assertThat(reply.status()).isEqualTo(200);
+            assertThat(reply.routedAccount()).isEqualTo("primary");
+        }
+        claudeOutOfQuota();
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s2"), largeRequest(true))) {
+            assertThat(reply.status()).isEqualTo(200);
+            assertThat(reply.routedAccount()).isEqualTo("codex");
+        }
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void aLargeRequestTooLongForASubscriptionStillGetsTheTooLongReply() throws Exception {
+        anthropic.status = 400; anthropic.errorBody = CLAUDE_TOO_LONG;
+        codex.status = 429;
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s1"), largeRequest(true))) {
+            assertThat(reply.status()).isEqualTo(400);
+            assertThat(body(reply)).contains("\"invalid_request_error\"", "prompt is too long");
+        }
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void aLargeRequestWithNoPaidKeyKeepsClaudesOwnRefusal() throws Exception {
+        deployments.remove(2); // no paid key configured: the cap played no part
+        claudeOutOfQuota();
+        codex.status = 429;
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", headers("s1"), largeRequest(true))) {
+            assertThat(reply.status()).isEqualTo(429);
+            assertThat(reply.routedProvider()).isEqualTo("anthropic");
+            assertThat(body(reply)).doesNotContain("Session limit exhausted");
+        }
+    }
+
     // ---- Pools and pre-checks ----
 
     @Test void aSecondClaudeAccountIsBalancedLikeAnyOtherDeployment() throws Exception {
