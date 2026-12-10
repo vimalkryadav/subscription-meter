@@ -139,4 +139,20 @@ class MonitorTests(unittest.TestCase):
     def test_body_integrity_is_a_reported_check(self):
         self.assertIn('body_integrity',m.CHECKS);self.assertIn('growth_runway',m.CHECKS)
 
+    def test_offsite_backup_requires_a_fresh_verified_copy(self):
+        now=1800000000
+        def stamp(hours):return dt.datetime.fromtimestamp(now-hours*3600,dt.timezone.utc).isoformat()
+        data={'lastAttemptState':'ok','newestCopyCreatedAt':stamp(26)}
+        self.assertEqual(m.offsite_check(data,now),('ok',26.0,'hours'))
+        data['lastAttemptState']='running';self.assertEqual(m.offsite_check(data,now)[0],'ok')
+        data['newestCopyCreatedAt']=stamp(37);self.assertEqual(m.offsite_check(data,now)[0],'failed')
+        # A failed upload or verification needs attention even while an older copy is still fresh.
+        data.update(newestCopyCreatedAt=stamp(2),lastAttemptState='failed');self.assertEqual(m.offsite_check(data,now)[0],'failed')
+        data.update(newestCopyCreatedAt=None,lastAttemptState='ok')
+        with self.assertRaises(ValueError):m.offsite_check(data,now)
+        # A missing report (units not installed yet) is unknown, never healthy.
+        with patch.object(m,'query',side_effect=TimeoutError('down')),patch.object(m,'read_json',side_effect=FileNotFoundError()):
+            self.assertEqual(m.collect(now)['offsite_backup'][0],'unknown')
+        self.assertIn('offsite_backup',m.CHECKS)
+
 if __name__=='__main__':unittest.main()

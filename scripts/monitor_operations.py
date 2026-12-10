@@ -14,7 +14,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / 'deploy/operations'
 CHECKS = ('gateway', 'prometheus', 'worker_ready', 'worker_lag', 'worker_backlog', 'audit_guard', 'upstream_auth', 'disk', 'backup', 'restore', 'backup_capacity',
-          'body_integrity', 'growth_runway')
+          'body_integrity', 'growth_runway',
+          'offsite_backup')
 # Alert when either budget is projected to run out within this many days.
 RUNWAY_ALERT_DAYS = 14
 RUNWAY_MIN_HISTORY_HOURS = 24
@@ -108,6 +109,15 @@ def runway_check(capacity, now, history_path):
     if days == float('inf'): return ('ok', 999.0, 'days')
     return ('ok' if days >= RUNWAY_ALERT_DAYS else 'failed', round(min(days, 999.0), 1), 'days')
 
+# Off-site backup copies (scripts/offsite_backup.py): the newest verified copy must be under 36 hours old.
+OFFSITE_MAX_HOURS = 36
+
+def offsite_check(data, now):
+    """Failed when the newest verified off-site copy is too old, or the latest run failed verification or upload."""
+    age = age_hours(data.get('newestCopyCreatedAt') or '', now)
+    healthy = data.get('lastAttemptState') in ('ok', 'running') and age <= OFFSITE_MAX_HOURS
+    return ('ok' if healthy else 'failed', round(age, 2), 'hours')
+
 def backlog_check(now):
     """Failed when the worker is falling behind: its backlog never drained in the window, or it is already high."""
     lowest = query('max(min_over_time(control_usage_audit_worker_records_lag[' + BACKLOG_WINDOW + '])' + WORKER_UP, now)
@@ -169,6 +179,7 @@ def collect(now):
         metric('body_integrity', 'sum(increase(meter_capture_compactor_rows_total{result=~"mismatch|error"}[1h])) or vector(0)', lambda v: v == 0, 'rows / hour')
     else:
         result['body_integrity'] = ('unknown', None, 'rows / hour')
+    check('offsite_backup', lambda: offsite_check(read_json(REPORT_DIR/'offsite-backup.json'), now))
     return result
 
 def report(checks, previous, now):
