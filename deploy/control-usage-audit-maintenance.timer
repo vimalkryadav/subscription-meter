@@ -1,8 +1,8 @@
 [Unit]
-Description=Hourly control-usage committed Kafka history maintenance
+Description=Every-15-minute control-usage committed Kafka history maintenance
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=*:0/15
 RandomizedDelaySec=120
 Persistent=true
 Unit=control-usage-audit-maintenance.service

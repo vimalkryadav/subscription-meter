@@ -39,6 +39,9 @@ class KafkaSafetyIntegrationTest {
                         producer.send(new ProducerRecord<>(topic,0,"test",new byte[]{2})).get();
                     }
                     admin.alterConsumerGroupOffsets(group,Map.of(partition,new OffsetAndMetadata(1))).all().get();
+                    // Scheduled maintenance keeps recent history even when it is already projected.
+                    AuditCommittedPruner.prune(admin,topic,group,AuditCommittedPruner.SCHEDULED_HISTORY);
+                    assertThat(admin.listOffsets(Map.of(partition,OffsetSpec.earliest())).all().get().get(partition).offset()).isZero();
                     try(var maintenance=new KafkaAuditMaintenance(()->KafkaAuditMaintenance.HIGH_WATER_BYTES,
                             ()->AuditCommittedPruner.prune(admin,topic,group,Duration.ZERO),new io.micrometer.core.instrument.simple.SimpleMeterRegistry())){
                         maintenance.check();
