@@ -50,8 +50,12 @@ class AuditMaintenanceRunTest(unittest.TestCase):
         verify.assert_called_once()
         compose.assert_called_once_with(['run','--rm','--no-deps','audit-group-init','--prune-committed'],{'K':'V'},True)
 
+    def test_a_release_left_draining_is_still_pruned(self):
+        _,compose=self.run_main({'phase':'draining','active':'blue','audit':{'transport':'kafka'}})
+        compose.assert_called_once_with(['run','--rm','--no-deps','audit-group-init','--prune-committed'],{'K':'V'},True)
+
     def test_unstable_or_non_kafka_deployment_is_skipped(self):
-        for manifest in ({'phase':'switching','audit':{'transport':'kafka'}},{'phase':'stable','audit':{'transport':'jdbc'}}):
+        for manifest in ({'phase':'switching','audit':{'transport':'kafka'}},{'phase':'preparing','audit':{'transport':'kafka'}},{'phase':'stable','audit':{'transport':'jdbc'}}):
             _,compose=self.run_main(manifest)
             compose.assert_not_called()
 

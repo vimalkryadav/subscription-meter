@@ -25,7 +25,9 @@ def main(pressure=False):
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:return
         manifest=json.loads(manifest_file.read_text())
-        if manifest.get('phase')!='stable' or manifest.get('audit',{}).get('transport')!='kafka':
+        # A release left draining for reconciliation still has a fixed audit cohort; pruning already
+        # projected history must not pause then, or the broker log keeps growing toward its budget.
+        if manifest.get('phase') not in ('stable','draining') or manifest.get('audit',{}).get('transport')!='kafka':
             print('Audit maintenance skipped: stable Kafka deployment is required.');return
         env=deploy.release_env(manifest)
         deploy.verify_shared_audit(manifest,env)

@@ -35,7 +35,7 @@ public final class KafkaAuditSafetyGuard implements AutoCloseable {
         }
     }
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(KafkaAuditSafetyGuard.class);
-    private static final long BURST_BYTES=64L*1024*1024,MIN_FREE=2L*1024*1024*1024,MAX_LOG=1024L*1024*1024;
+    private static final long BURST_BYTES=64L*1024*1024,MIN_FREE=2L*1024*1024*1024,MAX_LOG=4096L*1024*1024; // admission stops at MAX_LOG-4*BURST_BYTES (3.75 GiB); bursts outran a 768 MiB budget
     private final Admin admin;
     private final String topic,group;
     private final int partitions;
