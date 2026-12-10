@@ -214,3 +214,54 @@ Install `deploy/control-usage-backup-capacity.service` and `.timer` alongside th
 PostgreSQL now selects at most one latest detail row per request with a lateral ordered lookup. The five-second reconciliation interval, 25-item ordering/limit, late-capture refresh rules, manual categories and historical prices remain unchanged. The in-memory H2 development/test backend retains its compatible correlated lookup behind `PendingAssessmentQuery`; PostgreSQL behavior is exercised by the full accounting suite against an isolated database in CI and release checks.
 
 A bounded production read-only comparison in one repeatable-read snapshot returned identical candidate sets (zero differences): the original lookup took 155.083ms and 100,413 shared-buffer hits; the lateral lookup took 23.630ms and 18,246 hits. This is one query sample, not an API p95 or guaranteed speedup. Tests also compare nonempty candidate sets in a single snapshot and cover late details, multiple versions, expiry, changed usage/event counts, pending exclusion and the 25-item limit. No indexes, retention, backfill or live-data migration are needed to roll this query forward or back.
+
+## Reconciling interrupted requests
+
+When the audit guard refuses records (BACKLOG_LIMIT or LOG_BUDGET), a request can be delivered to the member while its
+final writes fail. The gateway log then says `Final audit write failed for request <id>; reconciliation required` or
+`Usage write failed for request <id>; pending record needs reconciliation`. The instance lease later marks the row
+`state='interrupted'` with `usage_seen=false`, so its tokens are missing from usage and accounting.
+
+`scripts/reconcile_usage.py` rebuilds that usage from the response data captured while the request streamed. It runs
+`UsageReconcileMain` from the serving release's image in a one-off container (compose service `usage-reconcile`):
+
+- It reads only the request ids you name: every UUID in `--ids-file` (whole log lines are fine), plus each
+  `--request-id`. It never selects rows by state. UUIDs that are not requests are listed as "not found" and ignored.
+- For each request it reads the captured response (`request_events`, or the non-streaming `response_body`). It reads
+  the request body too, which is reassembled from `capture_blobs` when it was compacted. It then feeds the response to
+  the gateway's own usage observer (`AnthropicUsageObserver` / `OpenAIUsageObserver`). Codex-served requests were
+  captured after the Responses-to-Anthropic translation, so they are read exactly as the member received them.
+- Each request is classified as **complete** (terminal usage event such as `message_stop`, `response.completed`, or a
+  full non-streaming body with usage), **partial** (usage seen but the stream never finished), or **unrecoverable**
+  (no captured response, or no usage in it). Unrecoverable requests are listed and left untouched.
+- The default is a dry run that changes nothing. It prints one line per request (id, provider/account, current
+  state, derived state, input/output/cache tokens, reason) and then totals.
+- `--apply` uses one transaction per request. Under a row lock it re-checks that the row is still `interrupted` with
+  `usage_seen=false`, then writes the same columns as the gateway's normal finish (`JdbcRequestLedger`). Each change is
+  recorded in `request_reconciliations`, with the previous column values, the derived usage, and the tool version.
+  Rerunning is safe: rows already reconciled, or finished some other way, are reported as `not_interrupted` and left
+  unchanged.
+
+Steps (on Coder, from the checkout, after a release that contains the tool is serving):
+
+```sh
+# 1. Once: add the request_reconciliations table (migration V022). Review the SQL, then apply.
+python3 scripts/migrate.py | less
+python3 scripts/migrate.py --apply
+# 2. Dry run: nothing is written.
+python3 scripts/reconcile_usage.py --ids-file /path/to/gateway-errors.log
+# 3. Apply the same ids.
+python3 scripts/reconcile_usage.py --ids-file /path/to/gateway-errors.log --apply
+```
+
+When more failures appear later, run the same steps with a log file that holds the new ids. Old ids may stay in the
+file: requests already reconciled are reported as `not_interrupted` and left unchanged. To use several log files,
+concatenate them first (`cat a.log b.log > ids.log`).
+
+`--apply` refuses to start until migration V022 is in place. Accounting picks up reconciled requests without any
+further step, because their `usage_components`/`usage_complete` no longer match the recorded assessment. Requests
+from the last 10 minutes are re-assessed on the next run. Older ones are re-assessed when the history sweep reaches
+them (2,000 requests per five-second run), so allow up to one full sweep of history.
+
+To review: `SELECT * FROM request_reconciliations ORDER BY reconciled_at;`. To reverse one request, write the columns
+in its `previous_values` JSON back to `requests`. Accounting re-assesses the request on its own after that.
