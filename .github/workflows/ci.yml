@@ -23,6 +23,10 @@ jobs:
         working-directory: browser-relay
         run: npm ci --ignore-scripts && npx playwright install --with-deps chromium && npm test
       - run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+      - name: Archive export, verification and insert-only recovery against real TimescaleDB
+        env:
+          ARCHIVE_INTEGRATION: '1'
+        run: python3 -m unittest -v scripts/tests/test_archive_integration.py
       - name: Start isolated PostgreSQL for accounting regressions
         run: docker compose -p control-usage-test -f compose.audit-test.yaml up -d --wait --wait-timeout 60 postgres
       - name: Verify PostgreSQL accounting query and reconciliation

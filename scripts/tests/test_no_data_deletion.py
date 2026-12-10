@@ -15,6 +15,7 @@ PATTERNS = [
     re.compile(r'\bTRUNCATE\b[^;]*\b' + CAPTURED + r'\b', re.I),
     re.compile(r'\bDROP\s+TABLE\b[^;]*\b' + CAPTURED + r'\b', re.I),
     re.compile(r'request_body\s*=\s*NULL', re.I),
+    re.compile(r'\b(response_body|request_headers|response_headers|body_manifest)\s*=\s*NULL', re.I),
 ]
 # Historical migrations stay byte-identical (checksummed); the mock-data script
 # removes only fixture rows that never were member traffic.

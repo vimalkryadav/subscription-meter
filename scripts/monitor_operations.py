@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / 'deploy/operations'
 CHECKS = ('gateway', 'prometheus', 'worker_ready', 'worker_lag', 'worker_backlog', 'audit_guard', 'upstream_auth', 'disk', 'backup', 'restore', 'backup_capacity',
           'body_integrity', 'growth_runway',
-          'offsite_backup')
+          'offsite_backup', 'offsite_archive')
 # Alert when either budget is projected to run out within this many days.
 RUNWAY_ALERT_DAYS = 14
 RUNWAY_MIN_HISTORY_HOURS = 24
@@ -28,6 +28,9 @@ BACKLOG_WINDOW = '15m'
 BACKLOG_DRAINED = 1024
 BACKLOG_HIGH = 50_000
 WORKER_UP = ' and on(instance,job) (up{job="control-usage-audit-worker"} == 1))'
+# The nightly off-site archive (scripts/archive_old_days.py) must succeed at least every 48 hours, and no day may
+# stay exported without a verified copy (a failed verification leaves it so until a later export verifies).
+ARCHIVE_MAX_HOURS = 48
 
 def read_json(path):
     with path.open('rb') as stream:
@@ -118,6 +121,11 @@ def offsite_check(data, now):
     healthy = data.get('lastAttemptState') in ('ok', 'running') and age <= OFFSITE_MAX_HOURS
     return ('ok' if healthy else 'failed', round(age, 2), 'hours')
 
+def archive_check(data, now):
+    age = age_hours(data.get('lastSuccessAt', ''), now)
+    healthy = age <= ARCHIVE_MAX_HOURS and data.get('stuckExported') == 0
+    return ('ok' if healthy else 'failed', round(age, 2), 'hours')
+
 def backlog_check(now):
     """Failed when the worker is falling behind: its backlog never drained in the window, or it is already high."""
     lowest = query('max(min_over_time(control_usage_audit_worker_records_lag[' + BACKLOG_WINDOW + '])' + WORKER_UP, now)
@@ -173,6 +181,7 @@ def collect(now):
     for restore, key in ((False, 'backup'), (True, 'restore')):
         check(key, lambda restore=restore: backup_check(read_json(REPORT_DIR/'backup-status.json'), restore, now))
     check('backup_capacity', lambda: capacity_check(read_json(REPORT_DIR/'backup-capacity.json'), now))
+    check('offsite_archive', lambda: archive_check(read_json(REPORT_DIR/'archive-status.json'), now))
     check('growth_runway', lambda: runway_check(read_json(REPORT_DIR/'backup-capacity.json'), now, REPORT_DIR/'runway-history.json'))
     if result.get('prometheus', ('unknown',))[0] == 'ok':
         # Any body that did not rebuild exactly stays inline, but needs a look.
