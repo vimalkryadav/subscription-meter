@@ -13,6 +13,7 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 @unittest.skipUnless(os.name == 'posix', 'Optional shell launcher is Unix-only')
 class SetupTest(unittest.TestCase):
+    key='sm_'+'a'*32
     def test_persists_reuses_and_removes_without_touching_personal_login(self):
         with tempfile.TemporaryDirectory() as temp:
             home=Path(temp).resolve();personal=home/'.claude';personal.mkdir();(personal/'settings.json').write_text('{"personal":true}')
@@ -28,6 +29,35 @@ class SetupTest(unittest.TestCase):
             for _ in range(2):subprocess.run([str(launcher),'--version'],env={**os.environ,'PATH':str(home)+':'+os.environ['PATH'],'ANTHROPIC_API_KEY':'conflicting','ANTHROPIC_AUTH_TOKEN':'conflicting'},check=True)
             m.remove_profile(home);self.assertFalse(launcher.exists());self.assertNotIn('ANTHROPIC_AUTH_TOKEN',json.loads(profile.read_text())['env'])
             self.assertEqual((personal/'settings.json').read_text(),'{"personal":true}')
+    def test_separate_profile_adds_compaction_without_replacing_user_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home=Path(temp).resolve();profile=home/'.config/control-usage/claude';profile.mkdir(parents=True)
+            settings=profile/'settings.json';settings.write_text(json.dumps({'env':{'CLAUDE_CODE_AUTO_COMPACT_WINDOW':'120000'}}))
+            m.configure_profile(home,'https://example.com',self.key)
+            env=json.loads(settings.read_text())['env']
+            self.assertEqual(env['CLAUDE_CODE_AUTO_COMPACT_WINDOW'],'120000')
+            self.assertNotIn('CLAUDE_CODE_DISABLE_1M_CONTEXT',env)
+            m.configure_profile(home,'https://example.com','sm_'+'b'*32)
+            self.assertEqual(json.loads(settings.read_text())['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'],'120000')
+            m.remove_profile(home)
+            env=json.loads(settings.read_text())['env']
+            self.assertEqual(env['CLAUDE_CODE_AUTO_COMPACT_WINDOW'],'120000')
+            self.assertFalse((home/'.config/control-usage/separate-profile-added.json').exists())
+    def test_separate_profile_undo_keeps_a_later_user_edit(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home=Path(temp).resolve()
+            m.configure_profile(home,'https://example.com',self.key)
+            settings=home/'.config/control-usage/claude/settings.json'
+            data=json.loads(settings.read_text())
+            self.assertEqual(data['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'],'800000')
+            data['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW']='700000';settings.write_text(json.dumps(data))
+            m.remove_profile(home)
+            self.assertEqual(json.loads(settings.read_text())['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'],'700000')
+        with tempfile.TemporaryDirectory() as temp:
+            home=Path(temp).resolve()
+            m.configure_profile(home,'https://example.com',self.key)
+            m.remove_profile(home)
+            self.assertNotIn('CLAUDE_CODE_AUTO_COMPACT_WINDOW',json.loads((home/'.config/control-usage/claude/settings.json').read_text())['env'])
     def test_rejects_unowned_launcher_and_symlink_without_writing_key(self):
         with tempfile.TemporaryDirectory() as temp:
             home=Path(temp).resolve();binary=home/'.local/bin';binary.mkdir(parents=True);(binary/'claude-work').write_text('user script')
@@ -76,6 +106,64 @@ class DirectSetupTest(unittest.TestCase):
             self.assertEqual(credential.read_text(), 'do not read or alter')
             self.assertFalse((home / '.local/bin/claude-work').exists())
             m.remove(home)  # idempotent
+
+    def test_managed_settings_file_matches_installer_values(self):
+        path = Path(__file__).resolve().parents[2] / 'deploy/claude-code-managed-settings.json'
+        self.assertEqual(json.loads(path.read_text()), {'env': m.COMPACTION})
+
+    def test_compaction_settings_are_added_and_undone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve(); folder = home / '.claude'; folder.mkdir()
+            settings = folder / 'settings.json'; settings.write_text('{"model":"keep"}')
+            m.configure(home, 'https://example.com', self.key)
+            env = json.loads(settings.read_text())['env']
+            self.assertEqual(env['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '800000')
+            self.assertNotIn('CLAUDE_CODE_DISABLE_1M_CONTEXT', env)
+            m.configure(home, 'https://new.example.com', 'sm_' + 'b' * 32)  # rotation keeps ownership
+            self.assertEqual(m.remove(home), [])
+            self.assertEqual(json.loads(settings.read_text()), {'model': 'keep'})
+
+    def test_compaction_never_replaces_a_users_own_value(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve(); folder = home / '.claude'; folder.mkdir()
+            settings = folder / 'settings.json'
+            original = {'env': {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '600000'}}
+            settings.write_text(json.dumps(original))
+            for key in (self.key, 'sm_' + 'b' * 32):
+                m.configure(home, 'https://example.com', key)
+                env = json.loads(settings.read_text())['env']
+                self.assertEqual(env['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '600000')
+            self.assertEqual(m.remove(home), [])
+            self.assertEqual(json.loads(settings.read_text()), original)
+
+    def test_undo_keeps_a_later_edit_to_an_added_compaction_value(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            settings = m.configure(home, 'https://example.com', self.key)
+            data = json.loads(settings.read_text())
+            data['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'] = '700000'; settings.write_text(json.dumps(data))
+            m.configure(home, 'https://example.com', 'sm_' + 'b' * 32)  # a later run keeps the user's edit
+            self.assertEqual(json.loads(settings.read_text())['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '700000')
+            self.assertEqual(m.remove(home), ['CLAUDE_CODE_AUTO_COMPACT_WINDOW'])
+            self.assertEqual(json.loads(settings.read_text()), {'env': {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '700000'}})
+
+    def test_backup_from_earlier_installer_upgrades_and_undoes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            settings = m.configure(home, 'https://example.com', self.key)
+            # Recreate the state an installer without compaction settings left behind.
+            backup = home / '.config/control-usage/direct-setup-backup.json'
+            state = json.loads(backup.read_text()); state.pop('added'); state.pop('added_previous')
+            backup.write_text(json.dumps(state))
+            data = json.loads(settings.read_text())
+            # Without a record, even a value equal to the installer's belongs to the user.
+            self.assertEqual(data['env']['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '800000')
+            self.assertEqual(m.remove(home), [])
+            self.assertEqual(json.loads(settings.read_text()), {'env': {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '800000'}})
+            settings.write_text(json.dumps(data))
+            m.configure(home, 'https://example.com', self.key)
+            backup.write_text(json.dumps({**json.loads(backup.read_text()), 'added': {'OTHER': 'x'}}))
+            with self.assertRaises(ValueError): m.remove(home)
 
     def test_undo_preserves_later_managed_edits_and_unrelated_settings(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -235,6 +323,8 @@ foreach ($rule in $rules) {
         m.configure(home, 'https://example.com', self.key)
         for path in (settings.parent, settings, state, state / 'direct-setup.lock', state / 'direct-setup-backup.json'):
             self.assert_private_acl(path)
+        env = json.loads(settings.read_text())['env']
+        self.assertEqual({name: env[name] for name in m.COMPACTION}, m.COMPACTION)
         m.configure(home, 'https://new.example.com', 'sm_' + 'b' * 32)
         m.remove(home)
         self.assertEqual(json.loads(settings.read_text()), original)

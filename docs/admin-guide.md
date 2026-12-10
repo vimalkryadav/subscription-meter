@@ -112,9 +112,12 @@ Use a terminal session dedicated to this gateway when an existing local provider
 ```sh
 export ANTHROPIC_BASE_URL="https://YOUR_HOSTNAME/gateway"
 export ANTHROPIC_AUTH_TOKEN="YOUR_MEMBER_PLATFORM_KEY"
+export CLAUDE_CODE_AUTO_COMPACT_WINDOW=800000
 unset ANTHROPIC_API_KEY
 claude
 ```
+
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW` makes Claude Code compact before the gateway's real context limit; see [Context window and automatic compaction](#context-window-and-automatic-compaction).
 
 Keep the usable key out of screenshots, issue descriptions, shared shell histories and repository files. The admin login password, an MCP session and the provider subscription credential are not substitutes for the member key.
 
@@ -178,7 +181,7 @@ Use **Connection → Set up once** (or the member portal's **Connect your termin
 
 When a member retrieves or rotates a token, the portal displays it beside access controls and focuses **Save your new token**. Copy it before leaving the page; the platform cannot show it again. Setup instructions appear after token issuance.
 
-After setup, run **`claude`** in any new terminal. The default installer merges gateway environment settings into `~/.claude/settings.json`, with mode 0600 on Unix. On Windows the path is `%USERPROFILE%\.claude\settings.json`; the setup directories, settings and backup use protected ACLs granting only your user and SYSTEM access. Redirected paths (including junctions), files owned by another user and filesystems that cannot enforce private ACLs are rejected. Existing hooks, permissions, model preferences and other settings remain. Conflicting API-key, OAuth environment and alternate-provider variables are cleared in settings while the gateway is installed. Saved provider login files and shell startup files are untouched; the gateway token takes precedence over a saved personal login.
+After setup, run **`claude`** in any new terminal. The default installer merges gateway environment settings into `~/.claude/settings.json`, with mode 0600 on Unix. On Windows the path is `%USERPROFILE%\.claude\settings.json`; the setup directories, settings and backup use protected ACLs granting only your user and SYSTEM access. Redirected paths (including junctions), files owned by another user and filesystems that cannot enforce private ACLs are rejected. Existing hooks, permissions, model preferences and other settings remain. Setup also adds `CLAUDE_CODE_AUTO_COMPACT_WINDOW=800000` unless you already set it (see [Context window and automatic compaction](#context-window-and-automatic-compaction)). Conflicting API-key, OAuth environment and alternate-provider variables are cleared in settings while the gateway is installed. Saved provider login files and shell startup files are untouched; the gateway token takes precedence over a saved personal login.
 
 The first pre-install settings are backed up privately in `~/.config/control-usage/direct-setup-backup.json` (0600 on Unix, user/SYSTEM-only ACL on Windows). Re-running setup for key rotation or a new tunnel hostname preserves that original backup. Both settings and backup contain private plaintext credentials: do not share or commit them. Configure each machine and OS user separately.
 
@@ -187,6 +190,22 @@ The first pre-install settings are backed up privately in `~/.config/control-usa
 **Optional: keep personal and work profiles separate** is available on macOS/Linux/WSL only and uses `--separate-profile` and installs `~/.local/bin/claude-work`. This retains the earlier behavior: a private dedicated profile at `~/.config/control-usage/claude/settings.json` and a launcher that clears conflicting inherited provider/authentication variables. Use this option when ordinary `claude` should retain personal settings. Undo default setup first if already installed. Remove the optional profile's gateway credentials and owned launcher with `--separate-profile --remove`; history remains. Existing users of the earlier installer should use this separate-profile removal option.
 
 All terminals reuse the same member key and share its limits. Different conversations do not need new keys. After rotation or a tunnel hostname change, rerun setup and restart active sessions. Uninstalling does not revoke the server-side key; revoke access separately if necessary. Temporary shell exports remain available for one-off testing. This installer targets the terminal CLI, including native Windows; separate editor/desktop authentication flows need their own configuration. Windows CI exercises setup, rotation, undo, concurrent installs, Unicode/BOM settings, ACLs and junction rejection in temporary homes. It does not perform an interactive Claude login or a billed model call on a user’s Windows device. See [Claude Code gateway configuration](https://code.claude.com/docs/en/llm-gateway-connect) for those surfaces.
+
+## Context window and automatic compaction
+
+**Why.** The subscription accounts behind this gateway accept requests up to about 1M tokens. Left alone, Claude Code compacts a long session only when it reaches the model's limit, which leaves no room for the compaction request itself: the session fails with “Prompt is too long · automatic compaction failed”. Setting `CLAUDE_CODE_AUTO_COMPACT_WINDOW=800000` makes Claude Code compact automatically once the conversation reaches about 800,000 tokens, leaving headroom for the compaction request and its summary. Do not set `CLAUDE_CODE_DISABLE_1M_CONTEXT`; it would cap sessions at 200K tokens.
+
+**What the installer sets.** Both default and separate-profile setup add `CLAUDE_CODE_AUTO_COMPACT_WINDOW=800000` to the `env` block of the Claude Code settings they manage. A value the member already set for that name is never replaced. Setup records whether it added the value (in the private setup backup, or `~/.config/control-usage/separate-profile-added.json` for the separate profile), and undo removes it only in that case, keeping any later edit the member made. Members who ran setup before this change get the setting the next time they rerun setup (for example after key rotation); restart active sessions afterwards.
+
+**Enforcing it on a machine you control.** User settings can be edited, so an administrator who manages a machine can enforce the value with Claude Code managed settings, which users' settings files cannot override. Install [`deploy/claude-code-managed-settings.json`](../deploy/claude-code-managed-settings.json) at the managed-settings path:
+
+| Platform | Managed-settings path |
+| --- | --- |
+| macOS | `/Library/Application Support/ClaudeCode/managed-settings.json` |
+| Linux and WSL | `/etc/claude-code/managed-settings.json` |
+| Windows | `C:\Program Files\ClaudeCode\managed-settings.json` |
+
+Writing the file needs administrator rights; keep it readable by every user. If a `managed-settings.json` already exists at that path, merge the `env` entry into its existing `env` object rather than replacing the file: replacing it would silently drop the organisation's other managed policies. Restart Claude Code sessions afterwards and check `/status`.
 
 ## Session and weekly limits
 

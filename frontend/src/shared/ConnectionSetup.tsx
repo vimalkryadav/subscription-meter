@@ -31,6 +31,7 @@ export default function ConnectionSetup({ gateway }: { gateway: string }) {
     <details><summary>Requirements and existing settings</summary>
       <p>{windows ? 'Requires Claude Code and Python 3 with the py launcher. Run in Windows PowerShell (5.1 or later); no administrator terminal or execution-policy change is needed.' : 'Requires Claude Code, Python 3 and curl. WSL uses its own Linux home and Claude installation.'} All terminal sessions reuse your member key and share its limits.</p>
       <p>Your existing settings are backed up privately before merging the gateway configuration. Saved provider logins, hooks and permissions are preserved. Ordinary Claude sessions use control-usage until you undo setup.</p>
+      <p>Setup also makes Claude Code compact conversations at 800,000 tokens (<code>CLAUDE_CODE_AUTO_COMPACT_WINDOW</code>), leaving room below the gateway accounts' limit of about 1M tokens for the compaction itself. A value you already set is kept, and undo removes only what setup added.</p>
       <p>If you use <code>CLAUDE_CONFIG_DIR</code>, unset it before default setup. Project or managed settings may override user settings; check <code>/status</code>.</p>
     </details>
     <details><summary>Update your key or undo setup</summary>
