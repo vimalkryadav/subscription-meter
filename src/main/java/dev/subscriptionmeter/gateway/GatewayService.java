@@ -58,7 +58,7 @@ public class GatewayService {
             String id = context.id(), method=context.method(), path=context.path(), query=context.query();
             var protocol=GatewayProtocols.forPath(path);
             long start = System.nanoTime();
-            ledger.begin(id, member.id(), path, model,context.startedAt());
+            ledger.begin(id, member, path, model, context.startedAt());
             String userAgent=headers.getOrDefault("user-agent","").toLowerCase(Locale.ROOT);
             String client=protocol.id().equals("openai")?"codex":userAgent.contains("claude-code")||userAgent.contains("claude-cli")?"claude-code":"unknown";
             metrics.started();
@@ -69,11 +69,16 @@ public class GatewayService {
             try {
               ledger.identify(id,protocol.id(),"primary",client,clientLabel(context,"x-claude-code-session-id"),clientLabel(context,"x-claude-code-agent-id"));
               long auditStarted=System.nanoTime();
-              try { capture=audits.begin(context,member.id(),body); }
+              try { capture=audits.begin(context.withGatewayKey(member.gatewayKeyId()),member.id(),body); }
               finally { metrics.phase(GatewayMetrics.Phase.REQUEST_AUDIT,auditStarted); }
               requireLease();
               var routing=new HashMap<>(headers);
               routing.put(dev.subscriptionmeter.routing.FallbackRouter.MEMBER,member.id());
+              // Only the automatic router consumes these authenticated hints; native OpenAI has one fixed target.
+              if (protocol.id().equals("anthropic")) {
+                  if (member.gatewayKeyId() != null) routing.put(dev.subscriptionmeter.routing.FallbackRouter.GATEWAY_KEY,member.gatewayKeyId());
+                  if (member.preferredDeployment() != null) routing.put(dev.subscriptionmeter.routing.FallbackRouter.PREFERRED_DEPLOYMENT,member.preferredDeployment());
+              }
               String sessionLabel=clientLabel(context,"x-claude-code-session-id");
               if(sessionLabel!=null)routing.put(dev.subscriptionmeter.routing.FallbackRouter.SESSION,sessionLabel);
               try (var reply = send(method, path + (query == null ? "" : "?" + query), routing, body)) {

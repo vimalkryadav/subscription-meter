@@ -5,6 +5,7 @@ import dev.subscriptionmeter.audit.*;
 import java.time.Instant;
 import dev.subscriptionmeter.gateway.*;
 import dev.subscriptionmeter.limits.InMemoryRequestLimiter;
+import dev.subscriptionmeter.routing.FallbackRouter;
 import dev.subscriptionmeter.upstream.UpstreamTransport;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.*;
@@ -33,6 +34,30 @@ class GatewayServiceTest {
         service.forward(member, context(), "test", Map.of(), "{}".getBytes(), sink(bytes));
         assertThat(bytes.toString()).isEqualTo(body);
         verify(ledger).finish(anyString(), argThat(r -> r.state().equals("complete") && r.usage().input() == 12 && r.usage().output() == 3));
+    }
+
+    @Test void twoKeysShareMemberRateAdmissionButKeepTheirOwnAttribution() {
+        var first = new Member("same-member", "Member", "sm_first", true, 1, 1, "key-a", "allowed-deployment");
+        var second = new Member("same-member", "Member", "sm_second", true, 1, 1, "key-b", null);
+        var ledger = mock(RequestLedger.class);
+        var store = mock(AuditStore.class);
+        var audit = new AuditCaptureFactory(store, new CredentialRedactor(), new SimpleMeterRegistry(), "mock", 8388608, 10000);
+        UpstreamTransport target = (method, path, headers, requestBody) -> {
+            assertThat(headers).containsEntry(FallbackRouter.MEMBER, first.id())
+                    .containsEntry(FallbackRouter.GATEWAY_KEY, first.gatewayKeyId())
+                    .containsEntry(FallbackRouter.PREFERRED_DEPLOYMENT, first.preferredDeployment());
+            return transport(200, "application/json", "{\"usage\":{\"input_tokens\":2}}").send(method, path, headers, requestBody);
+        };
+        var service = new GatewayService(new InMemoryRequestLimiter(), target, ledger,
+                new GatewayMetrics(new SimpleMeterRegistry()), audit);
+        var context = context();
+        service.forward(first, context, "test", Map.of(), "{}".getBytes(), sink(new ByteArrayOutputStream()));
+        assertThatThrownBy(() -> service.forward(second, context(), "test", Map.of(), "{}".getBytes(), sink(new ByteArrayOutputStream())))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(429));
+        verify(ledger).begin(context.id(), first, context.path(), "test", context.startedAt());
+        verify(ledger, never()).begin(anyString(), eq(second), anyString(), anyString(), any(Instant.class));
+        verify(store).begin(eq(context.withGatewayKey("key-a")), eq(first.id()), anyString(), anyString(), eq(""), anyString());
     }
     @Test void upstream429IsRecordedAndPassedThrough() {
         var ledger = mock(RequestLedger.class);

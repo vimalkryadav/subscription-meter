@@ -2,25 +2,28 @@ import { createHash } from 'node:crypto';
 import type pg from 'pg';
 
 export type Member = { id: string; name: string };
-export interface MemberAuth { verify(key: string): Promise<Member | null> }
+export interface MemberAuth {
+  verify(key: string): Promise<Member | null>;
+  verifyHash?(hash: string): Promise<Member | null>;
+}
 
 export const keyHash = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
 
-/** Member keys are the gateway keys members already have; only their SHA-256 is stored. */
+/** No positive cache: rotation/revocation applies to the next request. */
 export class PgMemberAuth implements MemberAuth {
-  private readonly cache = new Map<string, { member: Member | null; until: number }>();
-  constructor(private readonly pool: pg.Pool, private readonly ttlMs = 30_000) {}
+  constructor(private readonly pool: pg.Pool) {}
 
   async verify(key: string): Promise<Member | null> {
-    if (!/^[A-Za-z0-9_.-]{16,200}$/.test(key)) return null;
-    const hash = keyHash(key);
-    const hit = this.cache.get(hash);
-    if (hit && hit.until > Date.now()) return hit.member;
-    const rows = await this.pool.query('SELECT id, name FROM members WHERE key_hash=$1 AND active=TRUE', [hash]);
-    const member = rows.rows[0] ? { id: rows.rows[0].id as string, name: rows.rows[0].name as string } : null;
-    if (this.cache.size > 1000) this.cache.clear();
-    this.cache.set(hash, { member, until: Date.now() + this.ttlMs });
-    return member;
+    return /^[A-Za-z0-9_.-]{16,200}$/.test(key) ? this.verifyHash(keyHash(key)) : null;
+  }
+
+  async verifyHash(hash: string): Promise<Member | null> {
+    const { rows } = await this.pool.query<Member>(`
+      SELECT id, name FROM members WHERE key_hash=$1 AND active=TRUE AND gateway_key_active=TRUE
+      UNION ALL
+      SELECT m.id, m.name FROM member_gateway_keys k JOIN members m ON m.id=k.member_id
+      WHERE k.key_hash=$1 AND m.active=TRUE AND k.revoked_at IS NULL`, [hash]);
+    return rows.length === 1 ? rows[0] : null;
   }
 }
 

@@ -12,7 +12,8 @@ export class ExtensionLink {
   private closed = false;
 
   constructor(private readonly socket: WebSocket, private readonly onEvent: (event: ExtensionEvent) => void,
-              private readonly onClose: (reason: string) => void, private readonly timeoutMs = 60_000) {
+              private readonly onClose: (reason: string) => void, private readonly timeoutMs = 60_000,
+              private readonly stillAuthorized?: () => Promise<boolean>) {
     socket.on('message', data => this.receive(data.toString()));
     socket.on('close', (_code, reason) => this.dispose(reason.toString() || 'closed'));
     socket.on('error', error => this.dispose(error.message));
@@ -20,7 +21,11 @@ export class ExtensionLink {
 
   get open() { return !this.closed && this.socket.readyState === this.socket.OPEN; }
 
-  send(method: string, params: unknown[] = []): Promise<any> {
+  async send(method: string, params: unknown[] = []): Promise<any> {
+    if (this.open && this.stillAuthorized && !await this.stillAuthorized()) {
+      this.close('Unknown or revoked member key');
+      throw new Error('Browser key is no longer authorized');
+    }
     if (!this.open) return Promise.reject(new Error('Browser is not connected'));
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {

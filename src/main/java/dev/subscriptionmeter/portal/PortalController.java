@@ -76,4 +76,31 @@ public class PortalController {
     }
     @PostMapping("/token") public MemberService.IssuedKey token(HttpServletRequest req) { return access.issue(accountId(req),false); }
     @PostMapping("/token/rotate") public MemberService.IssuedKey rotate(HttpServletRequest req) { return access.issue(accountId(req),true); }
+
+    public record GatewayKeyInput(@NotBlank @Size(max=100) String label,
+                                  @Size(max=40) String preferredDeployment) {}
+
+    @GetMapping("/gateway-keys")
+    public Map<String,Object> gatewayKeys(HttpServletRequest req) {
+        return access.gatewayKeys(accountId(req));
+    }
+    @PostMapping(value="/gateway-keys",consumes=MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public MemberService.IssuedGatewayKey createGatewayKey(@Valid @RequestBody GatewayKeyInput body,HttpServletRequest req) {
+        return access.createGatewayKey(accountId(req),body.label(),body.preferredDeployment());
+    }
+    @PatchMapping(value="/gateway-keys/{keyId}",consumes=MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateGatewayKey(@PathVariable String keyId,@Valid @RequestBody GatewayKeyInput body,HttpServletRequest req) {
+        access.updateGatewayKey(accountId(req),keyId,body.label(),body.preferredDeployment());
+    }
+    @PostMapping("/gateway-keys/{keyId}/rotate")
+    public MemberService.IssuedGatewayKey rotateGatewayKey(@PathVariable String keyId,HttpServletRequest req) {
+        return access.rotateGatewayKey(accountId(req),keyId);
+    }
+    @DeleteMapping("/gateway-keys/{keyId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeGatewayKey(@PathVariable String keyId,HttpServletRequest req) {
+        access.revokeGatewayKey(accountId(req),keyId);
+    }
 }

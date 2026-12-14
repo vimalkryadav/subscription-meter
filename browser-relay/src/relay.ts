@@ -6,7 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { AgentSession, playwrightTools } from './agentSession.js';
 import type { Audit } from './audit.js';
-import { bearer, type Member, type MemberAuth } from './auth.js';
+import { bearer, keyHash, type Member, type MemberAuth } from './auth.js';
 import { DeviceRegistry, InternalCdpServer } from './devices.js';
 import { ExtensionLink } from './extensionLink.js';
 import { zipFolder } from './zip.js';
@@ -74,18 +74,35 @@ export class Relay {
       if (!/^[A-Za-z0-9-]{8,64}$/.test(deviceId)) { socket.close(4400, 'Invalid device id'); return; }
       const member = await this.options.auth.verify(p.key).catch(() => null);
       if (!member) { socket.close(4401, 'Unknown or revoked member key'); return; }
+      if (socket.readyState !== socket.OPEN) return;
+      const verifyHash = this.options.auth.verifyHash?.bind(this.options.auth);
+      const digest = keyHash(p.key);
+      const stillAuthorized = verifyHash ? async () =>
+        (await verifyHash(digest).catch(() => null))?.id === member.id : undefined;
+      let recheck: NodeJS.Timeout | undefined;
       const name = String(p.name ?? '').trim().slice(0, 60) || 'Chrome';
       const os = String(p.os ?? 'unknown').slice(0, 30), version = String(p.version ?? '').slice(0, 20);
       let device: ReturnType<DeviceRegistry['add']> | undefined;
       const link = new ExtensionLink(socket, event => {
         if (event.method !== 'ping') device?.bridge.onEvent(event.method, event.params);
       }, reason => {
+        clearInterval(recheck);
         if (!device) return;
         this.devices.remove(device, reason);
         this.options.audit.record({ memberId: member.id, kind: 'disconnect', deviceId, deviceName: name, summary: reason.slice(0, 200) });
-      });
+      }, undefined, stillAuthorized);
       try { device = this.devices.add(member.id, deviceId, name, os, version, link); }
       catch (e) { socket.close(4429, (e as Error).message); return; }
+      if (stillAuthorized) {
+        let checking = false;
+        recheck = setInterval(async () => {
+          if (checking) return;
+          checking = true;
+          if (!await stillAuthorized()) link.close('Unknown or revoked member key');
+          checking = false;
+        }, 30_000);
+        recheck.unref();
+      }
       this.options.audit.record({ memberId: member.id, kind: 'connect', deviceId, deviceName: name, summary: `${os} extension ${version}` });
       link.notify('welcome', { member: member.name, deviceId, name });
     });

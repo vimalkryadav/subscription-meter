@@ -1,6 +1,11 @@
 package dev.subscriptionmeter.routing;
 
+import dev.subscriptionmeter.broker.BrokerStore;
 import dev.subscriptionmeter.upstream.UpstreamTransport;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import java.io.*;
 import java.math.BigDecimal;
 import java.net.http.*;
@@ -44,11 +49,13 @@ class FallbackRouterTest {
     static final class FakeTier implements ResponsesTarget {
         final String account; final List<String> bodies = new ArrayList<>(); final Deque<Integer> statuses = new ArrayDeque<>();
         int status = 200; String body = SSE_OK, okBody = SSE_OK; long delayMs;
+        java.util.function.Function<String, HttpResponse<InputStream>> admission;
         FakeTier(String account) { this.account = account; }
         public String account() { return account; }
         public boolean available() { return true; }
         public HttpResponse<InputStream> send(byte[] b, String member, String session) throws IOException {
             bodies.add(new String(b, StandardCharsets.UTF_8));
+            if (admission != null) return admission.apply(member);
             if (delayMs > 0) try { Thread.sleep(delayMs); } catch (InterruptedException e) { throw new IOException(e); }
             int code = statuses.isEmpty() ? status : statuses.removeFirst();
             return response(code, code == 200 ? okBody : body);
@@ -308,6 +315,38 @@ class FallbackRouterTest {
         assertThat(state.sessionsByDeployment(now.get())).containsEntry("codex-primary", 1L).containsEntry("claude-primary", 2L);
     }
 
+    @Test void preferredDeploymentAndStickySessionsAreIsolatedByKey() throws Exception {
+        values = values.strategy("balanced");
+        String model = "claude-opus-5-5";
+        var legacy = headers("same-session");
+        var keyA = headers("same-session");
+        keyA.put(FallbackRouter.GATEWAY_KEY, "key-a");
+        keyA.put(FallbackRouter.PREFERRED_DEPLOYMENT, "codex-primary");
+        var keyB = headers("same-session");
+        keyB.put(FallbackRouter.GATEWAY_KEY, "key-b");
+        var explicitLegacy = headers("same-session");
+        explicitLegacy.put(FallbackRouter.GATEWAY_KEY, "m1");
+        assertThat(routeAccount(legacy, model)).isEqualTo("primary");
+        assertThat(routeAccount(keyA, model)).isEqualTo("codex");
+        assertThat(routeAccount(keyB, model)).isEqualTo("primary");
+        keyA.remove(FallbackRouter.PREFERRED_DEPLOYMENT);
+        used.put("codex-primary", 90.0);
+        assertThat(routeAccount(keyA, model)).isEqualTo("codex");
+        used.put("codex-primary", 0.0);
+        used.put("claude-primary", 90.0);
+        assertThat(routeAccount(explicitLegacy, model)).isEqualTo("primary");
+        assertThat(routeAccount(keyB, model)).isEqualTo("primary");
+        assertThat(anthropic.calls).allSatisfy(headers -> assertThat(headers)
+                .doesNotContainKeys(FallbackRouter.GATEWAY_KEY, FallbackRouter.PREFERRED_DEPLOYMENT));
+        assertThat(codex.bodies).allSatisfy(body -> assertThat(body).doesNotContain("same-session", "key-a"));
+    }
+
+    private String routeAccount(Map<String, String> headers, String model) throws Exception {
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", headers, request(model, true))) {
+            return reply.routedAccount();
+        }
+    }
+
     @Test void aCodexSessionMovesToClaudeWithoutThinkingBeforeTheApiKey() throws Exception {
         values = values.strategy("balanced");
         used.put("claude-primary", 80.0); used.put("codex-primary", 10.0);
@@ -451,14 +490,52 @@ class FallbackRouterTest {
         assertThat(broker.bodies).hasSize(2);
     }
 
+    @Test void gatewayKeysShareTheirMembersPaidBudgetAndBrokerRateAdmission() throws Exception {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:broker-routing-" + UUID.randomUUID()
+                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE", "sa", "");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
+        var jdbc = new JdbcTemplate(ds);
+        var store = new BrokerStore(jdbc, Optional::empty);
+        var budget = store.create("Budget", "member_fallback", "budget-member", BigDecimal.ONE, 100, null, 1000, null, "test");
+        var rate = store.create("Rate", "member_fallback", "rate-member", BigDecimal.TEN, 1, null, 1000, null, "test");
+        var credentials = Map.of("budget-member", budget.key(), "rate-member", rate.key());
+        broker.admission = member -> {
+            var key = store.authenticate(credentials.get(member), now.get()).orElseThrow();
+            var checked = store.admit(key, "gpt-6.2-sol", true, BigDecimal.ONE, now.get());
+            return checked.ok() ? response(200, SSE_OK)
+                    : response(429, "{\"error\":{\"message\":\"" + checked.denial() + "\"}}");
+        };
+        claudeOutOfQuota();
+        codex.status = 429;
+        for (var memberId : List.of("budget-member", "rate-member")) {
+            for (int i = 0; i < 2; i++) {
+                var h = headers("shared-client-session");
+                h.put(FallbackRouter.MEMBER, memberId);
+                h.put(FallbackRouter.GATEWAY_KEY, memberId + "-gateway-key-" + i);
+                try (var reply = router.route(anthropic, "POST", "/v1/messages", h, request("claude-opus-5-5", true))) {
+                    assertThat(reply.status()).isEqualTo(i == 0 ? 200 : 429);
+                }
+            }
+        }
+        assertThat(jdbc.queryForList("SELECT member_id FROM broker_calls WHERE state='reserved'", String.class))
+                .containsExactlyInAnyOrder("budget-member", "rate-member");
+        assertThat(jdbc.queryForObject("SELECT error_type FROM broker_calls WHERE state='denied' AND key_id=?", String.class, budget.id()))
+                .isEqualTo("broker_key_budget_exhausted");
+        assertThat(jdbc.queryForObject("SELECT error_type FROM broker_calls WHERE state='denied' AND key_id=?", String.class, rate.id()))
+                .isEqualTo("broker_rate_limited");
+    }
+
     @Test void aBusyDeploymentIsStillPreferredOverTheApiKey() throws Exception {
         values = values.strategy("balanced");
         deployments.set(1, new Deployment("codex-primary", "Codex", "codex", "codex", 1, 100, true, 1, null, null));
         used.put("claude-primary", 90.0); used.put("codex-primary", 5.0);
         try (var busy = health.acquire("codex-primary")) {
-            assertThat(send("s1", "claude-opus-5-5").routedAccount()).isEqualTo("primary"); // Codex at its cap: Claude serves
+            var preferred = headers("s1");
+            preferred.put(FallbackRouter.GATEWAY_KEY, "extra-key");
+            preferred.put(FallbackRouter.PREFERRED_DEPLOYMENT, "codex-primary");
+            assertThat(routeAccount(preferred, "claude-opus-5-5")).isEqualTo("primary"); // Codex at its cap: Claude serves
             claudeOutOfQuota();
-            try (var reply = send("s2", "claude-opus-5-5")) {
+            try (var reply = router.route(anthropic, "POST", "/v1/messages", preferred, request("claude-opus-5-5", true))) {
                 assertThat(reply.status()).isEqualTo(503);
             }
             assertThat(codex.bodies).isEmpty();

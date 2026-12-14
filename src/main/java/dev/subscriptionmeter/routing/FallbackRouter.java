@@ -24,7 +24,8 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 public class FallbackRouter {
-    public static final String MEMBER = "x-meter-member", SESSION = "x-meter-session";
+    public static final String MEMBER = "x-meter-member", SESSION = "x-meter-session",
+            GATEWAY_KEY = "x-meter-gateway-key", PREFERRED_DEPLOYMENT = "x-meter-preferred-deployment";
     private static final Logger LOG = LoggerFactory.getLogger(FallbackRouter.class);
     /**
      * Largest estimated input (tokens) ever sent to the paid API key. OpenAI bills a whole request above 272,000 input
@@ -153,11 +154,16 @@ public class FallbackRouter {
         if (!explicit && !s.fallbackEnabled()) return directClaude(anthropic, method, path, outgoing, body);
 
         String upstreamModel = s.mapping().upstream(model);
-        String sessionKey = member == null || session == null ? null : member + ":" + session;
+        String gatewayKey = headers.get(GATEWAY_KEY);
+        boolean scoped = member != null && session != null && gatewayKey != null && !gatewayKey.equals(member);
+        String sessionKey = member == null || session == null ? null : scoped
+                ? "key:" + member + ":" + gatewayKey + ":" + session : member + ":" + session;
+        String upstreamSession = scoped
+                ? UUID.nameUUIDFromBytes(sessionKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString() : session;
         String assigned = explicit ? null : state.assignment(sessionKey, now);
         String strategy = RoutingPolicy.STRATEGIES.contains(s.strategy()) ? s.strategy() : "claude_first";
         long estimatedTokens = body.length / 4;
-        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, estimatedTokens, assigned, member), strategy,
+        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, estimatedTokens, assigned, member, headers.get(PREFERRED_DEPLOYMENT)), strategy,
                 d -> new RoutingPolicy.Signals(health.view(d.id()), env.usedPercent(d, now), env.servesModel(d, upstreamModel)), now)
                 .stream().filter(d -> !d.broker() || member != null).toList();
 
@@ -204,7 +210,7 @@ public class FallbackRouter {
             Outcome o = d.anthropic()
                     ? attemptAnthropic(d, transport(d, anthropic), method, path, outgoing,
                         assigned != null && !assigned.equals(d.id()) ? withoutThinking(body) : body, clientStreaming, s)
-                    : attemptOpenAI(d, s, body, member, session);
+                    : attemptOpenAI(d, s, body, member, upstreamSession);
             switch (o.kind()) {
                 case SUCCESS -> { if (!explicit) state.assign(sessionKey, d.id(), clock.get()); return o.reply(); }
                 case QUOTA -> { if (d.anthropic()) claudeRefusal = o.reply(); else lastFailure = o.reply(); }
