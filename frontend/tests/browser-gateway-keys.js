@@ -1,0 +1,69 @@
+// Run with Playwright against the local portal. The test intercepts all portal API calls.
+async (page, base = 'http://127.0.0.1:4178') => {
+  const original = { id: 'original', label: 'Original', keyPrefix: 'test-old', preferredDeployment: null, active: true, legacy: true };
+  let laptop = { id: 'laptop', label: 'Work laptop', keyPrefix: 'test-new', preferredDeployment: 'fixture', active: true, legacy: false };
+  const extra = 'test-new-secret-fixture', replacement = 'test-rotated-secret-fixture';
+  const csrf = 'fixture-csrf';
+  let keys = [original];
+  await page.route(`${base}/portal/api/**`, async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    const respond = (json, status = 200) => route.fulfill({ json, status });
+    if (method !== 'GET' && request.headers()['x-csrf-token'] !== csrf) throw new Error('Missing CSRF header');
+    if (path.endsWith('/session')) return respond({ user: { id: 'tester', username: 'tester', displayName: 'Test member', role: 'member' }, csrfToken: csrf });
+    if (path.endsWith('/access')) return respond({ access: { state: 'active', token: 'test-original-fixture', member: { rpm: 60, concurrency: 4 }, usage: [] } });
+    if (path.endsWith('/gateway-keys') && method === 'GET') return respond({ keys, deployments: [{ id: 'fixture', name: 'Test deployment' }], usage: [] });
+    if (path.endsWith('/gateway-keys') && method === 'POST') {
+      const { label, preferredDeployment } = request.postDataJSON();
+      if (label !== laptop.label || preferredDeployment !== laptop.preferredDeployment) throw new Error('Unexpected create payload');
+      keys = [...keys, laptop];
+      return respond({ gatewayKey: laptop, key: extra }, 201);
+    }
+    if (path.endsWith('/laptop') && method === 'PATCH') {
+      const { label, preferredDeployment } = request.postDataJSON();
+      if (label !== 'Renamed laptop' || preferredDeployment !== null) throw new Error('Unexpected update payload');
+      laptop = { ...laptop, label, preferredDeployment };
+      keys = [original, laptop];
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith('/laptop/rotate') && method === 'POST') {
+      laptop = { ...laptop, keyPrefix: 'test-rotated' };
+      keys = [original, laptop];
+      return respond({ gatewayKey: laptop, key: replacement });
+    }
+    if (path.endsWith('/laptop') && method === 'DELETE') {
+      keys = [original, { ...laptop, active: false }];
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ status: 404 });
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(base);
+  const access = page.getByRole('button', { name: 'Access & keys' });
+  await access.click();
+  await page.getByText('1 of 5 active', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Create key', exact: true }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Work laptop');
+  await page.getByLabel('Preferred deployment', { exact: true }).selectOption('fixture');
+  await page.getByRole('button', { name: 'Create key', exact: true }).click();
+  await page.getByText(extra, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByText(extra, { exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Edit Work laptop' }).click();
+  await page.getByLabel('Label', { exact: true }).fill('Renamed laptop');
+  await page.getByLabel('Preferred deployment', { exact: true }).selectOption('');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByRole('button', { name: 'Rotate Renamed laptop' }).click();
+  await page.getByRole('button', { name: 'Rotate key', exact: true }).click();
+  await page.getByText(replacement, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await access.click();
+  await page.getByText('2 of 5 active', { exact: true }).waitFor();
+  await page.getByText(replacement, { exact: true }).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Revoke Renamed laptop' }).click();
+  await page.getByRole('button', { name: 'Revoke key', exact: true }).click();
+  await page.getByText('1 of 5 active', { exact: true }).waitFor();
+  await page.getByRole('rowheader', { name: 'Renamed laptop · Revoked' }).waitFor();
+  if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error('Portal has horizontal page overflow');
+};

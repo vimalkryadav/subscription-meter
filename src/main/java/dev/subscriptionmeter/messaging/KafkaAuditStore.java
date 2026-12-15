@@ -23,7 +23,9 @@ public class KafkaAuditStore implements AuditStore {
     }
     private Map<String,Object> context(AuditContext c){
         var m=new HashMap<String,Object>();m.put("started_at",c.startedAt().toString());m.put("method",c.method());
-        m.put("path",c.path());m.put("peer_address",c.peerAddress());m.put("protocol",c.protocol());return m;
+        m.put("path",c.path());m.put("peer_address",c.peerAddress());m.put("protocol",c.protocol());
+        if (c.gatewayKeyId()!=null) m.put("gateway_key_id",c.gatewayKeyId());
+        return m;
     }
     public void begin(AuditContext c,String member,String mode,String headers,String query,String body){
         var m=context(c);m.put("member_id",member);m.put("mode",mode);m.put("headers",headers);m.put("query",query);m.put("body",body);

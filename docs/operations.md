@@ -209,6 +209,35 @@ Install `deploy/control-usage-recovery.service` and `.timer` into `/etc/systemd/
 
 Install `deploy/control-usage-backup-capacity.service` and `.timer` alongside the backup units, reload systemd, and enable the capacity timer. Its only public output is the sanitized `deploy/operations/backup-capacity.json` report.
 
+## Off-site archive of old days
+
+The nightly job **copies** captured request details, stream events and referenced body pieces for old UTC days. It never removes or clears any captured data. `requests`, accounting, dashboards and session summaries are unchanged. This is a supplemental capture archive, not a complete database backup or a way to reclaim disk space.
+
+Exports use the encrypted rclone remote `archive:` only, under `archive:days/YYYY/MM/YYYY-MM-DD/<export-id>/`. The server account keeps its crypt configuration in `~/.config/rclone/rclone.conf`; the owner keeps a recovery copy of the keys in their password manager. Losing both makes the archives unreadable. Each immutable export contains gzip-compressed PostgreSQL COPY files and a manifest with counts, SHA-256 checksums and schema/exporter versions. The job downloads the files again, verifies them and compares the source rows before marking the export verified. Already verified days are skipped; this is not a continuous mirror of late corrections. Events are grouped by request start day; events outside the bounded observation window (one day before through two days after) are not copied and remain in PostgreSQL.
+
+Install after migration V023 is deployed. Run as the deployment account with access to the crypt remote:
+
+```sh
+cd /home/coder/control-usage-deploy
+CONTROL_USAGE_DOCKER_SUDO=1 python3 scripts/archive_old_days.py
+sudo install -m 0644 deploy/control-usage-archive.service deploy/control-usage-archive.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now control-usage-archive.timer
+sudo systemctl start control-usage-archive.service
+journalctl -u control-usage-archive.service
+```
+
+The first command is read-only and shows candidate days and estimated sizes. The service runs `--export` at 02:30 UTC with up to 15 minutes of jitter. It handles up to three unverified days per run and skips if deployment holds the lock. The **Off-site archive of old days** Operations check uses `deploy/operations/archive-status.json` and warns if successful runs stop for 48 hours or any uploaded day remains unverified. This check is separate from full database backup verification; it uses a different status file and remote prefix.
+
+To rehearse recovery of a verified day, then optionally insert missing rows into a reviewed compatible target:
+
+```sh
+CONTROL_USAGE_DOCKER_SUDO=1 python3 scripts/restore_archived_day.py YYYY-MM-DD
+CONTROL_USAGE_DOCKER_SUDO=1 python3 scripts/restore_archived_day.py YYYY-MM-DD --apply
+```
+
+The default rolls back; `--apply` is **restore only**. It inserts missing rows and never overwrites existing rows. If the bookkeeping was lost, list exports with `rclone lsf archive:days/YYYY/MM/YYYY-MM-DD/` and select `--export-id`; the manifest can then be checked only for internal consistency, so confirm the chosen export independently before applying. This does not restore request summaries or other database tables.
+
 ## Accounting reconciliation query
 
 PostgreSQL now selects at most one latest detail row per request with a lateral ordered lookup. The five-second reconciliation interval, 25-item ordering/limit, late-capture refresh rules, manual categories and historical prices remain unchanged. The in-memory H2 development/test backend retains its compatible correlated lookup behind `PendingAssessmentQuery`; PostgreSQL behavior is exercised by the full accounting suite against an isolated database in CI and release checks.

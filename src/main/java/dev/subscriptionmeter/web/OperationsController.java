@@ -19,9 +19,9 @@ public class OperationsController {
         Map.entry("audit_guard","Audit admission guard"), Map.entry("upstream_auth","Upstream authentication responses"),
         Map.entry("disk","Workspace disk headroom"), Map.entry("backup","Latest backup"), Map.entry("restore","Latest restore rehearsal"), Map.entry("backup_capacity","Backup capacity headroom"),
         Map.entry("body_integrity","Stored request bodies rebuild exactly"), Map.entry("growth_runway","Days until storage limits"),
-        Map.entry("offsite_backup","Latest off-site backup copy"));
+        Map.entry("offsite_backup","Latest off-site backup copy"), Map.entry("offsite_archive","Off-site archive of old days"));
     private static final Map<String,String> UNITS = Map.ofEntries(Map.entry("worker_lag","records"),Map.entry("worker_backlog","records"),Map.entry("upstream_auth","responses / 10 min"),Map.entry("disk","GiB free"),Map.entry("backup","hours"),Map.entry("restore","hours"),Map.entry("body_integrity","rows / hour"),Map.entry("growth_runway","days"),
-        Map.entry("offsite_backup","hours"));
+        Map.entry("offsite_backup","hours"),Map.entry("offsite_archive","hours"));
     @org.springframework.beans.factory.annotation.Autowired
     public OperationsController(@Value("${METER_OPERATIONS_REPORT:}") String path) { this(path, Clock.systemUTC()); }
     OperationsController(String path, Clock clock) { this.path=path; this.clock=clock; }

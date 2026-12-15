@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly off-site archive of captured payload older than 30 days
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+RandomizedDelaySec=900
+Persistent=true
+Unit=control-usage-archive.service
+
+[Install]
+WantedBy=timers.target

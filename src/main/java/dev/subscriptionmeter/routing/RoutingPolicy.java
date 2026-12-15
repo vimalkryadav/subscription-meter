@@ -18,8 +18,11 @@ public final class RoutingPolicy {
     public record Signals(DeploymentHealth.View health, Double usedPercent, boolean servesModel) {}
 
     /** What the policy needs to know about the request. */
-    public record Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment, String member) {
+    public record Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment, String member, String preferredDeployment) {
         public Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment) { this(explicitOpenAI, estimatedTokens, assignedDeployment, null); }
+        public Request(boolean explicitOpenAI, long estimatedTokens, String assignedDeployment, String member) {
+            this(explicitOpenAI, estimatedTokens, assignedDeployment, member, null);
+        }
     }
 
     private RoutingPolicy() {}
@@ -68,9 +71,27 @@ public final class RoutingPolicy {
         Comparator<Deployment> claudeFirst = Comparator.comparing(d -> !(strategy.equals("claude_first") && d.anthropic()));
         Comparator<Deployment> byScore = Comparator.comparingDouble(d -> -score(d, known.get(d.id()), strategy));
         Comparator<Deployment> tiebreak = Comparator.comparing((Deployment d) -> !d.anthropic()).thenComparing(Deployment::id);
-        var comparator = byPriority.thenComparing(spareLast).thenComparing(notSaturated).thenComparing(assignedFirst).thenComparing(claudeFirst).thenComparing(byScore).thenComparing(tiebreak);
+        var comparator = byPriority.thenComparing(spareLast).thenComparing(notSaturated).thenComparing(assignedFirst)
+                .thenComparing(claudeFirst).thenComparing(byScore).thenComparing(tiebreak);
         candidates.sort(comparator);
-        return reservedFirst(candidates, saturated, request.member());
+        var order = reservedFirst(candidates, saturated, request.member());
+        if (request.preferredDeployment() == null) return order;
+        var preferred = order.stream().filter(d -> !d.broker() && !saturated.contains(d.id())
+                && d.id().equals(request.preferredDeployment())).findFirst().orElse(null);
+        if (preferred == null) return order;
+        // Move only within an existing tier. Only Balanced allows a hint to cross a provider boundary.
+        boolean balanced = strategy.equals("balanced");
+        int from = order.indexOf(preferred), to = from;
+        while (to > 0) {
+            var preceding = order.get(to - 1);
+            if (byPriority.compare(preceding, preferred) != 0 || spareLast.compare(preceding, preferred) != 0
+                    || notSaturated.compare(preceding, preferred) != 0
+                    || (!balanced && !preceding.kind().equals(preferred.kind()))
+                    || preceding.isReservedFor(request.member()) != preferred.isReservedFor(request.member())) break;
+            to--;
+        }
+        if (from != to) order.add(to, order.remove(from));
+        return order;
     }
 
     /**

@@ -12,9 +12,9 @@ public class JdbcAuditStore implements AuditStore {
     public JdbcAuditStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     public void begin(AuditContext c, String memberId, String mode, String headers, String query, String body) {
         jdbc.update("""
-            INSERT INTO request_details(request_id,started_at,member_id,upstream_mode,method,path,query_string,
-            peer_address,protocol,request_headers,request_body) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-            """, c.id(), Timestamp.from(c.startedAt()), memberId, mode, c.method(), c.path(), query,
+            INSERT INTO request_details(request_id,started_at,member_id,gateway_key_id,upstream_mode,method,path,query_string,
+            peer_address,protocol,request_headers,request_body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            """, c.id(), Timestamp.from(c.startedAt()), memberId, c.gatewayKeyId(), mode, c.method(), c.path(), query,
                 c.peerAddress(), c.protocol(), headers, body);
     }
     public void event(String id, Instant requestTime, int seq, long elapsed, String type, String data, boolean truncated) {
@@ -34,9 +34,9 @@ public class JdbcAuditStore implements AuditStore {
     }
     public void access(AuditContext c, String memberId, int status, long elapsed, String headers, String query) {
         jdbc.update("""
-            INSERT INTO gateway_access(request_id,started_at,member_id,method,path,status_code,duration_ms,peer_address,protocol,request_headers,query_string)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)
-            """, c.id(), Timestamp.from(c.startedAt()), memberId, c.method(), c.path(), status, elapsed,
+            INSERT INTO gateway_access(request_id,started_at,member_id,gateway_key_id,method,path,status_code,duration_ms,peer_address,protocol,request_headers,query_string)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            """, c.id(), Timestamp.from(c.startedAt()), memberId, c.gatewayKeyId(), c.method(), c.path(), status, elapsed,
                 c.peerAddress(), c.protocol(), headers, query);
     }
     public List<Map<String,Object>> list(Instant since, String memberId, int limit, int offset) {

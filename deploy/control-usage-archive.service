@@ -1,0 +1,18 @@
+[Unit]
+Description=Copy captured payload of days older than 30 to the encrypted off-site archive
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=coder
+WorkingDirectory=/home/coder/control-usage-deploy
+Environment=CONTROL_USAGE_DOCKER_SUDO=1
+Environment=CONTROL_USAGE_ARCHIVE_WORK=/home/coder/control-usage-archive-work
+ExecStart=/usr/bin/python3 /home/coder/control-usage-deploy/scripts/archive_old_days.py --export
+# 3 = skipped because a deploy or another archive run held the lock; the next night retries.
+SuccessExitStatus=3
+TimeoutStartSec=4h
+UMask=0077
+Nice=10
+IOSchedulingClass=idle

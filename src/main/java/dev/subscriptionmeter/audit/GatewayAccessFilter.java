@@ -28,6 +28,8 @@ public class GatewayAccessFilter extends OncePerRequestFilter {
         this.accessTimer=dev.subscriptionmeter.gateway.GatewayMetrics.phaseTimer(metrics,dev.subscriptionmeter.gateway.GatewayMetrics.Phase.ACCESS_AUDIT);
     }
     @Override protected boolean shouldNotFilter(HttpServletRequest request) { return !request.getServletPath().startsWith("/v1/")&&!request.getServletPath().startsWith("/openai/v1/"); }
+    public static final String GATEWAY_KEY = GatewayAccessFilter.class.getName() + ".gatewayKey";
+
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException, ServletException {
         try(var tracked=deployment.trackAudit()){
@@ -53,7 +55,7 @@ public class GatewayAccessFilter extends OncePerRequestFilter {
         }
         finally {
             long accessStarted=System.nanoTime();
-            try { store.access(context,(String)request.getAttribute(MEMBER),response.isCommitted()||failureStatus==null?response.getStatus():failureStatus,
+            try { store.access(context.withGatewayKey((String)request.getAttribute(GATEWAY_KEY)),(String)request.getAttribute(MEMBER),response.isCommitted()||failureStatus==null?response.getStatus():failureStatus,
                     (System.nanoTime()-start)/1_000_000,redact.headers(headers),redact.query(context.query())); }
             catch (RuntimeException e) { metrics.counter("meter.audit.failures").increment();deployment.persistenceFailed(); }
             finally { accessTimer.record(System.nanoTime()-accessStarted,java.util.concurrent.TimeUnit.NANOSECONDS); }

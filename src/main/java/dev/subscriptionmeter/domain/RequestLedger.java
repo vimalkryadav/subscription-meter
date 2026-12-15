@@ -12,6 +12,9 @@ public interface RequestLedger {
     default void begin(String id,String memberId,String path,String model,java.time.Instant startedAt) {
         begin(id,memberId,path,model);
     }
+    default void begin(String id,Member member,String path,String model,java.time.Instant startedAt) {
+        begin(id,member.id(),path,model,startedAt);
+    }
     void finish(String id, RequestResult result);
     void markInterrupted();
 }

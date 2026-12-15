@@ -136,6 +136,18 @@ class MonitorTests(unittest.TestCase):
             self.assertEqual(m.collect(now)['worker_backlog'][0],'unknown')
         self.assertIn('worker_backlog',m.CHECKS)
 
+    def test_offsite_archive_fails_when_stale_or_a_day_is_left_unverified(self):
+        now=1800000000
+        at=lambda hours:dt.datetime.fromtimestamp(now-hours*3600,dt.timezone.utc).isoformat()
+        self.assertEqual(m.archive_check({'lastSuccessAt':at(20),'stuckExported':0},now),('ok',20.0,'hours'))
+        self.assertEqual(m.archive_check({'lastSuccessAt':at(49),'stuckExported':0},now)[0],'failed')   # no success in 48 hours
+        self.assertEqual(m.archive_check({'lastSuccessAt':at(1),'stuckExported':1},now)[0],'failed')    # exported but not verified
+        self.assertEqual(m.archive_check({'lastSuccessAt':at(1),'stuckExported':None},now)[0],'failed') # state unknown
+        with self.assertRaises(ValueError):m.archive_check({'stuckExported':0},now)                     # never succeeded -> unknown
+        with patch.object(m,'query',side_effect=TimeoutError('down')),patch.object(m,'read_json',side_effect=OSError('missing')):
+            self.assertEqual(m.collect(now)['offsite_archive'][0],'unknown')
+        self.assertIn('offsite_archive',m.CHECKS)
+
     def test_body_integrity_is_a_reported_check(self):
         self.assertIn('body_integrity',m.CHECKS);self.assertIn('growth_runway',m.CHECKS)
 
