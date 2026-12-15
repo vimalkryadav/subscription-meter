@@ -153,6 +153,55 @@ class RoutingPolicyTest {
         assertThat(ids(order)).containsExactly("theirs", "claude", "lent");
     }
 
+    @Test void preferenceOnlyPromotesAnEligibleSubscriptionWithinItsTier() {
+        var claude = dep("claude", "anthropic", 1, 100);
+        var codex = dep("codex", "codex", 1, 100);
+        var late = dep("late", "codex", 2, 100);
+        var paid = dep("paid", "broker", 0, 100);
+        var exhausted = dep("exhausted", "codex", 1, 100);
+        var exclusive = reserved("exclusive", "other");
+        var candidates = List.of(claude, codex, late, paid, exhausted, exclusive);
+        var request = new RoutingPolicy.Request(false, 10, "claude", "m1", "codex");
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> signals =
+                d -> new RoutingPolicy.Signals(IDLE, d == exhausted ? 100.0 : 30.0, true);
+        assertThat(ids(RoutingPolicy.order(candidates, request, "balanced", signals, NOW)))
+                .containsExactly("codex", "claude", "late", "paid");
+        for (String strategy : RoutingPolicy.STRATEGIES) {
+            if (!strategy.equals("balanced")) {
+                assertThat(ids(RoutingPolicy.order(candidates, request, strategy, signals, NOW)))
+                        .as("preference must not cross providers in %s", strategy)
+                        .containsExactly("claude", "codex", "late", "paid");
+            }
+        }
+        assertThat(ids(RoutingPolicy.order(candidates, new RoutingPolicy.Request(false, 10, null, "m1"),
+                "claude_first", signals, NOW))).containsExactly("claude", "codex", "late", "paid");
+        for (String forbidden : List.of("late", "paid", "exhausted", "exclusive", "missing")) {
+            var hint = new RoutingPolicy.Request(false, 10, "claude", "m1", forbidden);
+            assertThat(ids(RoutingPolicy.order(candidates, hint, "balanced", signals, NOW)))
+                    .containsExactly("claude", "codex", "late", "paid");
+        }
+        var explicit = new RoutingPolicy.Request(true, 10, null, "m1", "paid");
+        assertThat(ids(RoutingPolicy.order(candidates, explicit, "balanced", signals, NOW)))
+                .containsExactly("codex", "late");
+    }
+
+    @Test void preferenceRespectsOwnedAndLoanedReservationBoundaries() {
+        var shared = dep("shared", "anthropic", 1, 100);
+        var theirs = reserved("theirs", "m1");
+        var lent = spare("lent", "m2", 80);
+        var candidates = List.of(shared, theirs, lent);
+        for (String preference : List.of("shared", "lent")) {
+            var request = new RoutingPolicy.Request(false, 10, null, "m1", preference);
+            assertThat(ids(RoutingPolicy.order(candidates, request, "balanced",
+                    d -> new RoutingPolicy.Signals(IDLE, 0.0, true), NOW)))
+                    .containsExactly("theirs", "shared", "lent");
+        }
+        var request = new RoutingPolicy.Request(false, 10, null, "outsider", "lent");
+        assertThat(ids(RoutingPolicy.order(candidates, request, "balanced",
+                d -> new RoutingPolicy.Signals(IDLE, d == lent ? 80.0 : 0.0, true), NOW)))
+                .containsExactly("shared");
+    }
+
     @Test void severalReservedAccountsSpreadNewSessionsByScoreAndKeepSessionsWhereTheyAre() {
         var shared = dep("claude", "anthropic", 1, 100); var a = reserved("res-a", "m1"); var b = spare("res-b", "m1", 80);
         var all = List.of(shared, a, b);

@@ -108,3 +108,59 @@ it('names public relays with https in the download, local ones with http', async
     assert.equal((await config()).relayUrl, `http://127.0.0.1:${port}/browser`);
   } finally { await relay.stop(); }
 });
+
+it('looks up both key types without caching successful or ambiguous credentials', async () => {
+  const { PgMemberAuth } = await import('../src/auth.js');
+  const owner = { id: 'owner', name: 'Owner' };
+  const original = 'original-key-0123456789', extra = 'additional-key-0123456789';
+  const keys = new Map([[keyHash(original), [owner]], [keyHash(extra), [owner]]]);
+  const pool = { async query(sql: string, [digest]: [string]) {
+    assert.match(sql, /gateway_key_active=TRUE/);
+    assert.match(sql, /member_gateway_keys.*JOIN members/);
+    assert.match(sql, /m.active=TRUE AND k.revoked_at IS NULL/);
+    assert.match(digest, /^[0-9a-f]{64}$/);
+    return { rows: keys.get(digest) ?? [] };
+  } };
+  const auth = new PgMemberAuth(pool as unknown as import('pg').Pool);
+  assert.deepEqual(await auth.verify(original), owner);
+  assert.deepEqual(await auth.verify(extra), owner);
+  keys.set(keyHash(extra), [owner, owner]);
+  assert.equal(await auth.verify(extra), null);
+  keys.delete(keyHash(original));
+  assert.equal(await auth.verify(original), null);
+});
+
+it('rejects revoked HTTP keys and blocks commands on an already-connected revoked extension', async () => {
+  const { once } = await import('node:events');
+  const { WebSocket } = await import('ws');
+  const { Relay } = await import('../src/relay.js');
+  const { MemoryAudit } = await import('../src/audit.js');
+  const extensionKey = 'extra-key-0123456789', siblingKey = 'original-key-0123456789';
+  const member = { id: 'member', name: 'Member' };
+  const keys = new Set([keyHash(extensionKey), keyHash(siblingKey)]);
+  const verifyHash = async (hash: string) => keys.has(hash) ? member : null;
+  const relay = new Relay({ port: 0, host: '127.0.0.1', audit: new MemoryAudit(), auth: {
+    verify: key => verifyHash(keyHash(key)), verifyHash,
+  } });
+  const port = await relay.start();
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/browser/extension`);
+  try {
+    await once(socket, 'open');
+    const welcome = once(socket, 'message');
+    socket.send(JSON.stringify({ method: 'hello', params: { key: extensionKey, protocol: 1, deviceId: 'test-device' } }));
+    const [message] = await welcome;
+    assert.equal(JSON.parse(message.toString()).method, 'welcome');
+    const list = (key: string) => fetch(`http://127.0.0.1:${port}/browser/devices`, { headers: { authorization: `Bearer ${key}` } });
+    assert.equal((await (await list(siblingKey)).json()).devices.length, 1);
+    keys.delete(keyHash(extensionKey));
+    assert.equal((await list(extensionKey)).status, 401);
+    const [device] = relay.devices.list(member.id);
+    const closed = once(socket, 'close');
+    await assert.rejects(device.link.send('chrome.tabs.create'), /no longer authorized/);
+    await closed;
+    assert.equal((await (await list(siblingKey)).json()).devices.length, 0);
+  } finally {
+    socket.terminate();
+    await relay.stop();
+  }
+});

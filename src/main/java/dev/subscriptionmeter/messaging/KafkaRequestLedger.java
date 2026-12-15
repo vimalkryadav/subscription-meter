@@ -17,6 +17,7 @@ public class KafkaRequestLedger implements RequestLedger {
     public KafkaRequestLedger(JdbcRequestLedger admission,AuditPublisher publisher){this.admission=admission;this.publisher=publisher;}
     public void begin(String id,String member,String path,String model){admission.begin(id,member,path,model);}
     public void begin(String id,String member,String path,String model,Instant time){admission.begin(id,member,path,model,time);}
+    public void begin(String id,Member member,String path,String model,Instant time){admission.begin(id,member,path,model,time);}
     public void markInterrupted(){admission.markInterrupted();}
     public void identify(String id,String provider,String account,String client){admission.identify(id,provider,account,client);}
     public void served(String id,String provider,String account,String model){admission.served(id,provider,account,model);}

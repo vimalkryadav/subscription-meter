@@ -20,6 +20,11 @@ public class JdbcRequestLedger implements RequestLedger {
         if(owner!=null) owner.requireHealthy();
         jdbc.update("INSERT INTO requests(id,member_id,path,model,owner_instance,started_at,member_key_prefix) VALUES(?,?,?,?,?,?,(SELECT key_prefix FROM members WHERE id=?))", id,memberId,path,model,owner==null?null:owner.id(),java.sql.Timestamp.from(startedAt),memberId);
     }
+    public void begin(String id,Member member,String path,String model,java.time.Instant startedAt) {
+        if(owner!=null) owner.requireHealthy();
+        jdbc.update("INSERT INTO requests(id,member_id,path,model,owner_instance,started_at,gateway_key_id,member_key_prefix) VALUES(?,?,?,?,?,?,?,?)",
+                id,member.id(),path,model,owner==null?null:owner.id(),java.sql.Timestamp.from(startedAt),member.gatewayKeyId(),member.keyPrefix());
+    }
     public void finish(String id, RequestResult r) {
         if(owner!=null) owner.requireHealthy();
         Usage u = r.usage();

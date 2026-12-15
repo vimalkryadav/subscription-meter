@@ -31,6 +31,7 @@ public class GatewayController {
     void forward(HttpServletRequest request, HttpServletResponse response) throws IOException {
         var member = members.authenticate(AdminAuthFilter.credential(request));
         request.setAttribute(GatewayAccessFilter.MEMBER,member.id());
+        request.setAttribute(GatewayAccessFilter.GATEWAY_KEY,member.gatewayKeyId());
         try(var reservation=bodyBudget.reserve(request.getContentLengthLong())) {
         byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
         if (body.length > MAX_BODY) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);

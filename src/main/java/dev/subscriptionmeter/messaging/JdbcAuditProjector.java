@@ -68,7 +68,7 @@ public final class JdbcAuditProjector {
     }
     private AuditContext context(String id,Map<String,Object> m){
         return new AuditContext(id,Instant.parse((String)m.get("started_at")),(String)m.get("method"),(String)m.get("path"),null,
-                Map.of(),(String)m.get("peer_address"),(String)m.get("protocol"));
+                Map.of(),(String)m.get("peer_address"),(String)m.get("protocol"),(String)m.get("gateway_key_id"));
     }
     private void apply(AuditEnvelope e,Map<String,Object> m){
         switch(e.kind()){

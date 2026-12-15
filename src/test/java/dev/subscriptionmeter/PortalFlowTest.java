@@ -100,6 +100,82 @@ class PortalFlowTest {
         access.revoke(id);
         assertThatThrownBy(()->members.authenticate(replacement)).hasMessageContaining("401");
     }
+    @Test void gatewayKeyCrudIsAccountScopedAndDoesNotRevealExtraSecrets() throws Exception {
+        String path="/portal/api/gateway-keys";
+        Login user=register(), stranger=register();
+        assertThat(mvc.perform(get(path).cookie(user.cookie())).andReturn().getResponse().getStatus()).isEqualTo(403);
+        approve(request(user)); approve(request(stranger));
+        String original=json(write(user,"/token",Map.of())).path("key").asString();
+        String originalId=members.authenticate(original).id();
+        write(stranger,"/token",Map.of());
+        var listing=mvc.perform(get(path).cookie(user.cookie())).andReturn();
+        assertThat(listing.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(listing.getResponse().getContentAsString()).doesNotContain(original);
+        assertThat(json(listing).path("keys").get(0).path("id").asString()).isEqualTo(originalId);
+        assertThat(json(listing).path("keys").get(0).path("legacy").asBoolean()).isTrue();
+        assertThat(write(user,"/gateway-keys",Map.of("label","Bad preference","preferredDeployment","nonexistent-key"))
+                .getResponse().getStatus()).isEqualTo(400);
+        var created=write(user,"/gateway-keys",Map.of("label","Laptop","preferredDeployment","claude-primary"));
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        assertThat(created.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+        var response=json(created);
+        String secret=response.path("key").asString(), keyId=response.path("gatewayKey").path("id").asString();
+        String keyPath=path+"/"+keyId;
+        assertThat(secret).isNotBlank();
+        assertThat(members.authenticate(secret).id()).isEqualTo(originalId);
+        assertThat(response.path("gatewayKey").path("preferredDeployment").asString()).isEqualTo("claude-primary");
+        jdbc.update("INSERT INTO requests(id,member_id,path,model,gateway_key_id,input_tokens,output_tokens) VALUES(?,?,'/v1/messages','test',?,17,23)",
+                UUID.randomUUID().toString(),originalId,keyId);
+        assertThat(mvc.perform(delete(keyPath).servletPath(keyPath).cookie(user.cookie()).header("X-Portal-Request","1"))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+        assertThat(write(stranger,"/gateway-keys/"+keyId+"/rotate",Map.of()).getResponse().getStatus()).isEqualTo(404);
+        assertThat(mvc.perform(patch(keyPath).servletPath(keyPath).cookie(stranger.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",stranger.csrf())
+                .contentType("application/json").content("{\"label\":\"Not yours\"}"))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
+        assertThat(mvc.perform(delete(keyPath).servletPath(keyPath).cookie(stranger.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",stranger.csrf()))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
+        assertThat(mvc.perform(patch(keyPath).servletPath(keyPath).cookie(user.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",user.csrf())
+                .contentType("application/json").content("{\"label\":\"Work laptop\",\"preferredDeployment\":null}"))
+                .andReturn().getResponse().getStatus()).isEqualTo(204);
+        var rotatedResult=write(user,"/gateway-keys/"+keyId+"/rotate",Map.of());
+        assertThat(rotatedResult.getResponse().getStatus()).isEqualTo(200);
+        var rotated=json(rotatedResult);
+        String replacement=rotated.path("key").asString();
+        assertThat(rotated.path("gatewayKey").path("label").asString()).isEqualTo("Work laptop");
+        assertThat(rotated.path("gatewayKey").path("preferredDeployment").isNull()).isTrue();
+        assertThatThrownBy(()->members.authenticate(secret)).hasMessageContaining("401");
+        assertThat(members.authenticate(replacement).id()).isEqualTo(originalId);
+        var updated=mvc.perform(get(path).cookie(user.cookie())).andReturn();
+        assertThat(updated.getResponse().getContentAsString()).doesNotContain(original,secret,replacement);
+        var usage=json(updated).path("usage").get(0);
+        assertThat(usage.path("gatewayKeyId").asString()).isEqualTo(keyId);
+        assertThat(usage.path("requests").asLong()).isEqualTo(1);
+        assertThat(usage.path("inputTokens").asLong()).isEqualTo(17);
+        assertThat(usage.path("outputTokens").asLong()).isEqualTo(23);
+        assertThat(json(mvc.perform(get(path).cookie(stranger.cookie())).andReturn()).path("usage").size()).isZero();
+        assertThat(mvc.perform(get("/portal/api/access").cookie(user.cookie())).andReturn().getResponse().getContentAsString())
+                .contains(original).doesNotContain(secret,replacement);
+        assertThat(mvc.perform(delete(keyPath).servletPath(keyPath).cookie(user.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",user.csrf()))
+                .andReturn().getResponse().getStatus()).isEqualTo(204);
+        assertThatThrownBy(()->members.authenticate(replacement)).hasMessageContaining("401");
+        assertThat(members.authenticate(original).id()).isEqualTo(originalId);
+    }
+
+    @Test void gatewayKeyCapIncludesOriginalAndRevocationFreesASlot() throws Exception {
+        Login user=register(); approve(request(user)); write(user,"/token",Map.of());
+        String id=null;
+        for(int i=0;i<4;i++) {
+            var result=write(user,"/gateway-keys",Map.of("label","Device "+i));
+            assertThat(result.getResponse().getStatus()).isEqualTo(201);
+            id=json(result).path("gatewayKey").path("id").asString();
+        }
+        assertThat(write(user,"/gateway-keys",Map.of("label","At capacity")).getResponse().getStatus()).isEqualTo(409);
+        String path="/portal/api/gateway-keys/"+id;
+        assertThat(mvc.perform(delete(path).servletPath(path).cookie(user.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",user.csrf()))
+                .andReturn().getResponse().getStatus()).isEqualTo(204);
+        assertThat(write(user,"/gateway-keys",Map.of("label","Replacement device")).getResponse().getStatus()).isEqualTo(201);
+    }
+
     @Test void cookieCsrfOwnershipAndAdminBoundaries() throws Exception {
         Login a=register(),b=register();String id=request(a);approve(id);
         String key=json(write(a,"/token",Map.of())).path("key").asString();
