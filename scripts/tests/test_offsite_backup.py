@@ -71,6 +71,9 @@ class OffsiteBackupTest(unittest.TestCase):
                                                 'FAKE_RCLONE_ROOT': str(self.drive), 'FAKE_RCLONE_LOG': str(self.log)})]
         for item in self.patches:
             item.start()
+        sleep = patch.object(offsite, 'sleep')
+        self.sleep = sleep.start()
+        self.addCleanup(sleep.stop)
         os.environ.pop('FAKE_RCLONE_CORRUPT', None)
         os.environ.pop('CONTROL_USAGE_RCLONE', None)
 
@@ -95,7 +98,11 @@ class OffsiteBackupTest(unittest.TestCase):
                 if p.is_file() and p.name not in (offsite.STATE_NAME, '.offsite.lock')}
 
     def calls(self):
-        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        pacing = ['--drive-chunk-size=256M', '--tpslimit=2', '--tpslimit-burst=2', '--low-level-retries=10']
+        for call in calls:
+            self.assertEqual(pacing, call[:len(pacing)])
+        return [call[len(pacing):] for call in calls]
 
     def remote(self, archive, file=None):
         return self.drive / 'db-backups' / archive.stem / (file or archive.name)
@@ -150,6 +157,7 @@ class OffsiteBackupTest(unittest.TestCase):
         self.assertEqual(0, self.run_main()[0])
         uploads = [c for c in self.calls() if c[0] == 'copyto']
         self.assertEqual(1, len(uploads))
+        self.assertEqual(['--ignore-times', '--retries=5', '--retries-sleep=3m'], uploads[0][1:-2])
         self.assertEqual(str(second), uploads[0][-2])
         self.assertTrue(self.remote(first).exists())
         self.assertEqual('2026-11-02T01:00:00+00:00', self.report()['newestCopyCreatedAt'])
@@ -161,6 +169,7 @@ class OffsiteBackupTest(unittest.TestCase):
         code, out = self.run_main()
         self.assertEqual(1, code)
         self.assertIn('"failed": 1', out)
+        self.sleep.assert_not_called()
         self.assertEqual(before, self.snapshot())
         self.assertNotEqual(archive.read_bytes(), self.remote(archive).read_bytes())
         report = self.report()
@@ -193,9 +202,23 @@ class OffsiteBackupTest(unittest.TestCase):
         os.environ['CONTROL_USAGE_RCLONE'] = str(self.bin / 'missing-rclone')
         code, _ = self.run_main()
         self.assertEqual(1, code)
+        self.sleep.assert_called_once_with(600)
+        self.assertEqual(2, self.report()['failedCopies'])
         self.assertEqual('failed', self.report()['lastAttemptState'])
         self.assertEqual(before, self.snapshot())
         self.assertFalse((self.drive / 'db-backups').exists())
+
+    def test_failed_upload_defers_next_backup_when_cooldown_would_exceed_deadline(self):
+        older = self.archive('20261101T010000Z')
+        newer = self.archive('20261102T010000Z')
+        with patch.object(offsite.time, 'monotonic', side_effect=[0, offsite.RUN_SECONDS - 599]), \
+                patch.object(offsite, 'upload', side_effect=TimeoutError):
+            summary = offsite.run(self.store)
+        self.sleep.assert_not_called()
+        self.assertEqual(1, summary['failed'])
+        entries = offsite.load_state(self.store)['backups']
+        self.assertEqual('failed', entries[newer.stem]['state'])
+        self.assertNotIn(older.stem, entries)
 
     def test_restore_drill_result_is_mirrored_without_resending_the_dump(self):
         archive = self.archive()

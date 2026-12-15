@@ -18,6 +18,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backup_database as db  # noqa: E402  (shared docker/sudo helpers)
+from offsite_backup import RCLONE_PACING_FLAGS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / 'deploy/state'
@@ -251,7 +252,7 @@ def private_dir(path):
 def rclone(args, timeout=RCLONE_SECONDS):
     if any(str(a).startswith('gdrive:') for a in args):
         raise RuntimeError('archive: only the encrypted archive: remote may be used')
-    result = subprocess.run(['rclone', *args, '--retries', '3', '--low-level-retries', '10'],
+    result = subprocess.run(['rclone', *RCLONE_PACING_FLAGS, *args, '--retries', '3'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=timeout)
     if result.returncode != 0:
         raise RuntimeError(f'archive: rclone {args[0]} failed (exit {result.returncode})')

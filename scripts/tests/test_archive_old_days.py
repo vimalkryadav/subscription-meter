@@ -188,7 +188,9 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(entry['sha256'], archive.digest(folders[0] / entry['file']))
             self.assertEqual(entry['columns'], COLUMNS[table])
         self.assertTrue(all(' archive:' in line for line in self.rclone_calls()))
-        self.assertTrue(any(line.startswith('copy --immutable') for line in self.rclone_calls()))
+        pacing = '--drive-chunk-size=256M --tpslimit=2 --tpslimit-burst=2 --low-level-retries=10 '
+        self.assertTrue(all(line.startswith(pacing + 'copy ') for line in self.rclone_calls()))
+        self.assertTrue(any(line.startswith(pacing + 'copy --immutable ') for line in self.rclone_calls()))
         self.assertFalse(any('gdrive:' in line for line in self.rclone_calls()))
         self.assertEqual(self.status_file()['lastAttemptState'], 'ok')
         self.assertEqual(self.status_file()['stuckExported'], 0)
