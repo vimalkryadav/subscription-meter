@@ -112,6 +112,22 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     stop_grace_period: 20s
+  # One-off operator tool, never a running service: scripts/reconcile_usage.py runs it with the serving
+  # release's image to rebuild usage for named interrupted requests. Dry run unless --apply is passed.
+  usage-reconcile:
+    image: ${RECONCILE_IMAGE:-control-usage-unconfigured}
+    profiles: [reconcile]
+    entrypoint: [java, -Xmx256m, -Dloader.main=dev.subscriptionmeter.reconcile.UsageReconcileMain,
+                 -cp, /app/app.jar, org.springframework.boot.loader.launch.PropertiesLauncher]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://timescaledb:5432/meter
+      SPRING_DATASOURCE_USERNAME: meter
+      SPRING_DATASOURCE_PASSWORD: ${DATABASE_PASSWORD:?Run scripts/bootstrap.py first}
+    mem_limit: 384m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
 secrets:
   deploy-token: {file: ./secrets/deploy-token}
   # Real OpenAI key: mounted only into openai-broker. Empty disables OpenAI calls.

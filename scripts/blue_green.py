@@ -49,14 +49,14 @@ def prepare_image(image,sha,require_audit_contract=False):
 
 def run(args, **kwargs):
     if args and args[0]=="docker" and os.environ.get("CONTROL_USAGE_DOCKER_SUDO")=="1":
-        names="BLUE_IMAGE,BLUE_RELEASE,GREEN_IMAGE,GREEN_RELEASE,AUDIT_WORKER_IMAGE,BROKER_IMAGE,BROWSER_RELAY_IMAGE,METER_AUDIT_TRANSPORT,METER_AUDIT_KAFKA_BOOTSTRAP_SERVERS,METER_AUDIT_KAFKA_TOPIC,METER_AUDIT_KAFKA_GROUP,METER_AUDIT_KAFKA_PARTITIONS"
+        names="BLUE_IMAGE,BLUE_RELEASE,GREEN_IMAGE,GREEN_RELEASE,AUDIT_WORKER_IMAGE,BROKER_IMAGE,BROWSER_RELAY_IMAGE,RECONCILE_IMAGE,METER_AUDIT_TRANSPORT,METER_AUDIT_KAFKA_BOOTSTRAP_SERVERS,METER_AUDIT_KAFKA_TOPIC,METER_AUDIT_KAFKA_GROUP,METER_AUDIT_KAFKA_PARTITIONS"
         args=["sudo","-n","--preserve-env="+names,*args]
     return subprocess.run(args, cwd=ROOT, check=True, text=True, **kwargs)
 
 
-def compose(args, env=None, capture=False):
+def compose(args, env=None, capture=False, **kwargs):
     return run(["docker", "compose", "--profile", "public", "--profile", "bluegreen", "--profile", "audit", "-f", "compose.yaml", "-f", "compose.bluegreen.yaml", "-f", "compose.audit.yaml", *args],
-               env=env, capture_output=capture)
+               env=env, capture_output=capture, **kwargs)
 
 
 def api(color, action="", timeout=8):

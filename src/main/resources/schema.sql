@@ -237,6 +237,18 @@ ALTER TABLE broker_calls ADD COLUMN IF NOT EXISTS operation VARCHAR(20);
 ALTER TABLE broker_calls ADD COLUMN IF NOT EXISTS item_count INTEGER;
 ALTER TABLE broker_calls ADD COLUMN IF NOT EXISTS total_tokens BIGINT;
 
+-- Mirrors deploy/migrations/V022__request_reconciliations.sql.
+CREATE TABLE IF NOT EXISTS request_reconciliations (
+  request_id VARCHAR(36) NOT NULL,
+  reconciled_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  previous_state VARCHAR(32) NOT NULL,
+  new_state VARCHAR(32) NOT NULL,
+  classification VARCHAR(16) NOT NULL,
+  previous_values TEXT NOT NULL,
+  derived_usage TEXT NOT NULL,
+  tool_version VARCHAR(40) NOT NULL,
+  PRIMARY KEY (request_id, reconciled_at)
+);
 
 -- Preserve the existing gateway key and its sealed setup token in members.
 ALTER TABLE members ADD COLUMN IF NOT EXISTS gateway_key_active BOOLEAN NOT NULL DEFAULT TRUE;
