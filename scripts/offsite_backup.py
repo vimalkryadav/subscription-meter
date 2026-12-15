@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import time
+from time import sleep
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backup_database as backups
 
@@ -34,6 +35,8 @@ STATE_NAME = 'offsite-state.json'
 OFFSITE_MANIFEST = 'offsite-manifest.json'
 # Stop starting new transfers after this long; the next run continues.
 RUN_SECONDS = 5 * 3600
+COOLDOWN_SECONDS = 10 * 60
+RCLONE_PACING_FLAGS = ['--drive-chunk-size=256M', '--tpslimit=2', '--tpslimit-burst=2', '--low-level-retries=10']
 
 
 class VerificationError(RuntimeError):
@@ -57,7 +60,8 @@ def rclone(args, deadline, data=None, capture=False):
     if remaining <= 0:
         raise TimeoutError('Off-site run time budget exhausted')
     # rclone's own diagnostics (names of backup files, transfer errors) go to the journal.
-    result = subprocess.run([os.environ.get('CONTROL_USAGE_RCLONE', 'rclone')] + args, input=data,
+    binary = os.environ.get('CONTROL_USAGE_RCLONE', 'rclone')
+    result = subprocess.run([binary, *RCLONE_PACING_FLAGS, *args], input=data,
                             stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                             timeout=remaining, check=True)
     return result.stdout.decode() if capture else None
@@ -136,7 +140,8 @@ def upload(name, archive, manifest, entry, deadline):
     # An interrupted earlier run may already have finished the upload; then only verify.
     if not (entry.get('attempts', 0) > 1 and remote_matches(folder, expected, deadline)):
         # --ignore-times: a corrupt copy of the same size and age must still be replaced.
-        rclone(['copyto', '--ignore-times', '--retries=3', str(archive), folder + '/' + name + '.dump'], deadline)
+        rclone(['copyto', '--ignore-times', '--retries=5', '--retries-sleep=3m',
+                str(archive), folder + '/' + name + '.dump'], deadline)
         for file, body in small.items():
             rclone(['rcat', folder + '/' + file], deadline, data=body)
         if not remote_matches(folder, expected, deadline):
@@ -177,7 +182,8 @@ def run(store):
     write_report(state, 'running', attempt_at)
     summary = {'uploaded': 0, 'alreadyOffsite': 0, 'failed': 0, 'localUnverified': 0}
     # Newest first: if Drive is slow, the most recent backup gets off the server first.
-    for manifest, archive, meta in reversed(backups.completed_archives()):
+    archives = backups.completed_archives()
+    for index, (manifest, archive, meta) in enumerate(reversed(archives), start=1):
         name = archive.stem
         entry = entries.get(name, {})
         if entry.get('state') == 'verified' and entry.get('sha256') == meta.get('sha256'):
@@ -212,6 +218,10 @@ def run(store):
             entry.update(state='failed', lastError=type(failure).__name__)
             summary['failed'] += 1
         save_state(store, state)
+        if entry['state'] == 'failed' and index < len(archives):
+            if deadline - time.monotonic() <= COOLDOWN_SECONDS:
+                break
+            sleep(COOLDOWN_SECONDS)
     write_report(state, 'failed' if summary['failed'] else 'ok', attempt_at)
     return summary
 
