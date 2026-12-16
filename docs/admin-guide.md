@@ -442,7 +442,7 @@ Once an account is reserved, **Others** chooses how it is shared:
 
 ### Workspace overview and leaderboard
 
-Members and administrators can switch between 7- and 30-day gateway usage and see Claude subscription, Codex subscription, and paid API fallback separately. Counts reflect recorded Claude Code requests, including unsuccessful requests; tokens are observed usage, not remaining quota or a bill. Background summaries are not included. The leaderboard shows display names to signed-in members with active workspace access and to administrators. Unlinked keys use a numbered label. **You** identifies the signed-in member’s row. It shows activity, not productivity.
+Members and administrators see all-time gateway usage for Claude subscription, Codex subscription, and paid API fallback separately. They can rank the leaderboard by requests or observed tokens. Counts reflect recorded Claude Code requests, including unsuccessful requests; tokens are observed usage, not remaining quota or a bill. Background summaries are not included. The leaderboard shows display names to signed-in members with active workspace access and to administrators. Unlinked keys use a numbered label. **You** identifies the signed-in member’s row. It shows activity, not productivity.
 
 Members can request direct OpenAI-compatible access from **Virtual key**. Administrators review these under **Virtual key requests**. Choose **Provision key** for pending or previously approved requests. The member needs active workspace access. Set a weekly budget, RPM, and at least one priced model. Members reveal or copy their own key in the portal; admins can revoke it from the review queue.
 

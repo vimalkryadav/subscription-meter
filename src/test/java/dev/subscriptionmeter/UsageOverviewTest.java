@@ -64,12 +64,6 @@ class UsageOverviewTest {
         mvc.perform(get(ADMIN).servletPath(ADMIN).cookie(ownerCookie)).andExpect(status().isForbidden());
         jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id=?", owner.id());
         mvc.perform(get(ADMIN).servletPath(ADMIN).cookie(ownerCookie)).andExpect(status().isOk());
-        for (String endpoint : List.of(ADMIN, PORTAL)) {
-            for (String invalid : List.of("", "1", "31", "garbage")) {
-                mvc.perform(get(endpoint).servletPath(endpoint).cookie(ownerCookie).param("days", invalid))
-                        .andExpect(status().isBadRequest());
-            }
-        }
         jdbc.update("UPDATE portal_accounts SET role='member' WHERE id=?", owner.id());
         mvc.perform(get(ADMIN).servletPath(ADMIN).cookie(ownerCookie)).andExpect(status().isForbidden());
         sessions.logout(ownerCookie.getValue());
@@ -112,24 +106,23 @@ class UsageOverviewTest {
 
         String portal = read(PORTAL, viewerCookie, null);
         assertThat(JSON.readTree(portal)).isEqualTo(JSON.readTree("""
-            {"days":7,"own":[{"tier":"claude","requests":1,"tokens":10},
-            {"tier":"codex","requests":2,"tokens":20},{"tier":"paid","requests":1,"tokens":30},
+            {"own":[{"tier":"claude","requests":1,"tokens":10},
+            {"tier":"codex","requests":2,"tokens":20},{"tier":"paid","requests":3,"tokens":1130},
             {"tier":"other","requests":1,"tokens":40}],"leaderboard":[
-            {"label":"Peer Display","requests":1,"tokens":300,"you":false},
-            {"label":"Private Viewer","requests":5,"tokens":100,"you":true}]}
+            {"label":"Private Viewer","requests":7,"tokens":1200,"you":true},
+            {"label":"Peer Display","requests":1,"tokens":300,"you":false}]}
             """));
         assertThat(portal).doesNotContain(mine, peer, revoked, viewer.id(), peerAccount.id(), "usage-peer", "usage-viewer", "Private Gateway Member", "Private Peer", "broker", "cost", "capture");
-        var longer = JSON.readTree(read(PORTAL, viewerCookie, "30"));
-        assertThat(longer.path("days").asInt()).isEqualTo(30);
-        assertThat(longer.path("own").get(2).path("tokens").asInt()).isEqualTo(130);
-        assertThat(longer.path("leaderboard").get(1).path("requests").asInt()).isEqualTo(6);
-        assertThat(JSON.readTree(read(ADMIN, adminCookie, null))).isEqualTo(JSON.readTree("""
-            {"days":7,"own":[{"tier":"claude","requests":3,"tokens":810},
-            {"tier":"codex","requests":2,"tokens":20},{"tier":"paid","requests":1,"tokens":30},
+        assertThat(JSON.readTree(read(PORTAL, viewerCookie, "7"))).isEqualTo(JSON.readTree(portal));
+        var team = JSON.readTree(read(ADMIN, adminCookie, null));
+        assertThat(JSON.readTree(read(ADMIN, adminCookie, "7"))).isEqualTo(team);
+        assertThat(team).isEqualTo(JSON.readTree("""
+            {"own":[{"tier":"claude","requests":3,"tokens":810},
+            {"tier":"codex","requests":2,"tokens":20},{"tier":"paid","requests":3,"tokens":1130},
             {"tier":"other","requests":1,"tokens":40}],"leaderboard":[
-            {"label":"Member 1","requests":1,"tokens":500,"you":false},
-            {"label":"Peer Display","requests":1,"tokens":300,"you":false},
-            {"label":"Private Viewer","requests":5,"tokens":100,"you":false}]}
+            {"label":"Private Viewer","requests":7,"tokens":1200,"you":false},
+            {"label":"Member 2","requests":1,"tokens":500,"you":false},
+            {"label":"Peer Display","requests":1,"tokens":300,"you":false}]}
             """));
 
         jdbc.update("UPDATE members SET active=FALSE WHERE id=?", mine);
@@ -140,7 +133,7 @@ class UsageOverviewTest {
         jdbc.update("UPDATE portal_key_requests SET state='revoked' WHERE account_id=?", viewer.id());
         assertThat(JSON.readTree(read(PORTAL, viewerCookie, null))).isEqualTo(inactive);
         assertThat(JSON.readTree(read(PORTAL, adminCookie, null))).isEqualTo(JSON.readTree("""
-            {"days":7,"own":[{"tier":"claude","requests":0,"tokens":0},
+            {"own":[{"tier":"claude","requests":0,"tokens":0},
             {"tier":"codex","requests":0,"tokens":0},{"tier":"paid","requests":0,"tokens":0},
             {"tier":"other","requests":0,"tokens":0}],"leaderboard":[]}
             """));
