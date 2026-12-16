@@ -146,6 +146,50 @@ class UsageOverviewTest {
             """));
     }
 
+    @Test void ranksManagedMembersTogetherAfterApplyingPortalVisibility() throws Exception {
+        var owner = accounts.register("group-owner", "Group Owner", "a strong test password");
+        jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id=?", owner.id());
+        var viewer = accounts.register("group-viewer", "Linked Viewer", "a strong test password");
+        var viewerCookie = cookie(viewer);
+        String mine = member("Viewer gateway member");
+        String sibling = member("Second managed member");
+        String inactive = member("Inactive managed member");
+        String unmanaged = member("Unmanaged member");
+        jdbc.update("UPDATE members SET managed_by_account=? WHERE id IN (?,?,?)", owner.id(), mine, sibling, inactive);
+        jdbc.update("UPDATE members SET active=FALSE WHERE id=?", inactive);
+        jdbc.update("INSERT INTO portal_key_requests(id,account_id,state,reason,member_id) VALUES(?,?,'active','test',?)",
+                UUID.randomUUID().toString(), viewer.id(), mine);
+        message(sibling, "/v1/messages", "anthropic", "primary", 1, 30);
+        message(inactive, "/v1/messages", "anthropic", "primary", 1, 100);
+        message(unmanaged, "/v1/messages", "anthropic", "primary", 1, 35);
+
+        // The viewer belongs to the group even before their own member sends a request.
+        var before = JSON.readTree(read(PORTAL, viewerCookie, null));
+        assertThat(before.path("leaderboard")).isEqualTo(JSON.readTree("""
+            [{"label":"Member 1","requests":1,"tokens":35,"you":false},
+             {"label":"Group Owner","requests":1,"tokens":30,"you":true}]
+            """));
+        message(mine, "/v1/messages", "anthropic", "primary", 1, 10);
+        var portal = JSON.readTree(read(PORTAL, viewerCookie, null));
+        assertThat(portal.path("leaderboard")).isEqualTo(JSON.readTree("""
+            [{"label":"Group Owner","requests":2,"tokens":40,"you":true},
+             {"label":"Member 2","requests":1,"tokens":35,"you":false}]
+            """));
+        assertThat(portal.path("own").get(0)).isEqualTo(JSON.readTree("""
+            {"tier":"claude","requests":1,"tokens":10}
+            """));
+        var admin = JSON.readTree(read(ADMIN, cookie(owner), null));
+        assertThat(admin.path("leaderboard")).isEqualTo(JSON.readTree("""
+            [{"label":"Group Owner","requests":3,"tokens":140,"you":false},
+             {"label":"Member 2","requests":1,"tokens":35,"you":false}]
+            """));
+
+        jdbc.update("UPDATE portal_key_requests SET state='revoked' WHERE account_id=?", viewer.id());
+        var revoked = JSON.readTree(read(PORTAL, viewerCookie, null));
+        assertThat(revoked.path("leaderboard").size()).isZero();
+        assertThat(revoked.path("own")).isEqualTo(portal.path("own"));
+    }
+
     private Cookie cookie(Account account) { return new Cookie(PortalAuthFilter.COOKIE, sessions.create(account.id(), null)); }
     private String member(String name) { return members.create(name, 60, 2).member().id(); }
 
