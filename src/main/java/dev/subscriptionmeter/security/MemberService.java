@@ -39,11 +39,11 @@ public class MemberService {
         return members.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
     public IssuedKey rotate(String id, int rpm, int concurrency, boolean requireActive) {
-        Member old = find(id);
+        find(id);
         String key = newKey();
         if (!members.replaceKey(id, hash(key), vault.seal(id, key), prefix(key), rpm, concurrency, requireActive))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Access was revoked");
-        return new IssuedKey(new Member(id, old.name(), prefix(key), true, rpm, concurrency), key);
+        return new IssuedKey(authenticate(key), key);
     }
     /** Only the original setup token remains viewable. Additional keys are digest-only. */
     public Optional<String> currentKey(String id) {
@@ -56,10 +56,9 @@ public class MemberService {
     public List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since) { return members.gatewayKeyUsage(memberId, since); }
     public IssuedGatewayKey createGatewayKey(String memberId, String label, String preferredDeployment) {
         String key = newKey();
-        var metadata = new GatewayKey(UUID.randomUUID().toString(), label(label), prefix(key),
-                deployment(memberId, preferredDeployment), true, false);
-        if (!members.addGatewayKey(memberId, metadata, hash(key)))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "At most five active gateway keys are allowed, and member access must be active");
+        var metadata = members.addGatewayKey(memberId, UUID.randomUUID().toString(), label(label), prefix(key),
+                deployment(memberId, preferredDeployment), hash(key)).orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.CONFLICT, "At most five active gateway keys are allowed, and member access must be active"));
         return new IssuedGatewayKey(metadata, key);
     }
     public IssuedGatewayKey rotateGatewayKey(String memberId, String keyId) {
@@ -71,13 +70,17 @@ public class MemberService {
         String key = newKey();
         if (!members.rotateGatewayKey(memberId, keyId, hash(key), prefix(key), current.legacy() && retainSetupToken ? vault.seal(memberId, key) : null))
             throw missingGatewayKey();
-        return new IssuedGatewayKey(new GatewayKey(keyId, current.label(), prefix(key), current.preferredDeployment(), true, current.legacy()), key);
+        return new IssuedGatewayKey(new GatewayKey(keyId, current.label(), prefix(key), current.preferredDeployment(), true, current.legacy(),
+                current.rpm(), current.concurrency(), current.unlimited()), key);
     }
     public void revokeGatewayKey(String memberId, String keyId) {
         if (!members.revokeGatewayKey(memberId, keyId, memberId.equals(keyId) ? hash(newKey()) : null)) throw missingGatewayKey();
     }
     public void updateGatewayKey(String memberId, String keyId, String label, String preferredDeployment) {
         if (!members.updateGatewayKey(memberId, keyId, label(label), deployment(memberId, preferredDeployment))) throw missingGatewayKey();
+    }
+    public void updateGatewayKeyLimits(String memberId, String keyId, int rpm, int concurrency) {
+        if (!members.updateGatewayKeyLimits(memberId, keyId, rpm, concurrency)) throw missingGatewayKey();
     }
     private ResponseStatusException missingGatewayKey() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Active gateway key not found");

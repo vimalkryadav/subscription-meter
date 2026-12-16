@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
 import java.nio.file.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -47,6 +48,22 @@ public class AdminController {
     }
     @GetMapping("/members") public List<ManagedMembers.DirectoryEntry> list(HttpServletRequest request) {
         return managed.directory((String)request.getAttribute(PortalAuthFilter.ACCOUNT));
+    }
+    @GetMapping("/api/members/{memberId}/keys")
+    public List<GatewayKey> keys(@PathVariable String memberId) {
+        var keys = members.gatewayKeys(memberId);
+        if (keys.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return keys;
+    }
+    public record KeyLimits(@NotNull @Min(1) @Max(10000) @Digits(integer=5, fraction=0) BigDecimal rpm,
+                            @NotNull @Min(1) @Max(1000) @Digits(integer=4, fraction=0) BigDecimal concurrency) {}
+    @Transactional
+    @PatchMapping("/api/members/{memberId}/keys/{keyId}/limits") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateKeyLimits(@PathVariable String memberId, @PathVariable String keyId,
+                                @Valid @RequestBody KeyLimits limits, HttpServletRequest request) {
+        members.updateGatewayKeyLimits(memberId, keyId, limits.rpm().intValueExact(), limits.concurrency().intValueExact());
+        actionAudit.record(request,"member.key.limits.update",memberId,
+                Map.of("gatewayKeyId",keyId,"rpm",limits.rpm(),"concurrency",limits.concurrency()));
     }
     /** Shows an active member's current key again. Every reveal is recorded in the admin action log. */
     @GetMapping("/members/{id}/key") public Map<String, String> key(@PathVariable String id,HttpServletRequest request) {

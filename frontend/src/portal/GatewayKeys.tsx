@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
 
 interface GatewayKey {
+  rpm: number; concurrency: number; unlimited: boolean;
   id: string; label: string; keyPrefix: string; preferredDeployment: string | null; active: boolean; legacy: boolean;
 }
 interface DeploymentChoice { id: string; name: string }
@@ -122,7 +123,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
 
   return <section className="card gateway-keys" aria-labelledby="gateway-keys-title" aria-busy={busy || loading}>
     <div className="row"><h2 id="gateway-keys-title">Gateway keys</h2>{data && <span className="muted">{activeCount} of {limit} active</span>}</div>
-    <p>Use a separate key for each device or project. All keys share your account’s request and concurrency limits.</p>
+    <p>Use a separate key for each device or project.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div role="status">{status && <p className="notice">{status}</p>}</div>
     {issued && <section className="token-reveal" aria-labelledby="new-key-title">
@@ -136,12 +137,13 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
     {data && <>
       {data.keys.length === 0 && <p>No gateway keys yet.</p>}
       {data.keys.length > 0 && <div className="scroll" tabIndex={0} role="region" aria-label="Your gateway keys"><table role="table">
-        <thead role="rowgroup"><tr role="row">{['Label', 'Key prefix', 'Preferred deployment', 'Requests (30 days)', 'Actions'].map(label => <th scope="col" role="columnheader" key={label}>{label}</th>)}</tr></thead>
+        <thead role="rowgroup"><tr role="row">{['Label', 'Key prefix', 'Request limits', 'Preferred deployment', 'Requests (30 days)', 'Actions'].map(label => <th scope="col" role="columnheader" key={label}>{label}</th>)}</tr></thead>
         <tbody role="rowgroup">{data.keys.map(key => {
           const preferred = key.preferredDeployment;
           return <tr role="row" key={key.id}>
             <th scope="row" role="rowheader">{key.label}{key.legacy && <span className="muted"> · Original</span>}{!key.active && <span className="muted"> · Revoked</span>}</th>
             <td role="cell" data-label="Key prefix"><code>{key.keyPrefix || '—'}</code></td>
+            <td role="cell" data-label="Request limits">{key.unlimited ? 'No limit' : `${key.rpm} RPM · ${key.concurrency} concurrent`}</td>
             <td role="cell" data-label="Preferred deployment">{preferred ? data.deployments.find(option => option.id === preferred)?.name ?? `${preferred} (unavailable)` : 'Default'}</td>
             <td role="cell" data-label="Requests (30 days)">{(data.usage.find(row => row.gatewayKeyId === key.id)?.requests ?? 0).toLocaleString()}</td>
             <td role="cell" className="gateway-key-actions">{key.active && <div className="actions">

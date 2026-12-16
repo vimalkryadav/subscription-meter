@@ -295,10 +295,14 @@ them (2,000 requests per five-second run), so allow up to one full sweep of hist
 To review: `SELECT * FROM request_reconciliations ORDER BY reconciled_at;`. To reverse one request, write the columns
 in its `previous_values` JSON back to `requests`. Accounting re-assesses the request on its own after that.
 
+## Gateway key limits
+
+Migration V026 gives each existing key its member’s RPM and concurrency settings. New keys inherit the member’s settings at creation. In **Members & keys**, use **Edit limits** beside an active key to set its requests per minute (1–10,000) and concurrent requests (1–1,000). Each key has its own rolling minute and active request count across gateway instances. Rotation preserves both limits and counts. Admissions recorded before V026 have no key ID and are excluded from per-key counts. The older member limits API updates the Default key and the settings inherited by future keys.
+
 ## Admin-managed members
 
-In **Members & keys**, select **Manage under Admin** for each member whose gateway keys you own. The checked login option disables every linked member portal account and expires its sessions. Gateway traffic continues under the same member ID, keys, and limits. The admin account always retains login access.
+In **Members & keys**, select **Manage under Admin** for each member whose gateway keys you own. The checked login option disables every linked member portal account and expires its sessions. All of the member’s gateway keys then bypass RPM and concurrency checks. Admissions and usage are still recorded. The admin account always retains login access.
 
 Open **My keys** to create, edit, rotate, or revoke keys. Copy a new or rotated key before dismissing it. Each member can have five active keys including the Default key. The table shows seven days of request and token counts, plus the most recent use across all retained requests. Legacy requests with no key ID count toward the Default key.
 
-**Stop managing** removes the member from **My keys**. To restore portal access, use **Accounts & sessions → Enable login**. The member must sign in again. Ownership, login changes, and key mutations are recorded in the admin action log.
+**Stop managing** removes the member from **My keys** and restores enforcement of each key’s saved limits. To restore portal access, use **Accounts & sessions → Enable login**. The member must sign in again. Ownership, login changes, and key mutations are recorded in the admin action log.
