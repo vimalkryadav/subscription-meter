@@ -368,4 +368,131 @@ class PortalFlowTest {
             assertThat(mvc.perform(get("/admin/accounts").cookie(cookie)).andReturn().getResponse().getStatus()).isEqualTo(403);
         }finally{jdbc.update("UPDATE portal_accounts SET role='member' WHERE id=?",user.id());}
     }
+
+    private MvcResult adminCall(Login user,String method,String path,Object body,int status) throws Exception {
+        var req=org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request(
+                org.springframework.http.HttpMethod.valueOf(method),path).servletPath(path).cookie(user.cookie())
+                .header("X-Portal-Request","1").header("X-CSRF-Token",user.csrf());
+        if(body!=null) req.contentType("application/json").content(JSON.writeValueAsString(body));
+        var result=mvc.perform(req).andReturn();
+        assertThat(result.getResponse().getStatus()).as("%s %s",method,path).isEqualTo(status);
+        return result;
+    }
+    private void link(Login account,String memberId) {
+        jdbc.update("INSERT INTO portal_key_requests(id,account_id,state,reason,member_id) VALUES(?,?,'active','test',?)",
+                UUID.randomUUID().toString(),account.id(),memberId);
+    }
+    @Test void disablingLinkedLoginsExpiresDevicesAndProtectsTheAdmin() throws Exception {
+        Login owner=register(),user=register(),second=register();
+        var device=persistentLogin(user).getResponse();
+        Cookie accessCookie=device.getCookie("meter_session"),refreshCookie=device.getCookie("meter_refresh");
+        var original=members.create("Owned member",20,2);
+        String memberId=original.member().id(), manage="/admin/api/managed-members/"+memberId;
+        for(var login:List.of(user,second,owner)) link(login,memberId);
+        jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id=?",owner.id());
+        try {
+            String base="/admin/api/portal-accounts/";
+            adminCall(owner,"POST",base+owner.id()+"/disable",null,409);
+            adminCall(owner,"POST",manage,Map.of("disableLogin",true),204);
+            var report=json(adminCall(owner,"GET","/admin/api/managed-keys",null,200)).get(0);
+            assertThat(report.path("accounts").size()).isEqualTo(3);
+            var directory=json(adminCall(owner,"GET","/admin/members",null,200));
+            var entry=directory.valueStream().filter(m->m.path("id").asString().equals(memberId)).findFirst().orElseThrow();
+            assertThat(entry.path("managedByMe").asBoolean()).isTrue();
+            assertThat(entry.path("loginDisabled").asBoolean()).isTrue();
+            for(var linked:report.path("accounts"))
+                assertThat(linked.path("disabled").asBoolean()).isEqualTo(!linked.path("id").asString().equals(owner.id()));
+            assertThat(members.authenticate(original.key()).id()).isEqualTo(memberId);
+            assertThat(persistentLogin(user).getResponse().getStatus()).isEqualTo(401);
+            assertThat(persistentLogin(second).getResponse().getStatus()).isEqualTo(401);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM portal_sessions WHERE account_id=? AND expires_at<=CURRENT_TIMESTAMP",Integer.class,user.id())).isEqualTo(2);
+            for(var cookie:List.of(user.cookie(),accessCookie)) {
+                assertThat(mvc.perform(get("/portal/api/session").cookie(cookie)).andReturn().getResponse().getStatus()).isEqualTo(401);
+                assertThat(mvc.perform(get("/admin/status").cookie(cookie)).andReturn().getResponse().getStatus()).isEqualTo(401);
+            }
+            assertThat(mvc.perform(post("/portal/api/refresh").cookie(refreshCookie).header("X-Portal-Request","1")).andReturn().getResponse().getStatus()).isEqualTo(401);
+            adminCall(owner,"DELETE",manage,null,204);
+            assertThat(persistentLogin(user).getResponse().getStatus()).isEqualTo(401);
+            adminCall(owner,"POST",base+user.id()+"/enable",null,204);
+            for(var cookie:List.of(user.cookie(),accessCookie))
+                assertThat(mvc.perform(get("/portal/api/session").cookie(cookie)).andReturn().getResponse().getStatus()).isEqualTo(401);
+            assertThat(mvc.perform(post("/portal/api/refresh").cookie(refreshCookie).header("X-Portal-Request","1")).andReturn().getResponse().getStatus()).isEqualTo(401);
+            assertThat(persistentLogin(user).getResponse().getStatus()).isEqualTo(200);
+            adminCall(owner,"POST",base+user.id()+"/disable",null,204);
+            assertThat(persistentLogin(user).getResponse().getStatus()).isEqualTo(401);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM portal_key_requests WHERE member_id=?",Integer.class,memberId)).isEqualTo(3);
+        } finally { jdbc.update("UPDATE portal_accounts SET role='member' WHERE id=?",owner.id()); }
+    }
+
+    private void usage(String memberId,String keyId,Instant time,int input,int output) {
+        jdbc.update("""
+                INSERT INTO requests(id,member_id,path,model,gateway_key_id,started_at,input_tokens,output_tokens)
+                VALUES(?,?,'/v1/messages','test',?,?,?,?)
+                """,UUID.randomUUID().toString(),memberId,keyId,java.sql.Timestamp.from(time),input,output);
+    }
+    @Test void managedKeysRequireOwnershipAndKeepAttributedUsageAcrossRotationAndRevocation() throws Exception {
+        Login owner=register(),other=register(),user=register();
+        var original=members.create("Managed key test",20,2);
+        String memberId=original.member().id(), list="/admin/api/managed-keys", path=list+"/"+memberId;
+        String manage="/admin/api/managed-members/"+memberId;
+        link(user,memberId);
+        assertThat(mvc.perform(get(list).header("Authorization","Bearer "+ADMIN)).andReturn().getResponse().getStatus()).isEqualTo(401);
+        jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id IN (?,?)",owner.id(),other.id());
+        try {
+            adminCall(user,"GET",list,null,404);
+            for(var login:List.of(owner,user)) {
+                adminCall(login,"POST",path,Map.of("label","Device"),404);
+                adminCall(login,"PATCH",path+"/"+memberId,Map.of("label","Changed"),404);
+                adminCall(login,"POST",path+"/"+memberId+"/rotate",null,404);
+                adminCall(login,"DELETE",path+"/"+memberId,null,404);
+            }
+            assertThat(mvc.perform(post(manage).cookie(owner.cookie()).header("X-Portal-Request","1")).andReturn().getResponse().getStatus()).isEqualTo(403);
+            adminCall(owner,"POST",manage,null,204);
+            adminCall(other,"POST",manage,Map.of("disableLogin",true),404);
+            adminCall(other,"DELETE",manage,null,404);
+            assertThat(mvc.perform(get("/portal/api/session").cookie(user.cookie())).andReturn().getResponse().getStatus()).isEqualTo(200);
+            assertThat(json(adminCall(other,"GET",list,null,200)).size()).isZero();
+            adminCall(other,"POST",path+"/"+memberId+"/rotate",null,404);
+            var newDefault=json(adminCall(owner,"POST",path+"/"+memberId+"/rotate",null,200)).path("key").asString();
+            assertThat(members.authenticate(newDefault).gatewayKeyId()).isEqualTo(memberId);
+            assertThat(members.currentKey(memberId)).isEmpty();
+            var created=json(adminCall(owner,"POST",path,Map.of("label","Laptop","preferredDeployment","claude-primary"),201));
+            String id=created.path("gatewayKey").path("id").asString(),keyPath=path+"/"+id;
+            var yesterday=Instant.now().minusSeconds(86400);
+            usage(memberId,null,yesterday,11,2);
+            usage(memberId,memberId,yesterday,3,4);
+            usage(memberId,memberId,yesterday.minusSeconds(8*86400),100,100);
+            usage(memberId,id,yesterday,17,23);
+            for(int i=0;i<3;i++) adminCall(owner,"POST",path,Map.of("label","Device "+i),201);
+            adminCall(owner,"POST",path,Map.of("label","Overflow"),409);
+            adminCall(owner,"PATCH",keyPath,Map.of("label","Travel"),204);
+            var rotated=json(adminCall(owner,"POST",keyPath+"/rotate",null,200));
+            assertThat(rotated.path("gatewayKey").path("preferredDeployment").asString()).isEqualTo("claude-primary");
+            assertThat(members.authenticate(rotated.path("key").asString()).gatewayKeyId()).isEqualTo(id);
+            assertThatThrownBy(()->members.authenticate(created.path("key").asString())).hasMessageContaining("401");
+            adminCall(owner,"DELETE",keyPath,null,204);
+            assertThatThrownBy(()->members.authenticate(rotated.path("key").asString())).hasMessageContaining("401");
+            var replacement=json(adminCall(owner,"POST",path,Map.of("label","Replacement"),201));
+            usage(memberId,replacement.path("gatewayKey").path("id").asString(),yesterday.minusSeconds(9*86400),88,99);
+            var listing=adminCall(owner,"GET",list,null,200);
+            assertThat(listing.getResponse().getContentAsString()).doesNotContain(original.key(),created.path("key").asString(),rotated.path("key").asString());
+            var report=json(listing).get(0);
+            assertThat(report.path("accounts").get(0).path("username").asString()).isEqualTo(user.username());
+            assertThat(report.path("keys").size()).isEqualTo(6);
+            for(var key:report.path("keys")) {
+                assertThat(key.path("createdAt").isString()).isTrue();
+                String label=key.path("label").asString();
+                assertThat(key.path("requests").asLong()).isEqualTo(switch(label) {case "Default" -> 2; case "Travel" -> 1; default -> 0;});
+                assertThat(key.path("inputTokens").asLong()).isEqualTo(switch(label) {case "Default" -> 14; case "Travel" -> 17; default -> 0;});
+                assertThat(key.path("outputTokens").asLong()).isEqualTo(switch(label) {case "Default" -> 6; case "Travel" -> 23; default -> 0;});
+                assertThat(key.path("lastUsedAt").isNull()).isEqualTo(label.startsWith("Device"));
+                assertThat(key.path("active").asBoolean()).isEqualTo(!label.equals("Travel"));
+            }
+            assertThat(jdbc.queryForList("SELECT action FROM admin_action_log WHERE actor_id=? AND target_id=?",String.class,owner.id(),memberId))
+                    .contains("member.manage","member.key.create","member.key.update","member.key.rotate","member.key.revoke");
+            adminCall(owner,"DELETE",manage,null,204);
+            adminCall(owner,"DELETE",path+"/"+memberId,null,404);
+            assertThat(json(adminCall(owner,"GET",list,null,200)).size()).isZero();
+        } finally { jdbc.update("UPDATE portal_accounts SET role='member' WHERE id IN (?,?)",owner.id(),other.id()); }
+    }
 }

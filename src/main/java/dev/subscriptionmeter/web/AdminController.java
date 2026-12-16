@@ -3,6 +3,8 @@ package dev.subscriptionmeter.web;
 import dev.subscriptionmeter.domain.*;
 import dev.subscriptionmeter.security.MemberService;
 import dev.subscriptionmeter.administration.AdminActionAudit;
+import dev.subscriptionmeter.administration.ManagedMembers;
+import dev.subscriptionmeter.portal.PortalAuthFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 import jakarta.validation.Valid;
@@ -20,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/admin")
 public class AdminController {
     private final MemberService members;
+    private final ManagedMembers managed;
     private final AnalyticsReader analytics;
     private final String mode, tokenFile;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -29,7 +32,8 @@ public class AdminController {
     @Value("${meter.audit.timescale-enabled:false}") private boolean timescale;
     public AdminController(MemberService members, AnalyticsReader analytics, @Value("${meter.mode}") String mode,
             @Value("${meter.upstream-token-file}") String tokenFile,org.springframework.jdbc.core.JdbcTemplate jdbc,
-            dev.subscriptionmeter.audit.AuditStore audit, AdminActionAudit actionAudit) {
+            dev.subscriptionmeter.audit.AuditStore audit, AdminActionAudit actionAudit, ManagedMembers managed) {
+        this.managed=managed;
         this.members = members; this.analytics = analytics; this.mode = mode; this.tokenFile = tokenFile;this.jdbc=jdbc;this.audit=audit;this.actionAudit=actionAudit;
     }
     public record NewMember(@NotBlank @Size(max=100) String name, @Min(1) @Max(600) int rpm,
@@ -41,7 +45,9 @@ public class AdminController {
         actionAudit.record(request,"member.create",issued.member().id(),Map.of("rpm",body.rpm(),"concurrency",body.concurrency()));
         return issued;
     }
-    @GetMapping("/members") public List<Member> list() { return members.list(); }
+    @GetMapping("/members") public List<ManagedMembers.DirectoryEntry> list(HttpServletRequest request) {
+        return managed.directory((String)request.getAttribute(PortalAuthFilter.ACCOUNT));
+    }
     /** Shows an active member's current key again. Every reveal is recorded in the admin action log. */
     @GetMapping("/members/{id}/key") public Map<String, String> key(@PathVariable String id,HttpServletRequest request) {
         members.find(id);

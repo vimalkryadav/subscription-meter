@@ -63,10 +63,13 @@ public class MemberService {
         return new IssuedGatewayKey(metadata, key);
     }
     public IssuedGatewayKey rotateGatewayKey(String memberId, String keyId) {
+        return rotateGatewayKey(memberId,keyId,true);
+    }
+    public IssuedGatewayKey rotateGatewayKey(String memberId, String keyId, boolean retainSetupToken) {
         var current = gatewayKeys(memberId).stream().filter(k -> k.id().equals(keyId) && k.active()).findFirst()
                 .orElseThrow(this::missingGatewayKey);
         String key = newKey();
-        if (!members.rotateGatewayKey(memberId, keyId, hash(key), prefix(key), current.legacy() ? vault.seal(memberId, key) : null))
+        if (!members.rotateGatewayKey(memberId, keyId, hash(key), prefix(key), current.legacy() && retainSetupToken ? vault.seal(memberId, key) : null))
             throw missingGatewayKey();
         return new IssuedGatewayKey(new GatewayKey(keyId, current.label(), prefix(key), current.preferredDeployment(), true, current.legacy()), key);
     }

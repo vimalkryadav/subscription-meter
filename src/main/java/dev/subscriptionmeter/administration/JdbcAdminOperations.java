@@ -19,7 +19,7 @@ public class JdbcAdminOperations implements AdminOperations {
     public List<Map<String,Object>> accounts(String search){
         String pattern="%"+search.toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%";
         return jdbc.queryForList("""
-            SELECT a.id,a.username,a.display_name,a.role,a.created_at,k.state AS access_state,k.member_id,
+            SELECT a.id,a.username,a.display_name,a.role,a.disabled_at,a.created_at,k.state AS access_state,k.member_id,
             m.active AS member_active,m.key_prefix
             FROM portal_accounts a LEFT JOIN portal_key_requests k ON k.account_id=a.id LEFT JOIN members m ON m.id=k.member_id
             WHERE LOWER(a.username) LIKE ? ESCAPE '!' OR LOWER(a.display_name) LIKE ? ESCAPE '!'
@@ -37,8 +37,9 @@ public class JdbcAdminOperations implements AdminOperations {
         accountExists(accountId,false);Instant now=Instant.now();var result=new ArrayList<Map<String,Object>>();
         for(var row:rawSessions(accountId)){
             var safe=new LinkedHashMap<String,Object>();safe.put("sessionRef",reference((String)row.get("token_hash")));
-            safe.put("lastSeenAt",row.get("last_seen_at"));safe.put("expiresAt",row.get("persistent")!=null?null:row.get("expires_at"));safe.put("persistent",row.get("persistent")!=null);
-            safe.put("active",row.get("persistent")!=null || instant(row.get("expires_at")).isAfter(now)&&instant(row.get("last_seen_at")).isAfter(now.minusSeconds(3600)));
+            boolean persistent=row.get("persistent")!=null, unexpired=instant(row.get("expires_at")).isAfter(now);
+            safe.put("lastSeenAt",row.get("last_seen_at"));safe.put("expiresAt",persistent && unexpired?null:row.get("expires_at"));safe.put("persistent",persistent);
+            safe.put("active",unexpired && (persistent || instant(row.get("last_seen_at")).isAfter(now.minusSeconds(3600))));
             result.add(safe);
         }return result;
     }

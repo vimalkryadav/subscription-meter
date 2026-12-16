@@ -19,7 +19,7 @@ public class SessionService {
     }
     @Transactional
     public String createLegacy(String accountId,String previous,String previousRefresh) {
-        accounts.lock(accountId);
+        accounts.lockEnabled(accountId);
         logout(previous,previousRefresh);
         Instant now=Instant.now();
         sessions.prune(accountId,now,now.minusSeconds(3600));
@@ -61,7 +61,7 @@ public class SessionService {
         return new Tokens(access,renewal,accountId,csrf);
     }
     @Transactional public Tokens createPersistent(String accountId,String previous,String previousRefresh){
-        accounts.lock(accountId);logout(previous,previousRefresh);
+        accounts.lockEnabled(accountId);logout(previous,previousRefresh);
         Instant now=Instant.now();String family=PortalTokens.hash(PortalTokens.generate());
         sessions.add(family,accountId,now,Instant.parse("9999-12-31T00:00:00Z"));
         String csrf=PortalTokens.csrf(PortalTokens.generate());refresh.create(family,csrf);

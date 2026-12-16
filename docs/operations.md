@@ -294,3 +294,11 @@ them (2,000 requests per five-second run), so allow up to one full sweep of hist
 
 To review: `SELECT * FROM request_reconciliations ORDER BY reconciled_at;`. To reverse one request, write the columns
 in its `previous_values` JSON back to `requests`. Accounting re-assesses the request on its own after that.
+
+## Admin-managed members
+
+In **Members & keys**, select **Manage under Admin** for each member whose gateway keys you own. The checked login option disables every linked member portal account and expires its sessions. Gateway traffic continues under the same member ID, keys, and limits. The admin account always retains login access.
+
+Open **My keys** to create, edit, rotate, or revoke keys. Copy a new or rotated key before dismissing it. Each member can have five active keys including the Default key. The table shows seven days of request and token counts, plus the most recent use across all retained requests. Legacy requests with no key ID count toward the Default key.
+
+**Stop managing** removes the member from **My keys**. To restore portal access, use **Accounts & sessions → Enable login**. The member must sign in again. Ownership, login changes, and key mutations are recorded in the admin action log.

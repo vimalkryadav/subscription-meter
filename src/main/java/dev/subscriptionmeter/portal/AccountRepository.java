@@ -7,5 +7,6 @@ public interface AccountRepository {
     Optional<Account> byUsername(String username);
     Optional<Account> byId(String id);
     Account lock(String id);
+    void lockEnabled(String id);
     boolean hasAdmin();
 }
