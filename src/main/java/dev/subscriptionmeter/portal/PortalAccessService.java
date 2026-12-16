@@ -82,11 +82,13 @@ public class PortalAccessService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Choose an available deployment or use default routing.");
         return id;
     }
+    public List<DeploymentChoice> deploymentChoices(String memberId) {
+        return deployments.all().stream().filter(d->canPrefer(d,memberId))
+                .map(d->new DeploymentChoice(d.id(),d.name())).toList();
+    }
     public Map<String,Object> gatewayKeys(String accountId) {
         String memberId=activeMember(accountId);
-        var choices=deployments.all().stream().filter(d->canPrefer(d,memberId))
-                .map(d->new DeploymentChoice(d.id(),d.name())).toList();
-        return Map.of("keys",members.gatewayKeys(memberId),"deployments",choices,
+        return Map.of("keys",members.gatewayKeys(memberId),"deployments",deploymentChoices(memberId),
                 "usage",members.gatewayKeyUsage(memberId,Instant.now().minus(30,ChronoUnit.DAYS)));
     }
     public MemberService.IssuedGatewayKey createGatewayKey(String accountId,String label,String preference) {

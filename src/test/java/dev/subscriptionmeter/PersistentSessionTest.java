@@ -47,6 +47,16 @@ class PersistentSessionTest {
         assertThat(renewed.csrf()).isEqualTo(original.csrf());assertThat(sessions.authenticate(renewed.access())).isEqualTo("user");
         assertThat(sessions.csrf(renewed.access())).isEqualTo(original.csrf());
     }
+    @Test void disabledFlagRejectsEvenUnexpiredSessionsAndNewSessionGrants() {
+        var persistent=login();
+        String legacy=sessions.create("user",null);
+        jdbc.update("UPDATE portal_accounts SET disabled_at=CURRENT_TIMESTAMP WHERE id='user'");
+        denied(legacy);
+        denied(persistent.access());
+        refreshDenied(persistent.refresh());
+        assertThatThrownBy(()->sessions.create("user",null)).hasMessageContaining("401");
+        assertThatThrownBy(this::login).hasMessageContaining("401");
+    }
     @Test void concurrentRefreshAndLostResponseRetriesReturnOnePair()throws Exception{
         var original=login();age(original);var start=new CountDownLatch(1);
         try(var pool=Executors.newFixedThreadPool(8)){

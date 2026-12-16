@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.persistence;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import dev.subscriptionmeter.domain.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -64,17 +65,44 @@ public class JdbcMemberRepository implements MemberRepository {
         return jdbc.query("SELECT key_sealed FROM members WHERE id=? AND active=TRUE AND gateway_key_active=TRUE", (rs, row) -> rs.getString(1), id)
                 .stream().filter(Objects::nonNull).findFirst();
     }
+    private static final String KEY_METADATA="""
+            SELECT id,gateway_key_label AS label,key_prefix,gateway_key_preferred_deployment AS preferred_deployment,
+                   active AND gateway_key_active AS active, TRUE AS legacy, created_at
+              FROM members WHERE id=?
+            UNION ALL
+            SELECT k.id,k.label,k.key_prefix,k.preferred_deployment,m.active AND k.revoked_at IS NULL,FALSE,k.created_at
+              FROM member_gateway_keys k JOIN members m ON m.id=k.member_id WHERE m.id=?
+            """;
+    private static final String KEY_ORDER=" ORDER BY active DESC, legacy DESC, created_at DESC, id";
+
+    private GatewayKey key(ResultSet rs,int row) throws SQLException {
+        return new GatewayKey(rs.getString("id"),rs.getString("label"),rs.getString("key_prefix"),
+                rs.getString("preferred_deployment"),rs.getBoolean("active"),rs.getBoolean("legacy"));
+    }
     public List<GatewayKey> gatewayKeys(String memberId) {
-        return jdbc.query("""
-                SELECT id,gateway_key_label AS label,key_prefix,gateway_key_preferred_deployment AS preferred_deployment,
-                       active AND gateway_key_active AS active, TRUE AS legacy, created_at
-                  FROM members WHERE id=?
-                UNION ALL
-                SELECT k.id,k.label,k.key_prefix,k.preferred_deployment,m.active AND k.revoked_at IS NULL,FALSE,k.created_at
-                  FROM member_gateway_keys k JOIN members m ON m.id=k.member_id WHERE m.id=?
-                ORDER BY active DESC, legacy DESC, created_at DESC, id
-                """, (rs, row) -> new GatewayKey(rs.getString("id"), rs.getString("label"), rs.getString("key_prefix"),
-                rs.getString("preferred_deployment"), rs.getBoolean("active"), rs.getBoolean("legacy")), memberId, memberId);
+        return jdbc.query(KEY_METADATA+KEY_ORDER,this::key,memberId,memberId);
+    }
+    public record KeyReport(@JsonUnwrapped GatewayKey metadata, Instant createdAt,
+                            Instant lastUsedAt,long requests,long inputTokens,long outputTokens) {}
+
+    public List<KeyReport> keyReport(String memberId,Instant since) {
+        // Keep the sums bounded to the reporting window. Last use also includes older traffic.
+        return jdbc.query("SELECT k.*,u.requests,u.input_tokens,u.output_tokens," + """
+                GREATEST((SELECT MAX(r.started_at) FROM requests r WHERE r.member_id=? AND r.gateway_key_id=k.id),
+                         CASE WHEN k.legacy THEN (SELECT MAX(r.started_at) FROM requests r
+                                                  WHERE r.member_id=? AND r.gateway_key_id IS NULL) END) AS last_used
+                FROM (
+                """+KEY_METADATA+"""
+                ) k LEFT JOIN (
+                    SELECT COALESCE(gateway_key_id,member_id) AS key_id,COUNT(*) AS requests,
+                           SUM(input_tokens) AS input_tokens,SUM(output_tokens) AS output_tokens
+                      FROM requests WHERE member_id=? AND started_at>=? GROUP BY COALESCE(gateway_key_id,member_id)
+                ) u ON u.key_id=k.id
+                """+KEY_ORDER,(rs,row)->{
+                    Timestamp last=rs.getTimestamp("last_used");
+                    return new KeyReport(key(rs,row),rs.getTimestamp("created_at").toInstant(),last==null?null:last.toInstant(),
+                            rs.getLong("requests"),rs.getLong("input_tokens"),rs.getLong("output_tokens"));
+                },memberId,memberId,memberId,memberId,memberId,Timestamp.from(since));
     }
     public List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since) {
         return jdbc.query("""

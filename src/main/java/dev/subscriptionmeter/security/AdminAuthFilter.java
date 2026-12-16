@@ -45,7 +45,12 @@ public class AdminAuthFilter extends OncePerRequestFilter {
                 String accountId;
                 try { accountId=sessions.authenticate(raw); }
                 catch(ResponseStatusException e) { reject(response,401);return; }
-                if(!accounts.byId(accountId).map(a->a.role().equals("admin")).orElse(false)) { reject(response,403);return; }
+                var account=accounts.byId(accountId);
+                if(account.isEmpty()) { reject(response,401);return; }
+                if(!account.get().role().equals("admin")) {
+                    int status=path.equals("/admin/api/managed-keys") || path.startsWith("/admin/api/managed-keys/") ? 404 : 403;
+                    reject(response,status);return;
+                }
                 boolean write=!Set.of("GET","HEAD","OPTIONS").contains(request.getMethod());
                 if(write && (!"1".equals(request.getHeader("X-Portal-Request")) ||
                         "cross-site".equals(request.getHeader("Sec-Fetch-Site")) ||
@@ -66,6 +71,6 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     }
     private void reject(HttpServletResponse response,int code) throws IOException {
         response.setStatus(code);response.setContentType("application/json");
-        response.getWriter().write("{\"error\":\""+(code==403?"Administrator access or request verification required":"Sign in required")+"\"}");
+        response.getWriter().write("{\"error\":\""+(code==404?"Not found":code==403?"Administrator access or request verification required":"Sign in required")+"\"}");
     }
 }

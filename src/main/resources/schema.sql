@@ -274,3 +274,6 @@ ALTER TABLE requests ADD COLUMN IF NOT EXISTS gateway_key_id VARCHAR(36);
 ALTER TABLE request_details ADD COLUMN IF NOT EXISTS gateway_key_id VARCHAR(36);
 ALTER TABLE gateway_access ADD COLUMN IF NOT EXISTS gateway_key_id VARCHAR(36);
 CREATE INDEX IF NOT EXISTS requests_member_gateway_key_time ON requests(member_id, gateway_key_id, started_at);
+
+ALTER TABLE members ADD COLUMN IF NOT EXISTS managed_by_account VARCHAR(36);
+ALTER TABLE portal_accounts ADD COLUMN IF NOT EXISTS disabled_at TIMESTAMP WITH TIME ZONE;

@@ -3,8 +3,10 @@ package dev.subscriptionmeter.portal;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.web.server.ResponseStatusException;
 
 @Repository
 public class JdbcPortalRepository implements AccountRepository, SessionRepository, KeyRequestRepository {
@@ -18,24 +20,33 @@ public class JdbcPortalRepository implements AccountRepository, SessionRepositor
                 a.id(),a.username(),a.displayName(),a.passwordHash());
     }
     public Optional<Account> byUsername(String username) {
-        return jdbc.query("SELECT * FROM portal_accounts WHERE username=?",this::account,username).stream().findFirst();
+        return jdbc.query("SELECT * FROM portal_accounts WHERE username=? AND disabled_at IS NULL",this::account,username).stream().findFirst();
     }
     public Optional<Account> byId(String id) {
-        return jdbc.query("SELECT * FROM portal_accounts WHERE id=?",this::account,id).stream().findFirst();
+        return jdbc.query("SELECT * FROM portal_accounts WHERE id=? AND disabled_at IS NULL",this::account,id).stream().findFirst();
     }
     public Account lock(String id) {
         return jdbc.queryForObject("SELECT * FROM portal_accounts WHERE id=? FOR UPDATE",this::account,id);
+    }
+    public void lockEnabled(String id) {
+        if(jdbc.queryForList("SELECT id FROM portal_accounts WHERE id=? AND disabled_at IS NULL FOR UPDATE",String.class,id).isEmpty())
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     }
     public boolean hasAdmin() { return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM portal_accounts WHERE role='admin')",Boolean.class)); }
     public void add(String hash,String accountId,Instant now,Instant expires) {
         jdbc.update("INSERT INTO portal_sessions(token_hash,account_id,last_seen_at,expires_at) VALUES(?,?,?,?)",
                 hash,accountId,Timestamp.from(now),Timestamp.from(expires));
     }
+    private static final String LIVE_LEGACY_SESSION="""
+            WHERE token_hash=? AND expires_at>? AND last_seen_at>?
+              AND EXISTS (SELECT 1 FROM portal_accounts a WHERE a.id=portal_sessions.account_id AND a.disabled_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM portal_refresh_families f WHERE f.session_hash=portal_sessions.token_hash)
+            """;
     public Optional<String> authenticate(String hash,Instant now,Instant cutoff) {
-        var ids=jdbc.queryForList("SELECT account_id FROM portal_sessions WHERE token_hash=? AND expires_at>? AND last_seen_at>? AND NOT EXISTS(SELECT 1 FROM portal_refresh_families f WHERE f.session_hash=portal_sessions.token_hash)",
+        var ids=jdbc.queryForList("SELECT account_id FROM portal_sessions "+LIVE_LEGACY_SESSION,
                 String.class,hash,Timestamp.from(now),Timestamp.from(cutoff));
         if(ids.isEmpty()) return Optional.empty();
-        int touched=jdbc.update("UPDATE portal_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>? AND last_seen_at>? AND NOT EXISTS(SELECT 1 FROM portal_refresh_families f WHERE f.session_hash=portal_sessions.token_hash)",
+        int touched=jdbc.update("UPDATE portal_sessions SET last_seen_at=? "+LIVE_LEGACY_SESSION,
                 Timestamp.from(now),hash,Timestamp.from(now),Timestamp.from(cutoff));
         return touched==1?Optional.of(ids.getFirst()):Optional.empty();
     }
