@@ -11,7 +11,7 @@ export function Members() {
   const [showCreate, setShowCreate] = useState(false), [search, setSearch] = useState(''), [state, setState] = useState('active');
   const visibleMembers = members.data?.filter(member => (state === 'all' || member.active === (state === 'active')) && (member.name + ' ' + member.keyPrefix).toLowerCase().includes(search.toLowerCase()));
   const [issued, setIssued] = useState(''), [copyMessage, setCopyMessage] = useState('');
-  const [editing, setEditing] = useState<Member | null>(null), [revoking, setRevoking] = useState<Member | null>(null);
+  const [revoking, setRevoking] = useState<Member | null>(null);
   const manage = useMutation(), [claim, setClaim] = useState<Member | null>(null), [disableLogin, setDisableLogin] = useState(true);
   async function changeOwner(member: Member) {
     try {
@@ -40,16 +40,40 @@ export function Members() {
       <label><input autoFocus type="checkbox" checked={disableLogin} onChange={event => setDisableLogin(event.target.checked)} />Disable this member’s portal login</label>
       <button className="cu-primary" disabled={manage.busy}>Manage under Admin</button><button type="button" disabled={manage.busy} onClick={() => setClaim(null)}>Cancel</button>
     </form></Panel>}
-    {editing && <LimitEditor key={editing.id + ':' + editing.rpm + ':' + editing.concurrency} member={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); members.refresh(); }} />}
-    <Panel title="Members"><div className="cu-toolbar"><label className="cu-search-field">Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or key prefix" /></label><Select label="Access" value={state} onChange={setState} items={[{ value: 'active', label: 'Active' }, { value: 'revoked', label: 'Revoked' }, { value: 'all', label: 'All members' }]} /></div>{members.loading ? <Loading /> : <Table headings={['Name', 'Key prefix', 'RPM', 'Concurrency', 'Status', '']} empty={!visibleMembers?.length}>{visibleMembers?.map(member => <tr key={member.id}><td>{member.name}</td><td><code>{member.keyPrefix}</code></td><td>{member.rpm}</td><td>{member.concurrency}</td><td><span className="cu-badge">{member.active ? 'Active' : 'Revoked'}</span>{member.managed && <span className="cu-badge">Managed by Admin</span>}{member.loginDisabled && <span className="cu-badge">Login disabled</span>}</td><td><div className="cu-bar"><button disabled={!member.active || reveal.busy} onClick={() => void showKey(member)}>Show key</button>{member.managedByMe ? <button disabled={manage.busy} onClick={() => void changeOwner(member)}>Stop managing</button> :
-      !member.managed && <button disabled={manage.busy} onClick={() => { setClaim(member); setDisableLogin(true); }}>Manage under Admin</button>}<button onClick={() => setEditing(member)}>Edit limits</button><button disabled={!member.active} onClick={() => setRevoking(member)}>Revoke</button></div></td></tr>)}</Table>}</Panel>
+    <Panel title="Members"><div className="cu-toolbar"><label className="cu-search-field">Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or key prefix" /></label><Select label="Access" value={state} onChange={setState} items={[{ value: 'active', label: 'Active' }, { value: 'revoked', label: 'Revoked' }, { value: 'all', label: 'All members' }]} /></div>{members.loading ? <Loading /> : <Table headings={['Name', 'Gateway keys & limits', 'Status', '']} empty={!visibleMembers?.length}>{visibleMembers?.map(member => <tr key={member.id}><td>{member.name}</td><td><KeyLimits member={member} /></td><td><span className="cu-badge">{member.active ? 'Active' : 'Revoked'}</span>{member.managed && <span className="cu-badge">Managed by Admin</span>}{member.loginDisabled && <span className="cu-badge">Login disabled</span>}</td><td><div className="cu-bar"><button disabled={!member.active || reveal.busy} onClick={() => void showKey(member)}>Show key</button>{member.managedByMe ? <button disabled={manage.busy} onClick={() => void changeOwner(member)}>Stop managing</button> :
+      !member.managed && <button disabled={manage.busy} onClick={() => { setClaim(member); setDisableLogin(true); }}>Manage under Admin</button>}<button disabled={!member.active} onClick={() => setRevoking(member)}>Revoke</button></div></td></tr>)}</Table>}</Panel>
     {revoking && <Confirm title={'Revoke access for ' + revoking.name + '?'} description="New gateway requests will be blocked. In-flight requests may finish." busy={revoke.busy} onClose={() => setRevoking(null)} onConfirm={async () => { try { await revoke.run('/admin/members/' + encodeURIComponent(revoking.id), 'DELETE'); setRevoking(null); members.refresh(); } catch { setRevoking(null); } }} />}
   </>;
 }
-function LimitEditor({ member, onClose, onSaved }: { member: Member; onClose: () => void; onSaved: () => void }) {
-  const [rpm, setRpm] = useState(String(member.rpm)), [concurrency, setConcurrency] = useState(String(member.concurrency));
+interface GatewayKey { id: string; label: string; keyPrefix: string; active: boolean; rpm: number; concurrency: number; unlimited: boolean }
+function KeyLimits({ member }: { member: Member }) {
+  const path = '/admin/api/members/' + encodeURIComponent(member.id) + '/keys';
+  const keys = useResource<GatewayKey[]>(path);
+  const [editing, setEditing] = useState<string | null>(null);
+  return <><Notice error>{keys.error}</Notice>{keys.loading ? <Loading /> : keys.data?.map(key => <div key={key.id}>
+    <strong>{key.label}</strong> <code>{key.keyPrefix}</code>{!key.active && ' · Revoked'}
+    <div className="cu-bar">{member.managed || key.unlimited ? 'No limit' : <>
+      {key.rpm} RPM · {key.concurrency} concurrent
+      {key.active && editing !== key.id && <button aria-label={'Edit limits for ' + key.label} onClick={() => setEditing(key.id)}>Edit limits</button>}
+      {key.active && editing === key.id && <LimitEditor gatewayKey={key} path={path + '/' + encodeURIComponent(key.id) + '/limits'}
+        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); keys.refresh(); }} />}
+    </>}</div>
+  </div>)}</>;
+}
+function LimitEditor({ gatewayKey, path, onClose, onSaved }: { gatewayKey: GatewayKey; path: string; onClose: () => void; onSaved: () => void }) {
+  const [rpm, setRpm] = useState(String(gatewayKey.rpm)), [concurrency, setConcurrency] = useState(String(gatewayKey.concurrency));
   const mutation = useMutation();
-  return <Panel title={'Edit limits · ' + member.name}><p className="cu-muted">{member.keyPrefix} · Applies to new admissions. Existing requests continue. The key is not rotated or reactivated.</p><form className="cu-bar" onSubmit={async event => { event.preventDefault(); try { await mutation.run('/admin/members/' + encodeURIComponent(member.id) + '/limits', 'PATCH', { rpm: Number(rpm), concurrency: Number(concurrency), expectedRpm: member.rpm, expectedConcurrency: member.concurrency }); onSaved(); } catch { /* conflict remains visible */ } }}><label>Requests / minute<input autoFocus required type="number" min="1" max="600" value={rpm} onChange={event => setRpm(event.target.value)} /></label><label>Concurrent requests<input required type="number" min="1" max="20" value={concurrency} onChange={event => setConcurrency(event.target.value)} /></label><button disabled={mutation.busy} className="cu-primary">Save limits</button><button type="button" disabled={mutation.busy} onClick={onClose}>Cancel</button></form><Notice error>{mutation.error && mutation.error + ' If another change occurred, refresh members and reopen Edit limits.'}</Notice></Panel>;
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    try { await mutation.run(path, 'PATCH', { rpm: Number(rpm), concurrency: Number(concurrency) }); onSaved(); }
+    catch { /* hook renders error */ }
+  }
+  return <form className="cu-bar" onSubmit={save}>
+    <label>Requests / minute<input autoFocus required type="number" min="1" max="10000" value={rpm} onChange={event => setRpm(event.target.value)} /></label>
+    <label>Concurrent requests<input required type="number" min="1" max="1000" value={concurrency} onChange={event => setConcurrency(event.target.value)} /></label>
+    <button disabled={mutation.busy} className="cu-primary">Save limits</button><button type="button" disabled={mutation.busy} onClick={onClose}>Cancel</button>
+    <Notice error>{mutation.error}</Notice>
+  </form>;
 }
 
 interface Approval { state: string; request: { id: string; displayName: string; username: string; reason: string; requestedAt: string; rpm: number; concurrency: number } }

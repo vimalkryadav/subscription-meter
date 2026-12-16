@@ -86,6 +86,29 @@ class PersistenceTest {
         assertThatThrownBy(() -> service.authenticate(refilled.key())).hasMessageContaining("401");
     }
 
+    @Test void migrationAndSchemaBackfillOnlyMissingKeyLimits() {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:backfill;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE", "sa", "");
+        var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(ds);
+        var jdbc = new JdbcTemplate(ds);
+        jdbc.update("INSERT INTO members(id,name,key_hash,key_prefix,rpm,concurrency_limit) VALUES('m','Member','hash','prefix',17,3)");
+        jdbc.update("INSERT INTO member_gateway_keys(id,member_id,label,key_hash,key_prefix) VALUES('k','m','Device','other','prefix')");
+        var migration = new ResourceDatabasePopulator(new org.springframework.core.io.FileSystemResource("deploy/migrations/V026__per_key_limits.sql"));
+        migration.execute(ds);
+        assertThat(jdbc.queryForMap("SELECT gateway_key_rpm,gateway_key_concurrency FROM members WHERE id='m'"))
+                .containsEntry("gateway_key_rpm",17).containsEntry("gateway_key_concurrency",3);
+        assertThat(jdbc.queryForMap("SELECT rpm,concurrency FROM member_gateway_keys WHERE id='k'"))
+                .containsEntry("rpm",17).containsEntry("concurrency",3);
+        jdbc.update("UPDATE members SET rpm=33, concurrency_limit=5, gateway_key_concurrency=NULL");
+        jdbc.update("UPDATE member_gateway_keys SET rpm=NULL");
+        schema.execute(ds);
+        migration.execute(ds);
+        assertThat(jdbc.queryForMap("SELECT gateway_key_rpm,gateway_key_concurrency FROM members WHERE id='m'"))
+                .containsEntry("gateway_key_rpm",17).containsEntry("gateway_key_concurrency",5);
+        assertThat(jdbc.queryForMap("SELECT rpm,concurrency FROM member_gateway_keys WHERE id='k'"))
+                .containsEntry("rpm",33).containsEntry("concurrency",3);
+    }
+
     @Test void revocationLedgerRecoveryAndAnalytics() {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:meter;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE", "sa", "");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);

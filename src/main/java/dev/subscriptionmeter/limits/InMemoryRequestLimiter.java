@@ -9,17 +9,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Single-instance prototype. Replace this adapter with a distributed limiter before scaling replicas. */
 public class InMemoryRequestLimiter implements RequestLimiter {
-    private final Map<String, Deque<Long>> windows = new HashMap<>();
-    private final Map<String, Integer> active = new HashMap<>();
+    private record Key(String memberId, String gatewayKeyId) {}
+    private final Map<Key, Deque<Long>> windows = new HashMap<>();
+    private final Map<Key, Integer> active = new HashMap<>();
     public synchronized Permit acquire(Member m) {
+        var key = new Key(m.id(), m.gatewayKeyId());
         long now = System.nanoTime();
-        Deque<Long> window = windows.computeIfAbsent(m.id(), ignored -> new ArrayDeque<>());
+        Deque<Long> window = windows.computeIfAbsent(key, ignored -> new ArrayDeque<>());
         while (!window.isEmpty() && window.peekFirst() < now - 60_000_000_000L) window.removeFirst();
-        if (window.size() >= m.rpm() || active.getOrDefault(m.id(), 0) >= m.concurrency())
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Member request limit reached");
-        window.addLast(now); active.merge(m.id(), 1, Integer::sum);
+        if (!m.unlimited() && (window.size() >= m.rpm() || active.getOrDefault(key, 0) >= m.concurrency()))
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Key request limit reached");
+        window.addLast(now); active.merge(key, 1, Integer::sum);
         AtomicBoolean closed = new AtomicBoolean();
-        return () -> { if (closed.compareAndSet(false, true)) release(m.id()); };
+        return () -> { if (closed.compareAndSet(false, true)) release(key); };
     }
-    private synchronized void release(String id) { active.computeIfPresent(id, (k, n) -> n - 1); }
+    private synchronized void release(Key id) { active.computeIfPresent(id, (k, n) -> n - 1); }
 }

@@ -80,9 +80,9 @@ function MemberKeys({ member, refresh, loading }: { member: Member; refresh: () 
       <button disabled={mutation.busy || !edit.label.trim() || (!!edit.preference && !member.deployments.some(d => d.id === edit.preference))}>{edit.id ? 'Save changes' : 'Create key'}</button>
       <button type="button" disabled={mutation.busy} onClick={() => setEdit(null)}>Cancel</button>
     </form>}
-    <Table headings={['Key', 'Prefix', 'Preferred deployment', 'Created', 'Last used', 'Requests (7d)', 'Input tokens (7d)', 'Output tokens (7d)', 'Actions']} label={member.name + ' gateway keys'}>
+    <Table headings={['Key', 'Prefix', 'Request limits', 'Preferred deployment', 'Created', 'Last used', 'Requests (7d)', 'Input tokens (7d)', 'Output tokens (7d)', 'Actions']} label={member.name + ' gateway keys'}>
       {member.keys.map(key => <tr key={key.id}><th scope="row">{key.label}<br /><span className="cu-muted">{key.legacy && 'Original · '}{key.active ? 'Active' : 'Revoked'}</span></th>
-        <td><code>{key.keyPrefix}</code></td><td>{member.deployments.find(d => d.id === key.preferredDeployment)?.name ?? key.preferredDeployment ?? 'Default'}</td>
+        <td><code>{key.keyPrefix}</code></td><td>No limit</td><td>{member.deployments.find(d => d.id === key.preferredDeployment)?.name ?? key.preferredDeployment ?? 'Default'}</td>
         <td>{date(key.createdAt)}</td><td>{key.lastUsedAt ? date(key.lastUsedAt) : 'Never'}</td><td>{count(key.requests)}</td><td>{count(key.inputTokens)}</td><td>{count(key.outputTokens)}</td>
         <td>{key.active && <div className="cu-bar"><button disabled={locked} onClick={() => setEdit({ id: key.id, label: key.label, preference: key.preferredDeployment ?? '' })}>Edit</button>
           <button disabled={locked} onClick={() => setConfirm({ key, action: 'Rotate' })}>Rotate</button>

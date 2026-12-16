@@ -23,13 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 class GatewayKeyHttpTest {
-    @Test void realKeysShareAdmissionAndAttributeRequestsWithoutPersistingSecrets() throws Exception {
+    @Test void realKeysHaveIndependentAdmissionAndAttributeRequestsWithoutPersistingSecrets() throws Exception {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:"+UUID.randomUUID()+";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.ClassPathResource("schema.sql")).execute(ds);
         var jdbc = new JdbcTemplate(ds);
         var tx = new DataSourceTransactionManager(ds);
         var members = new MemberService(new JdbcMemberRepository(jdbc), MemberKeyVault.forSecret("v".repeat(32)));
-        var original = members.create("Member", 2, 1);
+        var original = members.create("Member", 1, 1);
         String memberId = original.member().id();
         var laptop = members.createGatewayKey(memberId, "Laptop", "claude-primary");
         var blue = gateway(jdbc, tx, members, "blue");
@@ -50,6 +50,12 @@ class GatewayKeyHttpTest {
                 .containsEntry("gateway_key_id", extraId).allSatisfy((column,value) -> assertThat(value.toString()).doesNotContain(laptop.key()));
         assertThat(members.gatewayKeyUsage(memberId, Instant.EPOCH)).containsExactlyInAnyOrder(
                 new GatewayKeyUsage(memberId, 1, 17, 23), new GatewayKeyUsage(extraId, 1, 17, 23));
+        assertThat(call(green, original.key()).getStatus()).isEqualTo(429);
+        jdbc.update("UPDATE members SET managed_by_account=? WHERE id=?", "admin", memberId);
+        assertThat(call(green, original.key()).getStatus()).isEqualTo(200);
+        assertThat(call(blue, laptop.key()).getStatus()).isEqualTo(200);
+        assertThat(jdbc.queryForList("SELECT gateway_key_id FROM gateway_admissions WHERE member_id=? AND closed=TRUE", String.class, memberId))
+                .containsExactlyInAnyOrder(memberId, memberId, extraId, extraId);
         members.revoke(memberId);
         assertThat(call(blue, original.key()).getStatus()).isEqualTo(401);
         assertThat(call(green, laptop.key()).getStatus()).isEqualTo(401);

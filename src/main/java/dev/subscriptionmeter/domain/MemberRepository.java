@@ -15,9 +15,10 @@ public interface MemberRepository {
 
     List<GatewayKey> gatewayKeys(String memberId);
     List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since);
-    boolean addGatewayKey(String memberId, GatewayKey key, String hash);
+    Optional<GatewayKey> addGatewayKey(String memberId, String id, String label, String prefix, String deployment, String hash);
     boolean rotateGatewayKey(String memberId, String keyId, String hash, String prefix, String legacySealed);
     boolean revokeGatewayKey(String memberId, String keyId, String legacyRetiredHash);
     boolean updateGatewayKey(String memberId, String keyId, String label, String preferredDeployment);
+    boolean updateGatewayKeyLimits(String memberId, String keyId, int rpm, int concurrency);
     boolean validPreferredDeployment(String memberId, String deployment);
 }
