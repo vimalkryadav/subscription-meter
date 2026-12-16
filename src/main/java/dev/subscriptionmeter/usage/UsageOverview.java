@@ -2,7 +2,6 @@ package dev.subscriptionmeter.usage;
 
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -12,7 +11,7 @@ import org.springframework.stereotype.Service;
 public class UsageOverview {
     public record TierUsage(String tier, long requests, long tokens) {}
     public record LeaderboardEntry(String label, long requests, long tokens, boolean you) {}
-    public record Result(List<TierUsage> own, List<LeaderboardEntry> leaderboard, int days) {}
+    public record Result(List<TierUsage> own, List<LeaderboardEntry> leaderboard) {}
 
     private static final List<String> TIERS = List.of("claude", "codex", "paid", "other");
     private static final String VIEWER = """
@@ -43,7 +42,7 @@ public class UsageOverview {
             JOIN members m ON m.id = r.member_id
             LEFT JOIN routing_deployments d ON d.account = r.upstream_account
             %s
-            WHERE r.path = '/v1/messages' AND r.started_at >= ? AND r.started_at < ?
+            WHERE r.path = '/v1/messages' AND r.started_at < ?
             %s
         ) usage_rows
         GROUP BY user_id, managed, viewer_user_id, own_usage, ranked, tier
@@ -59,12 +58,12 @@ public class UsageOverview {
 
     public UsageOverview(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    public Result forAccount(String accountId, int days) {
-        return read(accountId, days, false);
+    public Result forAccount(String accountId) {
+        return read(accountId, false);
     }
 
-    public Result forAdmin(int days) {
-        return read(null, days, true);
+    public Result forAdmin() {
+        return read(null, true);
     }
 
     private record Totals(long requests, long tokens) {
@@ -72,10 +71,8 @@ public class UsageOverview {
     }
     private record RankedUser(String id, String displayName, boolean you, Totals totals) {}
 
-    private Result read(String accountId, int days, boolean admin) {
-        Instant now = Instant.now();
-        Timestamp from = Timestamp.from(now.minus(days, ChronoUnit.DAYS));
-        Timestamp through = Timestamp.from(now);
+    private Result read(String accountId, boolean admin) {
+        Timestamp through = Timestamp.from(Instant.now());
         var tiers = new HashMap<String, Totals>();
         var ranked = new HashMap<String, RankedUser>();
         // Count one row per admitted request, regardless of outcome or whether usage was observed.
@@ -90,7 +87,7 @@ public class UsageOverview {
                 ranked.merge(id, new RankedUser(id, rs.getString("display_name"), you, usage),
                         (a, b) -> new RankedUser(a.id(), a.displayName(), a.you(), a.totals().plus(b.totals())));
             }
-        }, admin ? new Object[]{from, through} : new Object[]{accountId, from, through});
+        }, admin ? new Object[]{through} : new Object[]{accountId, through});
 
         var own = TIERS.stream().map(tier -> {
             var t = tiers.getOrDefault(tier, new Totals(0, 0));
@@ -106,6 +103,6 @@ public class UsageOverview {
             leaderboard.add(new LeaderboardEntry(user.displayName() == null ? "Member " + (i + 1) : user.displayName(),
                     user.totals().requests(), user.totals().tokens(), user.you()));
         }
-        return new Result(own, List.copyOf(leaderboard), days);
+        return new Result(own, List.copyOf(leaderboard));
     }
 }

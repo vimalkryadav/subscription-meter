@@ -2,12 +2,12 @@
 // No credentials, production mutations, or payload contents are recorded here.
 async (page) => {
   const views = [
-    ['Overview', '/admin/usage-overview?'],
+    ['Overview', '/admin/usage-overview'],
     ['Overview', '/admin/metrics', 'Metrics'],
     ['Overview', '/admin/sessions', 'Sessions'],
     ['Request explorer', '/admin/request-search?'],
     ['Usage & value', '/admin/accounting?'],
-    ['Usage & value', '/admin/usage-overview?', 'Leaderboard'],
+    ['Usage & value', '/admin/usage-overview', 'Leaderboard'],
     ['Members & keys', '/admin/members'],
     ['Members & keys', '/admin/key-requests', 'Access requests'],
     ['Members & keys', '/admin/accounts?', 'Accounts & sessions'],
