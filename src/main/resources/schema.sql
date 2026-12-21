@@ -289,3 +289,10 @@ UPDATE members SET gateway_key_rpm=rpm WHERE gateway_key_rpm IS NULL;
 UPDATE members SET gateway_key_concurrency=concurrency_limit WHERE gateway_key_concurrency IS NULL;
 UPDATE member_gateway_keys k SET rpm=(SELECT m.rpm FROM members m WHERE m.id=k.member_id) WHERE k.rpm IS NULL;
 UPDATE member_gateway_keys k SET concurrency=(SELECT m.concurrency_limit FROM members m WHERE m.id=k.member_id) WHERE k.concurrency IS NULL;
+
+CREATE TABLE IF NOT EXISTS connector_settings (
+  id VARCHAR(60) PRIMARY KEY,
+  enabled BOOLEAN NOT NULL,
+  updated_by VARCHAR(100),
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT now()
+);

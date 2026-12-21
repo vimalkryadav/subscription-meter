@@ -74,6 +74,38 @@ class PortalFlowTest {
                 .content("{\"approve\":true,\"rpm\":60,\"concurrency\":4}")).andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(200);
     }
+    @Test void connectorSettingsRequireAdminAndFilterMemberCatalog() throws Exception {
+        Login member = register(), admin = register();
+        String portal = "/portal/api/connectors", path = "/admin/api/connectors", item = path + "/notion";
+        assertThat(mvc.perform(get(portal)).andReturn().getResponse().getStatus()).isEqualTo(401);
+        assertThat(mvc.perform(get(path).cookie(member.cookie())).andReturn().getResponse().getStatus()).isEqualTo(403);
+        assertThat(mvc.perform(put(item).servletPath(item).cookie(member.cookie()).header("X-Portal-Request","1")
+                .header("X-CSRF-Token",member.csrf()).contentType("application/json").content("{\"enabled\":false}"))
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
+        jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id=?",admin.id());
+        try {
+            assertThat(mvc.perform(put(item).servletPath(item).cookie(admin.cookie()).contentType("application/json")
+                    .content("{\"enabled\":false}")).andReturn().getResponse().getStatus()).isEqualTo(403);
+            assertThat(json(mvc.perform(get(portal).cookie(member.cookie())).andReturn()).size()).isEqualTo(18);
+            for (boolean enabled : List.of(false,true)) {
+                assertThat(mvc.perform(put(item).servletPath(item).cookie(admin.cookie()).header("X-Portal-Request","1")
+                        .header("X-CSRF-Token",admin.csrf()).contentType("application/json")
+                        .content(JSON.writeValueAsString(Map.of("enabled",enabled)))).andReturn().getResponse().getStatus()).isEqualTo(204);
+                var settings = json(mvc.perform(get(path).cookie(admin.cookie())).andReturn());
+                assertThat(settings.size()).isEqualTo(18);
+                assertThat(settings.valueStream().filter(e -> e.get("id").asString().equals("notion"))
+                        .findFirst().orElseThrow().get("enabled").asBoolean()).isEqualTo(enabled);
+                var available = json(mvc.perform(get(portal).cookie(member.cookie())).andReturn());
+                assertThat(available.size()).isEqualTo(enabled ? 18 : 17);
+                assertThat(available.valueStream().anyMatch(e -> e.get("id").asString().equals("notion"))).isEqualTo(enabled);
+            }
+            assertThat(jdbc.queryForList("SELECT details_json FROM admin_action_log WHERE actor_id=? AND action='connector.update' AND target_id='notion'",
+                    String.class,admin.id())).hasSize(2).anyMatch(details -> details.contains("\"enabled\":false"));
+        } finally {
+            jdbc.update("UPDATE portal_accounts SET role='member' WHERE id=?",admin.id());
+        }
+    }
+
     @Test void registrationApprovalIssueRotationAndRevocation() throws Exception {
         Login user=register();
         assertThat(jdbc.queryForObject("SELECT password_hash FROM portal_accounts WHERE id=?",String.class,user.id())).doesNotContain("a strong test password");

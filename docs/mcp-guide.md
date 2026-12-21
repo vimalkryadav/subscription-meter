@@ -240,3 +240,11 @@ Live acceptance should use reporting tools only unless a specific production cha
 After pulling an update, run `npm ci --prefix mcp --ignore-scripts` and `npm run build --prefix mcp`, then reconnect the client. The local bridge does not automatically update when the website deploys. Keep the repository docs beside the bridge because its guide resources load those files.
 
 This release does not provide a remote Streamable HTTP MCP endpoint, OAuth registration, scheduled autonomous administration, provider inference, credential issuance, role editing, password reset, deployment, rollback or production database restoration through MCP. Those operations require separate designs and authorization; none are hidden behind a generic tool.
+
+## Member setup for third-party connectors
+
+In the member portal, open **Connectors**. Choose services and match each region to your account. Copy the block for your CLI and run the commands in your terminal. In Claude Code, run `/mcp` to sign in to each service. In Codex, the included `codex mcp login` commands start sign-in.
+
+Google Workspace support is experimental per Google. [Create your own Google Cloud OAuth client](https://developers.google.com/workspace/guides/configure-mcp-servers). In the Claude Code commands, replace `YOUR_CLIENT_ID` with the client ID and enter the secret at the local `--client-secret` prompt. Run these commands individually so you can answer each prompt. Codex may need additional Google OAuth configuration.
+
+Your CLI connects directly to each service using your own account. The gateway never sees those credentials. Keep secrets out of chat and review each service’s requested permissions before granting access.

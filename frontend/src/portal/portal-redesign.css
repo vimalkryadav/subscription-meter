@@ -24,3 +24,13 @@ button{background:#185549;border-color:#185549;border-radius:.65rem}button:hover
   .gateway-keys td[data-label]::before { content: attr(data-label) ': '; font-weight: 650; }
   .gateway-keys tbody .gateway-key-actions:not(:empty) { padding-top: .6rem; }
 }
+
+.connector-pack { min-width: 0; overflow-wrap: anywhere; }
+.connector-pack section { margin: 1.75rem 0; }
+.connector-pack label { display: flex; align-items: baseline; gap: .7rem; margin: 0; cursor: pointer; font-size: .95rem; }
+.connector-pack input { width: 1rem; height: 1rem; flex: none; margin: 0; accent-color: #185549; }
+.connector-option { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid #dce8e1; padding: .85rem 0; }
+.connector-option small { display: block; margin-top: .35rem; }
+.connector-option select { padding: .5rem; border: 1px solid #bcd2c7; border-radius: .5rem; color: #173d34; background: white; }
+.connector-help { background: #eaf5ef; padding: 1rem; border-radius: .65rem; }
+.connector-help a { color: #185549; }

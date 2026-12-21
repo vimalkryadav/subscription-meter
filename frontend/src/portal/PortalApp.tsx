@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, getSession, setCsrf, type Session } from '../shared/api';
 import './portal.css';
 import VirtualKeyRequest from './VirtualKeyRequest';
+import Connectors from './Connectors';
 import GatewayKeys from './GatewayKeys';
 import UsageWorkspace from '../shared/UsageWorkspace';
 import './portal-redesign.css';
@@ -30,7 +31,7 @@ export default function PortalApp() {
   const [token, setToken] = useState('');
   const [keysRevision, setKeysRevision] = useState(0);
   const [keysBusy, setKeysBusy] = useState(false);
-  const [view, setView] = useState<'overview' | 'access' | 'leaderboard' | 'virtual-key'>('overview');
+  const [view, setView] = useState<'overview' | 'access' | 'leaderboard' | 'virtual-key' | 'connectors'>('overview');
   const busyRef = useRef(false);
   const generation = useRef(0);
   const gateway = location.origin + (location.protocol === 'https:' ? '/gateway' : '');
@@ -116,9 +117,10 @@ export default function PortalApp() {
         </section>
       </section> : <section id="portal">
         <div className="page-heading"><div><div className="eyebrow">Member workspace</div><h1>{session.user.displayName}</h1><p className="muted">@{session.user.username}</p></div><button disabled={busy || keysBusy} className="secondary" onClick={() => action(() => refresh())}>{busy ? 'Loading…' : 'Refresh'}</button></div>
-        <nav className="member-nav" aria-label="Workspace sections">{([['overview', 'Overview'], ['access', 'Access & keys'], ['leaderboard', 'Leaderboard'], ['virtual-key', 'Virtual key']] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} disabled={keysBusy} onClick={() => setView(id)}>{label}</button>)}</nav>
+        <nav className="member-nav" aria-label="Workspace sections">{([['overview', 'Overview'], ['access', 'Access & keys'], ['connectors', 'Connectors'], ['leaderboard', 'Leaderboard'], ['virtual-key', 'Virtual key']] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={view === id} disabled={keysBusy} onClick={() => setView(id)}>{label}</button>)}</nav>
         {access?.state === 'active' && (view === 'overview' || view === 'leaderboard') && <div className="member-overview"><UsageWorkspace key={view} view={view === 'leaderboard' ? 'leaderboard' : 'usage'} /></div>}
         {access?.state !== 'active' && view === 'leaderboard' && <section className="card member-overview"><h2>Usage leaderboard</h2><p>Activate your workspace access to see team activity.</p><button onClick={() => setView('access')}>Go to access</button></section>}
+        {view === 'connectors' && <Connectors revision={keysRevision} />}
         {view === 'virtual-key' && <div className="member-overview"><VirtualKeyRequest /></div>}
         {(view === 'access' || (view === 'overview' && access?.state !== 'active')) && (!access ? <section className="card"><h2>Unable to load your access</h2><p>Use Refresh to try again.</p></section> : <>
           <section className="card access-card" aria-labelledby="access-title"><div className="row"><h2 id="access-title">{titles[access.state]}</h2><span className={`pill state-${access.state}`}>{access.state === 'none' ? 'Not requested' : access.state}</span></div><p>{descriptions[access.state]}</p>
