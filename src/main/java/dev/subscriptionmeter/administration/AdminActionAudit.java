@@ -16,9 +16,11 @@ public class AdminActionAudit {
     public AdminActionAudit(SessionService sessions, AccountingService accounting) {
         this.sessions = sessions; this.accounting = accounting;
     }
+    public String actor(HttpServletRequest request) {
+        return PortalAuthFilter.cookie(request) == null ? "bootstrap" : sessions.actor(request);
+    }
     public void record(HttpServletRequest request, String action, String target, Map<String, ?> details) {
-        String cookie = PortalAuthFilter.cookie(request);
-        String actor = cookie == null ? "bootstrap" : sessions.actor(request);
+        String actor = actor(request);
         var safe = new LinkedHashMap<String, Object>(details);
         // A diagnostic client label, not an authentication assertion.
         safe.put("client", "mcp".equals(request.getHeader("X-Control-Usage-Client")) ? "mcp" : "dashboard_or_api");

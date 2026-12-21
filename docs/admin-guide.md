@@ -249,6 +249,12 @@ The end date is exclusive and must follow the start by no more than 366 days. Am
 
 Creation is not an idempotent upsert. If an expense submission times out, inspect the expense list before resubmitting; the first write may have succeeded. No edit/delete expense action is exposed in the API or MCP. Verify the intended period and amount before creating a record.
 
+## Member connectors
+
+Open **Members & keys → Connectors** to show or hide each service in the member portal. All connectors start enabled. Changes take effect when a member next loads or refreshes the catalog. Each change records the administrator, connector ID and enabled state in the action log. Hiding a service leaves local installations and OAuth grants intact.
+
+Members open **Connectors**, select services and regions, and copy the commands for their CLI. Each member signs in locally with their own accounts. The gateway never receives or stores connector credentials. Tool results included in model requests still follow the usual request capture policy.
+
 ## Accounts, sessions and action records
 
 Search accounts by username or display name; the directory returns the latest 100 matches. Account role and gateway-access state are separate. A person can be signed in but have no approved key, or possess an active key after being signed out.

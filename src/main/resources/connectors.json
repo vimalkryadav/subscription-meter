@@ -1,0 +1,257 @@
+[
+  {
+    "id": "gmail",
+    "name": "Gmail",
+    "category": "Google Workspace",
+    "description": "Search mail and draft replies. Needs your own Google Cloud OAuth client (client ID/secret).",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-own-google-client",
+    "status": "beta",
+    "url": "https://gmailmcp.googleapis.com/mcp/v1"
+  },
+  {
+    "id": "google-calendar",
+    "name": "Google Calendar",
+    "category": "Google Workspace",
+    "description": "Check schedules and manage events. Needs your own Google Cloud OAuth client (client ID/secret).",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-own-google-client",
+    "status": "beta",
+    "url": "https://calendarmcp.googleapis.com/mcp/v1"
+  },
+  {
+    "id": "google-drive",
+    "name": "Google Drive",
+    "category": "Google Workspace",
+    "description": "Find and organize files. Needs your own Google Cloud OAuth client (client ID/secret).",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-own-google-client",
+    "status": "beta",
+    "url": "https://drivemcp.googleapis.com/mcp/v1"
+  },
+  {
+    "id": "google-docs",
+    "name": "Google Docs",
+    "category": "Google Workspace",
+    "description": "Read and edit documents. Needs your own Google Cloud OAuth client (client ID/secret).",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-own-google-client",
+    "status": "beta",
+    "url": "https://docsmcp.googleapis.com/mcp/v1"
+  },
+  {
+    "id": "google-sheets",
+    "name": "Google Sheets",
+    "category": "Google Workspace",
+    "description": "Analyze and update spreadsheets. Needs your own Google Cloud OAuth client (client ID/secret).",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-own-google-client",
+    "status": "beta",
+    "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+  },
+  {
+    "id": "google-slides",
+    "name": "Google Slides",
+    "category": "Google Workspace",
+    "description": "Create and edit presentations. Needs your own Google Cloud OAuth client (client ID/secret).",
+    "docsUrl": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+    "auth": "oauth-own-google-client",
+    "status": "beta",
+    "url": "https://slidesmcp.googleapis.com/mcp/v1"
+  },
+  {
+    "id": "sentry",
+    "name": "Sentry",
+    "category": "Monitoring",
+    "description": "Investigate errors and inspect stack traces.",
+    "docsUrl": "https://mcp.sentry.dev",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.sentry.dev/mcp"
+  },
+  {
+    "id": "datadog",
+    "name": "Datadog",
+    "category": "Monitoring",
+    "description": "Explore metrics, logs and traces.",
+    "docsUrl": "https://docs.datadoghq.com/bits_ai/mcp_server/setup/",
+    "auth": "oauth",
+    "status": "ga",
+    "regions": [
+      {
+        "id": "us1",
+        "label": "US1",
+        "url": "https://mcp.datadoghq.com/v1/mcp",
+        "default": true
+      },
+      {
+        "id": "us3",
+        "label": "US3",
+        "url": "https://mcp.us3.datadoghq.com/v1/mcp",
+        "default": false
+      },
+      {
+        "id": "us5",
+        "label": "US5",
+        "url": "https://mcp.us5.datadoghq.com/v1/mcp",
+        "default": false
+      },
+      {
+        "id": "eu1",
+        "label": "EU1",
+        "url": "https://mcp.datadoghq.eu/v1/mcp",
+        "default": false
+      },
+      {
+        "id": "ap1",
+        "label": "AP1",
+        "url": "https://mcp.ap1.datadoghq.com/v1/mcp",
+        "default": false
+      },
+      {
+        "id": "ap2",
+        "label": "AP2",
+        "url": "https://mcp.ap2.datadoghq.com/v1/mcp",
+        "default": false
+      },
+      {
+        "id": "uk1",
+        "label": "UK1",
+        "url": "https://mcp.uk1.datadoghq.com/v1/mcp",
+        "default": false
+      }
+    ]
+  },
+  {
+    "id": "honeybadger",
+    "name": "Honeybadger",
+    "category": "Monitoring",
+    "description": "Review exceptions and uptime incidents.",
+    "docsUrl": "https://docs.honeybadger.io/tools/mcp/",
+    "auth": "oauth",
+    "status": "ga",
+    "regions": [
+      {
+        "id": "us",
+        "label": "US",
+        "url": "https://mcp.honeybadger.io/mcp",
+        "default": true
+      },
+      {
+        "id": "eu",
+        "label": "EU",
+        "url": "https://eu-mcp.honeybadger.io/mcp",
+        "default": false
+      }
+    ]
+  },
+  {
+    "id": "newrelic",
+    "name": "New Relic",
+    "category": "Monitoring",
+    "description": "Investigate application performance and alerts.",
+    "docsUrl": "https://docs.newrelic.com/docs/agentic-ai/mcp/setup/",
+    "auth": "oauth",
+    "status": "ga",
+    "regions": [
+      {
+        "id": "us",
+        "label": "US",
+        "url": "https://mcp.newrelic.com/mcp/",
+        "default": true
+      },
+      {
+        "id": "eu",
+        "label": "EU",
+        "url": "https://mcp.eu.newrelic.com/mcp/",
+        "default": false
+      },
+      {
+        "id": "jp",
+        "label": "JP",
+        "url": "https://mcp.jp.newrelic.com/mcp/",
+        "default": false
+      }
+    ]
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "category": "Work tools",
+    "description": "Search and update workspace pages.",
+    "docsUrl": "https://developers.notion.com/docs/mcp",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.notion.com/mcp"
+  },
+  {
+    "id": "deepnote",
+    "name": "Deepnote",
+    "category": "Work tools",
+    "description": "Work with data projects and notebooks.",
+    "docsUrl": "https://deepnote.com/docs/deepnote-mcp",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://deepnote.com/mcp"
+  },
+  {
+    "id": "poeditor",
+    "name": "POEditor",
+    "category": "Work tools",
+    "description": "Manage translations and localization projects.",
+    "docsUrl": "https://poeditor.com/kb/how-to-set-up-and-use-the-poeditor-mcp-server",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.poeditor.com/mcp"
+  },
+  {
+    "id": "icons8",
+    "name": "Icons8",
+    "category": "Work tools",
+    "description": "Find icons and design assets.",
+    "docsUrl": "https://chat.icons8.com/hc/icons8-support/articles/13569445-what-s-the-icons8-mcp-server",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.icons8.com/mcp/"
+  },
+  {
+    "id": "datacamp",
+    "name": "DataCamp",
+    "category": "Work tools",
+    "description": "Explore data learning resources. Unofficial address, may change.",
+    "docsUrl": "https://www.datacamp.com/tutorial/codex-cli-mcp",
+    "auth": "oauth",
+    "status": "beta",
+    "url": "https://mcp.datacamp.com/v1/mcp"
+  },
+  {
+    "id": "browserstack",
+    "name": "BrowserStack",
+    "category": "Developer services",
+    "description": "Run browser tests and inspect results.",
+    "docsUrl": "https://www.browserstack.com/docs/browserstack-mcp-server/get-started",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.browserstack.com/mcp"
+  },
+  {
+    "id": "clerk",
+    "name": "Clerk",
+    "category": "Developer services",
+    "description": "Get help integrating authentication.",
+    "docsUrl": "https://clerk.com/docs/guides/ai/mcp/clerk-mcp-server",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.clerk.com/mcp"
+  },
+  {
+    "id": "configcat",
+    "name": "ConfigCat",
+    "category": "Developer services",
+    "description": "Inspect and manage feature flags.",
+    "docsUrl": "https://configcat.com/docs/advanced/mcp-server/",
+    "auth": "oauth",
+    "status": "ga",
+    "url": "https://mcp.configcat.com/mcp"
+  }
+]
