@@ -60,7 +60,7 @@ class RequestSearchAuthorizationTest {
         try {
             assertThat(mvc.perform(patch(limits).servletPath(limits).cookie(cookie).contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(403);
             assertThat(mvc.perform(patch(limits).servletPath(limits).cookie(cookie).header("X-Portal-Request","1").header("X-CSRF-Token",PortalTokens.csrf(ownerToken)).contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(200);
-            assertThat(members.authenticate(key.key()).rpm()).isEqualTo(20); // Existing key remains usable.
+            assertThat(members.authenticate(key.key()).rpm()).isEqualTo(120); // Legacy member settings cannot change a key profile.
             assertThat(mvc.perform(patch(limits).servletPath(limits).cookie(cookie).header("X-Portal-Request","1").header("X-CSRF-Token",PortalTokens.csrf(ownerToken)).contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(409);
             String invoices="/admin/subscription-invoices";
             String invoice="{\"provider\":\"anthropic\",\"upstreamAccount\":\"primary\",\"periodStart\":\"2026-11-04T00:00:00Z\",\"periodEnd\":\"2026-11-05T00:00:00Z\",\"amount\":50,\"currency\":\"INR\",\"gatewayFraction\":0.5,\"allocationBasis\":\"equal\",\"provenance\":\"estimated_subscription\"}";

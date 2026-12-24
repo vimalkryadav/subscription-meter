@@ -39,6 +39,7 @@ public class FallbackRouter {
     /** Everything the engine consults, so tests can supply fakes. */
     interface Environment {
         List<Deployment> deployments();
+        KeyProfiles.Policy profile(String member, String key);
         Double usedPercent(Deployment d, Instant now);
         boolean servesModel(Deployment d, String upstreamModel);
         /** Null means the primary Anthropic transport passed to {@link #route}. */
@@ -55,8 +56,9 @@ public class FallbackRouter {
 
     @Autowired
     public FallbackRouter(RoutingSettings settings, RoutingState state, DeploymentHealth health, DeploymentRegistry registry,
-                          QuotaBalancer balancer, DeploymentClients clients, BrokerModels brokerModels) {
+                          QuotaBalancer balancer, DeploymentClients clients, BrokerModels brokerModels, KeyProfiles profiles) {
         this(settings, state, health, new Environment() {
+            public KeyProfiles.Policy profile(String member, String key) { return profiles.forKey(member, key); }
             public List<Deployment> deployments() { return registry.all(); }
             public Double usedPercent(Deployment d, Instant now) { return balancer.usedPercent(d, now); }
             public boolean servesModel(Deployment d, String model) { return clients.servesModel(d, model, brokerModels); }
@@ -88,10 +90,14 @@ public class FallbackRouter {
         return json(status, Map.of("type", "error", "error", Map.of("type", type, "message", message)), "local", "gateway", null);
     }
 
-    static Routed sessionLimitExhausted() {
+    static Routed sessionLimitExhausted() { return limit(SESSION_LIMIT_MESSAGE); }
+
+    public static Routed keyLimit() { return limit("Usage limit reached for your key. Please try again later."); }
+
+    static Routed limit(String message) {
         var error = new LinkedHashMap<String, Object>();
         error.put("type", "rate_limit_error");
-        error.put("message", SESSION_LIMIT_MESSAGE);
+        error.put("message", message);
         var value = new LinkedHashMap<String, Object>();
         value.put("type", "error");
         value.put("error", error);
@@ -140,7 +146,18 @@ public class FallbackRouter {
         String route = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
         boolean messages = method.equals("POST") && route.equals("/v1/messages");
         boolean counting = method.equals("POST") && route.equals("/v1/messages/count_tokens");
-        if (!messages && !counting) return anthropic.send(method, path, outgoing, body);
+        String gatewayKey = headers.get(GATEWAY_KEY);
+        var profile = env.profile(member, gatewayKey);
+        if (!messages && !counting) {
+            if (profile == null) return anthropic.send(method, path, outgoing, body);
+            for (var id : profile.accounts()) {
+                for (var d : env.deployments()) {
+                    if (d.id().equals(id) && d.enabled() && d.anthropic())
+                        return transport(d, anthropic).send(method, path, outgoing, body);
+                }
+            }
+            return keyLimit();
+        }
 
         var s = settings.get();
         Instant now = clock.get();
@@ -151,10 +168,9 @@ public class FallbackRouter {
         boolean explicit = ModelMapping.openAIModel(model);
         if (explicit && !s.gptModelsEnabled())
             return anthropicError(400, "invalid_request_error", "OpenAI models are turned off by your administrator. Choose a Claude model.");
-        if (!explicit && !s.fallbackEnabled()) return directClaude(anthropic, method, path, outgoing, body);
+        if (profile == null && !explicit && !s.fallbackEnabled()) return directClaude(anthropic, method, path, outgoing, body);
 
         String upstreamModel = s.mapping().upstream(model);
-        String gatewayKey = headers.get(GATEWAY_KEY);
         boolean scoped = member != null && session != null && gatewayKey != null && !gatewayKey.equals(member);
         String sessionKey = member == null || session == null ? null : scoped
                 ? "key:" + member + ":" + gatewayKey + ":" + session : member + ":" + session;
@@ -163,9 +179,12 @@ public class FallbackRouter {
         String assigned = explicit ? null : state.assignment(sessionKey, now);
         String strategy = RoutingPolicy.STRATEGIES.contains(s.strategy()) ? s.strategy() : "claude_first";
         long estimatedTokens = body.length / 4;
-        var order = RoutingPolicy.order(env.deployments(), new RoutingPolicy.Request(explicit, estimatedTokens, assigned, member, headers.get(PREFERRED_DEPLOYMENT)), strategy,
-                d -> new RoutingPolicy.Signals(health.view(d.id()), env.usedPercent(d, now), env.servesModel(d, upstreamModel)), now)
-                .stream().filter(d -> !d.broker() || member != null).toList();
+        var request = new RoutingPolicy.Request(explicit, estimatedTokens, assigned, member, headers.get(PREFERRED_DEPLOYMENT));
+        java.util.function.Function<Deployment, RoutingPolicy.Signals> signals = d ->
+                new RoutingPolicy.Signals(health.view(d.id()), env.usedPercent(d, now), env.servesModel(d, upstreamModel));
+        var order = profile != null ? RoutingPolicy.profileOrder(env.deployments(), request, profile, signals, now)
+                : RoutingPolicy.order(env.deployments(), request, strategy, signals, now)
+                    .stream().filter(d -> !d.broker() || member != null).toList();
 
         if (counting) {
             if (order.isEmpty() || !order.getFirst().anthropic()) return estimate(body);
@@ -196,7 +215,7 @@ public class FallbackRouter {
                 rechecking = true;
             }
             var d = pending.removeFirst();
-            if (d.broker() && busy) break;
+            if (profile == null && d.broker() && busy) break;
             // A prompt a subscription refused as too long is never sent to the paid key: it would bill a huge
             // request (often a compaction) that the member's own subscriptions could not take.
             if (d.broker() && tooLong != null) continue;
@@ -210,7 +229,7 @@ public class FallbackRouter {
             Outcome o = d.anthropic()
                     ? attemptAnthropic(d, transport(d, anthropic), method, path, outgoing,
                         assigned != null && !assigned.equals(d.id()) ? withoutThinking(body) : body, clientStreaming, s)
-                    : attemptOpenAI(d, s, body, member, upstreamSession);
+                    : attemptOpenAI(d, s, body, member, upstreamSession, gatewayKey);
             switch (o.kind()) {
                 case SUCCESS -> { if (!explicit) state.assign(sessionKey, d.id(), clock.get()); return o.reply(); }
                 case QUOTA -> { if (d.anthropic()) claudeRefusal = o.reply(); else lastFailure = o.reply(); }
@@ -225,6 +244,12 @@ public class FallbackRouter {
                 case BUSY -> { if (d.broker() || rechecking) busy = true; else deferred.add(d); }
                 case SKIPPED -> { if (o.reply() != null) lastFailure = o.reply(); }
             }
+        }
+        if (profile != null) {
+            if (tooLong != null) return tooLong;
+            if (paidCapped) return sessionLimitExhausted();
+            if (lastFailure != null && lastFailure.status() != 429 && !busy && claudeRefusal == null) return lastFailure;
+            return keyLimit();
         }
         // Precedence when nothing served: busy (503) first, since a subscription may free up within seconds; then a
         // subscription's "prompt is too long" (400), which lets Claude Code compact; then, if the paid key was the only
@@ -358,7 +383,7 @@ public class FallbackRouter {
         }
     }
 
-    Outcome attemptOpenAI(Deployment d, RoutingSettings.Values s, byte[] body, String member, String session) throws InterruptedException {
+    Outcome attemptOpenAI(Deployment d, RoutingSettings.Values s, byte[] body, String member, String session, String gatewayKey) throws InterruptedException {
         var tier = env.openai(d);
         AnthropicToResponses.Translation t;
         try { t = AnthropicToResponses.translate(body, s.mapping(), session, d.broker()); }
@@ -371,7 +396,7 @@ public class FallbackRouter {
             if (permit == null) return new Outcome(Kind.BUSY, null);
             long started = System.nanoTime();
             HttpResponse<InputStream> response;
-            try { response = withTimeout(() -> new ClosableResponse(tier.send(request, member, session)), s.firstByteTimeoutSeconds(), permit).response(); }
+            try { response = withTimeout(() -> new ClosableResponse(tier.send(request, member, session, gatewayKey)), s.firstByteTimeoutSeconds(), permit).response(); }
             catch (InterruptedException e) { throw e; }
             catch (Exception e) {
                 LOG.warn("Deployment {} unreachable ({})", d.id(), e.getClass().getSimpleName());

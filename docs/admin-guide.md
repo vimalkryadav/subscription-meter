@@ -6,7 +6,7 @@ This guide explains how to operate the deployed platform, investigate requests, 
 
 1. Open the platform's current Cloudflare HTTPS origin. Sign in with an administrator account. The admin console is `/manage`.
 2. Open **Operations**. Check the report time, gateway readiness, audit worker readiness, projection lag and disk headroom. An old green report is not evidence of current health.
-3. Open **Members & keys → Access requests** to review pending users. Approve only the intended person, with appropriate requests-per-minute and concurrency limits.
+3. Open **Members & keys → Access requests** to review pending users. Approve only the intended person. New keys start on the Default profile.
 4. Have the member claim their own token from the member portal. Send them the platform URL, not the upstream subscription credential.
 5. Open **Connection** and use its Claude Code settings. The public model base URL ends in `/gateway`.
 6. After a member sends a request, open **Request explorer**. Confirm their member ID, provider, response status, usage coverage and capture state.
@@ -52,7 +52,7 @@ If the dashboard redirects unexpectedly, sign in again and reload it. A 403 usua
 
 **At the start of a day:** check Operations report freshness, readiness, worker lag, disk and backup age; review recent provider authentication failures; inspect pending access requests; inspect failed or incomplete requests in the last 24 hours.
 
-**When onboarding a person:** verify the access request identity and purpose, choose limits, approve, have the member claim their token, then check one ordinary request under their member ID. Do not use a shared member key if individual attribution matters.
+**When onboarding a person:** verify the access request identity and purpose, approve, have the member claim their token, then check one ordinary request under their member ID. Do not use a shared member key if individual attribution matters.
 
 **During an incident:** record the time range, request ID, member ID, response status and capture status before changing settings. Compare client observations with gateway measurements. Use the fixed streaming probe to isolate the browser/tunnel path without using provider allowance.
 
@@ -65,7 +65,8 @@ If the dashboard redirects unexpectedly, sign in again and reload it. A 403 usua
 | Metrics | Traffic, errors, tokens, timing distributions and top contributors | Window, mode, sample counts and usage coverage |
 | Request explorer | Finding a request and examining metadata, capture and events | Time range, filters, request ID, capture state |
 | Usage & value | Account quota observations, member shares, categories, value and expenses | Which denominator and time window each panel uses |
-| Members & keys | Operator-managed keys, current limits and revocation | Correct member ID, active state and key prefix |
+| Profiles | Subscription accounts, per-key limits and shared paid budgets | Assigned keys and spend this week |
+| Members & keys | Operator-managed keys, profile assignments and revocation | Correct member ID, active state and key prefix |
 | Members & keys → Access requests | Portal approval, rejection and revocation | Intended account and current request state |
 | Accounts & sessions | Account search, session sign-out and admin action log | Account ID versus member ID |
 | Operations | Health, projection, storage, backups and streaming diagnostics | Report age before interpreting status |
@@ -84,7 +85,7 @@ A normal onboarding sequence is:
 
 1. The person registers a portal account and signs in.
 2. They submit **Request access** with a reason.
-3. You find the pending item under **Members & keys → Access requests**, verify the username and display name, and choose RPM and concurrency.
+3. You find the pending item under **Members & keys → Access requests**, and verify the username and display name.
 4. Choose **Approve** or **Reject**. Only pending requests can be decided; a conflict means the state changed and should be refreshed.
 5. An approved member uses **Get my auth token** in their own portal. The full platform token stays visible in their portal while it is active, and administrators can view any active member's key again with **Show key** under Members & keys. Each reveal is recorded as `member.key.reveal` in the admin action log. The gateway authenticates with a SHA-256 hash; a separate AES-GCM copy, keyed from the administrator secret, lets the portal show it again. Tokens issued before this change must be replaced once to become viewable, and changing the administrator secret has the same effect.
 6. They set their terminal variables using **Connection** and keep their token private.
@@ -99,9 +100,11 @@ Do not assume the account ID, access-request ID and member ID are interchangeabl
 
 **Rotation:** a portal member can rotate an active token. The old token stops working and the member ID is retained, preserving attribution across rotations. Revoked access blocks rotation until a new access request is approved.
 
-The gateway counts each key’s admissions across all instances. RPM counts requests admitted in a rolling 60-second window. Concurrency counts requests still in progress. Reaching either limit returns HTTP 429. Admin-managed members bypass both checks, and infrastructure and audit-pipeline capacity checks still apply.
+The gateway counts each key’s admissions across all instances. RPM counts requests admitted in a rolling 60-second window. Concurrency counts requests still in progress. Reaching either limit returns HTTP 429. Either limit can be unlimited. The gateway still records admissions, and infrastructure capacity checks still apply.
 
-New keys inherit the member’s settings. In **Members & keys**, select **Edit limits** beside an active key, enter 1–10,000 RPM and 1–1,000 concurrent requests, and save. These settings apply to subsequent admissions. Requests already in progress can finish.
+Open **Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Members & keys** or **My keys**, choose a profile beside a key or check multiple keys and choose **Apply profile to selected keys**. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
+
+New keys start on **Default**, initially 120 RPM and 10 concurrent requests per key. V028 assigns **Admin** to existing keys of managed members, initially with both limits unlimited. Admin is a key profile and grants no portal privileges. Before archiving a profile, reassign all keys, including revoked keys. Default cannot be archived. Look for `profile.create`, `profile.update`, `profile.duplicate`, `profile.archive` and `member.key.profile.assign` in the action log.
 
 **Offboarding:** revoke the member's gateway access to block new model requests. In-flight requests may finish. If you also want to sign out portal sessions, do that separately under Accounts & sessions. Signing out sessions alone does not revoke a gateway key or prevent a later login. Preserve existing usage records for attribution rather than deleting history.
 
@@ -357,7 +360,7 @@ The broker (`openai-broker`) is a separate container and the only one given the 
 
 1. Checks the virtual key: active, not expired, and allowed to use the requested model.
 2. Refuses anything that could bypass the budget: models without a price, hosted tools billed per use (only `function`/`custom` tools pass), background jobs, and stored-conversation references. It forces `store: false` and caps `max_output_tokens` at the key's limit.
-3. Checks the key's requests-per-minute limit, the key's weekly budget and the global weekly cap. It reserves an estimated cost under a database lock before admission. Estimates and configured prices can differ from actual provider charges, so this is not a guaranteed billing ceiling.
+3. Checks the shared profile budget for gateway fallback, or the virtual key’s own limits for other callers. The global weekly cap applies to both. It reserves an estimated cost under a database lock before admission. Estimates and configured prices can differ from actual provider charges, so this is not a guaranteed billing ceiling.
 4. Forwards the call with the real key, passes the response (including streamed events) back unchanged, and settles the actual cost from the reported usage. Calls whose usage is unknown keep their reservation.
 5. Records every call in `broker_calls`, including denied ones: key, purpose, member, model, tokens, cost, status, duration and OpenAI request ID.
 
@@ -379,19 +382,15 @@ The script takes the release lock, accepts only the active release's image and S
 First-time setup: `secrets/openai-api-key` (real key, broker only), `secrets/broker-admin-token` (random) and `secrets/openai-virtual-key` (the summaries virtual key, created in `/manage` after the broker is running) must exist before the release, because the app slots mount them. `scripts/bootstrap.py` creates them, empty where appropriate, and never overwrites existing files.
 
 
-## Routing: Claude → Codex → OpenAI API key
+## Routing with key profiles
 
-Members keep using `claude`. **Automatic routing** (Manage → **Routing**) chooses between the Claude subscription and the Codex login. It uses **the member's own OpenAI API key only when both are unavailable.** There are two strategies for Claude and Codex:
+Use **Routing** to configure deployments and model mappings. Under **Profiles**, select the Claude and Codex subscriptions each key may use. A new account becomes eligible only after you add it to a profile. Missing and disabled accounts are skipped. Legacy reservations, preferred deployments and global ordering settings have no effect on profiled keys.
 
-- **Balanced:** each new Claude Code session goes to whichever of Claude and Codex has more quota left. Claude's figure is the tighter of its 5-hour and 7-day windows; Codex's is its weekly window. Both come from the latest observations recorded from every response, shared by all app instances. Ties go to Claude. Sessions keep their provider while active (6-hour idle window).
-- **Claude first:** Claude serves until it refuses for quota, then Codex.
+- **In order** tries subscriptions from top to bottom. Use the arrows to move accounts.
+- **Rotate** scores eligible subscriptions by quota headroom, load, latency, health and weight for each new session.
+- Both modes keep a session on its current subscription while it can serve. Explicit GPT selections use eligible Codex subscriptions only and can be disabled under **Routing**.
 
-In both strategies, if a session's provider runs out, the session moves to the other one. A session moving from Codex to Claude is sent without extended thinking, because Claude rejects histories with unsigned thinking. The API key is used only when both Claude and Codex are refused or known to be out until their reset. Codex usage now also appears among the quota observations (`openai` / `codex`).
-
-The gateway can serve Claude Code from OpenAI models in two situations:
-
-- **Automatic fallback** (Manage → **Routing**, off by default). When Anthropic refuses a request because the subscription's quota is used up (`anthropic-ratelimit-unified-status: rejected`), the gateway remembers Claude as unavailable until the reported reset. Meanwhile it serves Claude Code requests from the **shared Codex login**, and then from **the member's own broker virtual key**. A refusal is retried elsewhere only before any byte reaches the client, so nothing is duplicated. A Claude Code session that moved stays on its fallback while it is active (6-hour idle window), because mixing providers mid tool loop breaks Anthropic's signed thinking blocks. New sessions return to Claude after the reset.
-- **Explicit choice:** a member runs `/model gpt-6.2-sol` (or any priced OpenAI model). This works even with automatic fallback off, and can be disabled on the Routing page.
+Paid fallback comes last, after all eligible subscriptions are unavailable, including when they are at their concurrency caps. With paid fallback off or the budget exhausted, the gateway returns HTTP 429 with `x-should-retry: false` and “Usage limit reached for your key. Please try again later.”
 
 Each Claude model is mapped to an OpenAI model (default Opus → `gpt-6.2-sol`, Sonnet and others → `gpt-6.1-terra`, Haiku → `gpt-6-luna`). Reasoning effort follows Claude Code's extended-thinking budget, and Haiku-class helper calls use low effort. The gateway translates Anthropic Messages to the OpenAI Responses API and streams the reply back in Anthropic format:
 
@@ -402,23 +401,19 @@ Each Claude model is mapped to an OpenAI model (default Opus → `gpt-6.2-sol`, 
 
 Accounting is unchanged. Requests record `provider=openai`, `upstream_account=codex|broker` and `served_model`.
 
-**Tier 2, Codex login.** This uses the ChatGPT backend with the access token published by the refresher (mounted read-only into the app at `/run/control-usage-codex`). The ChatGPT account ID is read from the token's claims. Codex reports its weekly usage on every response (`x-codex-primary-used-percent`, reset time). The router stops using Codex at 100% or on a 429 until the reset. The Codex login only offers some models (the gpt-6 and gpt-5.6 families); others go to tier 3. The public `api.openai.com` endpoint rejects this login (missing API scopes).
+**Codex login.** This uses the ChatGPT backend with the access token published by the refresher (mounted read-only into the app at `/run/control-usage-codex`). The ChatGPT account ID is read from the token's claims. Codex reports its weekly usage on every response (`x-codex-primary-used-percent`, reset time). The router stops using Codex at 100% or on a 429 until the reset. The Codex login only offers some models (the gpt-6 and gpt-5.6 families); other models require another eligible deployment. The public `api.openai.com` endpoint rejects this login (missing API scopes).
 
-**Tier 3, member OpenAI keys.** On a member's first tier-3 request, the gateway creates a broker virtual key named "Fallback · <member>" with the default weekly budget (Routing page, $10). It keeps an AES-GCM sealed copy so it can present the key. Each key is visible and editable under OpenAI API like any other, and the global weekly cap still applies. When a member's budget is used up, they receive Anthropic's own rate-limit error.
+**Paid fallback.** The broker uses a member virtual key for attribution. Every gateway key on the same profile shares one budget from Monday 00:00 UTC to the next Monday. **Profiles** shows settled costs plus pending and unknown reservations. Reassigning a key leaves previous spend in its original profile. **No cap** removes the profile ceiling. The global broker cap still applies.
 
 `count_tokens` requests on a fallback are answered with a local estimate. Routing status shown on the page (Claude and Codex availability, sessions on fallback) is per app instance and is relearned after a release.
 
 ### Routing engine: deployments, health and strategies
 
-Routing works over a **deployment registry** (Routing → Deployments). Seeded deployments: the Claude subscription and the Codex login at **priority 1**, and the OpenAI API key (member keys via the broker) at **priority 2**. Priority orders deployments within a tier. The paid broker always follows all subscriptions, regardless of priority. For each new session the engine:
+For each request the gateway follows the key’s profile.
 
-1. **Filters** out deployments that are disabled, not connected, cooling down, out of quota until their reset, don't serve the mapped model (Codex's model list and the broker's price table are checked), or have a context window smaller than the request.
-2. **Orders** the rest: priority first. Routing enforces concurrency caps per app instance. If a subscription is busy and no other subscription can serve, the gateway returns HTTP 503 rather than using the paid broker. The broker always ranks after subscription deployments, regardless of its configured priority. Explicit GPT model selections use Codex subscriptions only. Next comes the session's current deployment, then the strategy:
-   - **Balanced:** quota headroom × weight × (1 − error rate) × load × latency
-   - **Claude first:** Claude subscriptions first, then the balanced score
-   - **Lowest latency:** time to first byte
-   - **Least busy:** requests in flight
-3. **Attempts** each in order, classifying every outcome:
+1. It skips accounts that cannot serve the model, are disabled, cooling down, out of quota, at their concurrency cap or have too small a context window.
+2. It orders eligible accounts by session and profile mode. Deployment concurrency caps apply per app instance.
+3. It **attempts**3. **Attempts** each in order, classifying every outcome:
    - **Transient** (529, 500/502/503/504, connection errors, no response headers within the configured timeout): retried with backoff (0.5 s, 1.5 s, honouring short `retry-after`). After the configured number of failures within a minute, the deployment **cools down** for the configured time.
    - **Quota** (429): the deployment is skipped until the provider's reported reset.
    - **Context too long:** the next subscription is tried, but never the paid OpenAI API key; if no other subscription can take it, the member gets an HTTP 400 "prompt is too long" so Claude Code compacts instead of billing a huge request.
@@ -436,15 +431,7 @@ Health (in flight, rolling time to first byte and error rate, cooldowns, quota b
 
 Each account gets its own account label, so its quota observations, ledger attribution and health are tracked separately. Primary deployments can be disabled but not removed.
 
-**Reserving an account for one member.** Set **Who may use it** on an extra account to one member. No other member is ever routed to it, even when every shared account is out of quota. That member's requests go to the reserved account first; only when it is out of quota, cooling down after errors or at its concurrency limit do they go to the shared accounts (and, last, the OpenAI API key). Once it can serve again, their sessions move back to it. The primary accounts and the OpenAI API key cannot be reserved.
-
-Once an account is reserved, **Others** chooses how it is shared:
-
-- **Only <member>** (the default, and what every account reserved before this option keeps): nobody else is ever routed to it, as described above.
-- **<member> first, others when spare**: the member still gets it first, exactly as above. Every other member may also be routed to it, but only after all of the shared subscriptions of the same priority (Claude and Codex, including ones at their concurrency cap) and their own reserved accounts have been tried, and always before the OpenAI API key. A session another member has on it returns to a shared account as soon as one can serve. To keep headroom for the member it is reserved for, other members are routed to it only while its tightest quota window (five-hour or weekly) is below **Others may use it while quota used is below** (80% by default, 10-100%); above that, only its member uses it until the window resets. An account with no quota observation yet counts as spare. Concurrency caps, cooldowns and quota refusals apply as for any account.
-
-**Several accounts for one member.** You can reserve several accounts for the same member. Their new sessions are spread across those accounts by the balanced score (quota left, load and latency, scaled by weight), and each session stays on the account it started on until that account cannot serve. Give each account its own credential file and account label.
-
+To dedicate an account to particular keys, include it only in profiles assigned to those keys. Review the Admin profile as well, since its initial list includes every enabled subscription at migration time.
 
 ### Workspace overview and leaderboard
 
@@ -454,7 +441,7 @@ Members can request direct OpenAI-compatible access from **Virtual key**. Admini
 
 Use the portal's base URL (`/gateway/api/v1` on the public edge) with the issued virtual key as `OPENAI_API_KEY`. `GET /models`, `POST /responses`, and `POST /embeddings` are supported. Responses requests accept stateless text input, optional instructions, and streaming; Chat Completions, hosted tools, and stored conversations are not supported. Direct requests are paid immediately and use the broker's per-key limits and shared weekly cap. They do not use Claude or Codex subscription quota. Internal keys and broker admin endpoints are not exposed by this route.
 
-**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows no five-hour card; refreshing does not poll Codex. Limits are grouped per account, in routing order, with the deployment's name and, for a reserved account, the member it is reserved for. Every enabled Claude account is listed, even before its first observation. Because Anthropic reports limits only on responses, an enabled Claude account with no observation for an hour gets one minimal request (one output token on the smallest model) to read them; that is the only time the meter contacts a provider on its own. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
+**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows no five-hour card; refreshing does not poll Codex. Limits are grouped per account, with the deployment’s name. Every enabled Claude account is listed, even before its first observation. Because Anthropic reports limits only on responses, an enabled Claude account with no observation for an hour gets one minimal request (one output token on the smallest model) to read them; that is the only time the meter contacts a provider on its own. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
 
 
 ### Direct embeddings

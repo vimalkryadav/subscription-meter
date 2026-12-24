@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.math.BigDecimal;
 import java.nio.file.*;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -37,13 +36,13 @@ public class AdminController {
         this.managed=managed;
         this.members = members; this.analytics = analytics; this.mode = mode; this.tokenFile = tokenFile;this.jdbc=jdbc;this.audit=audit;this.actionAudit=actionAudit;
     }
-    public record NewMember(@NotBlank @Size(max=100) String name, @Min(1) @Max(600) int rpm,
-                            @Min(1) @Max(20) int concurrency) {}
+    public record NewMember(@NotBlank @Size(max=100) String name, @Min(1) @Max(600) Integer rpm,
+                            @Min(1) @Max(20) Integer concurrency) {}
     @PostMapping("/members") @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public MemberService.IssuedKey create(@Valid @RequestBody NewMember body,HttpServletRequest request) {
-        var issued=members.create(body.name().strip(), body.rpm(), body.concurrency());
-        actionAudit.record(request,"member.create",issued.member().id(),Map.of("rpm",body.rpm(),"concurrency",body.concurrency()));
+        var issued=members.create(body.name().strip(), Objects.requireNonNullElse(body.rpm(),120), Objects.requireNonNullElse(body.concurrency(),10));
+        actionAudit.record(request,"member.create",issued.member().id(),Map.of("profileId","default"));
         return issued;
     }
     @GetMapping("/members") public List<ManagedMembers.DirectoryEntry> list(HttpServletRequest request) {
@@ -54,16 +53,6 @@ public class AdminController {
         var keys = members.gatewayKeys(memberId);
         if (keys.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return keys;
-    }
-    public record KeyLimits(@NotNull @Min(1) @Max(10000) @Digits(integer=5, fraction=0) BigDecimal rpm,
-                            @NotNull @Min(1) @Max(1000) @Digits(integer=4, fraction=0) BigDecimal concurrency) {}
-    @Transactional
-    @PatchMapping("/api/members/{memberId}/keys/{keyId}/limits") @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void updateKeyLimits(@PathVariable String memberId, @PathVariable String keyId,
-                                @Valid @RequestBody KeyLimits limits, HttpServletRequest request) {
-        members.updateGatewayKeyLimits(memberId, keyId, limits.rpm().intValueExact(), limits.concurrency().intValueExact());
-        actionAudit.record(request,"member.key.limits.update",memberId,
-                Map.of("gatewayKeyId",keyId,"rpm",limits.rpm(),"concurrency",limits.concurrency()));
     }
     /** Shows an active member's current key again. Every reveal is recorded in the admin action log. */
     @GetMapping("/members/{id}/key") public Map<String, String> key(@PathVariable String id,HttpServletRequest request) {

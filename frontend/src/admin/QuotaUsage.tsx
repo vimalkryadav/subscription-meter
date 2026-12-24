@@ -48,7 +48,7 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
       {byAccount(resource.data).map(group => <section key={group.info.provider + '/' + group.info.account}>
-        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor && <span className="cu-badge">{group.info.reservedExclusive === false ? group.info.reservedFor + ' first, others when spare' : 'Only for ' + group.info.reservedFor}</span>}</div>
+        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span></div>
         <div className="cu-grid cu-quota-windows">{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
       </section>)}
       {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}
@@ -97,7 +97,7 @@ function ApiKeySpend({ usage }: { usage: ApiKeyUsage }) {
     <p className="cu-muted">Budget week {date(usage.weekStart)} – {date(usage.weekEnd)} (UTC, Monday to Monday). Unlike the subscriptions above, every call here is billed. Spend counts settled costs, plus the reserved estimate for calls still in progress.</p>
     <p>{count(usage.calls)} calls{usage.failedCalls ? ' · ' + count(usage.failedCalls) + ' failed' : ''}</p>
     <Table headings={['Key', 'Used for', 'Calls', 'Spent / weekly budget', 'Last call']} empty={!usage.keys.length} label="API key spend by key">
-      {usage.keys.map(key => <tr key={key.keyId || 'unknown'}><td>{key.name || 'Unknown key'}{key.memberName && <><br /><span className="cu-muted">{key.memberName}</span></>}</td><td>{purposes[key.purpose || ''] || key.purpose || 'Unknown'}</td><td>{count(key.calls)}{key.failedCalls ? <><br /><span className="cu-muted">{count(key.failedCalls)} failed</span></> : null}</td><td>{money(key.spentUsd)}{key.weeklyBudgetUsd != null && ' / ' + money(key.weeklyBudgetUsd)}</td><td>{date(key.lastCallAt)}</td></tr>)}
+      {usage.keys.map(key => <tr key={key.keyId || 'unknown'}><td>{key.name || 'Unknown key'}{key.memberName && <><br /><span className="cu-muted">{key.memberName}</span></>}</td><td>{purposes[key.purpose || ''] || key.purpose || 'Unknown'}</td><td>{count(key.calls)}{key.failedCalls ? <><br /><span className="cu-muted">{count(key.failedCalls)} failed</span></> : null}</td><td>{money(key.spentUsd)}{key.purpose !== 'member_fallback' && key.weeklyBudgetUsd != null && ' / ' + money(key.weeklyBudgetUsd)}</td><td>{date(key.lastCallAt)}</td></tr>)}
     </Table>
   </article>;
 }

@@ -1,4 +1,4 @@
 package dev.subscriptionmeter.domain;
 
-public record GatewayKey(String id, String label, String keyPrefix, String preferredDeployment,
-                         boolean active, boolean legacy, int rpm, int concurrency, boolean unlimited) {}
+public record GatewayKey(String id, String label, String keyPrefix,
+                         boolean active, boolean legacy, Integer rpm, Integer concurrency, String profileId, String profileName) {}

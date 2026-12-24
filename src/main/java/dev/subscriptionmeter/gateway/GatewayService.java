@@ -74,11 +74,7 @@ public class GatewayService {
               requireLease();
               var routing=new HashMap<>(headers);
               routing.put(dev.subscriptionmeter.routing.FallbackRouter.MEMBER,member.id());
-              // Only the automatic router consumes these authenticated hints; native OpenAI has one fixed target.
-              if (protocol.id().equals("anthropic")) {
-                  if (member.gatewayKeyId() != null) routing.put(dev.subscriptionmeter.routing.FallbackRouter.GATEWAY_KEY,member.gatewayKeyId());
-                  if (member.preferredDeployment() != null) routing.put(dev.subscriptionmeter.routing.FallbackRouter.PREFERRED_DEPLOYMENT,member.preferredDeployment());
-              }
+              if (member.gatewayKeyId() != null) routing.put(dev.subscriptionmeter.routing.FallbackRouter.GATEWAY_KEY,member.gatewayKeyId());
               String sessionLabel=clientLabel(context,"x-claude-code-session-id");
               if(sessionLabel!=null)routing.put(dev.subscriptionmeter.routing.FallbackRouter.SESSION,sessionLabel);
               try (var reply = send(method, path + (query == null ? "" : "?" + query), routing, body)) {

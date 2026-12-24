@@ -25,7 +25,7 @@ public class MemberService {
         String key = newKey();
         Member m = new Member(UUID.randomUUID().toString(), name, prefix(key), true, rpm, concurrency);
         members.add(m, hash(key), vault.seal(m.id(), key));
-        return new IssuedKey(m, key);
+        return new IssuedKey(authenticate(key), key);
     }
     public Member authenticate(String key) {
         if (key == null || key.isBlank()) throw invalidKey();
@@ -56,8 +56,8 @@ public class MemberService {
     public List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since) { return members.gatewayKeyUsage(memberId, since); }
     public IssuedGatewayKey createGatewayKey(String memberId, String label, String preferredDeployment) {
         String key = newKey();
-        var metadata = members.addGatewayKey(memberId, UUID.randomUUID().toString(), label(label), prefix(key),
-                deployment(memberId, preferredDeployment), hash(key)).orElseThrow(() -> new ResponseStatusException(
+        rejectPreference(preferredDeployment);
+        var metadata = members.addGatewayKey(memberId, UUID.randomUUID().toString(), label(label), prefix(key), hash(key)).orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.CONFLICT, "At most five active gateway keys are allowed, and member access must be active"));
         return new IssuedGatewayKey(metadata, key);
     }
@@ -70,17 +70,15 @@ public class MemberService {
         String key = newKey();
         if (!members.rotateGatewayKey(memberId, keyId, hash(key), prefix(key), current.legacy() && retainSetupToken ? vault.seal(memberId, key) : null))
             throw missingGatewayKey();
-        return new IssuedGatewayKey(new GatewayKey(keyId, current.label(), prefix(key), current.preferredDeployment(), true, current.legacy(),
-                current.rpm(), current.concurrency(), current.unlimited()), key);
+        return new IssuedGatewayKey(new GatewayKey(keyId, current.label(), prefix(key), true, current.legacy(),
+                current.rpm(), current.concurrency(), current.profileId(), current.profileName()), key);
     }
     public void revokeGatewayKey(String memberId, String keyId) {
         if (!members.revokeGatewayKey(memberId, keyId, memberId.equals(keyId) ? hash(newKey()) : null)) throw missingGatewayKey();
     }
     public void updateGatewayKey(String memberId, String keyId, String label, String preferredDeployment) {
-        if (!members.updateGatewayKey(memberId, keyId, label(label), deployment(memberId, preferredDeployment))) throw missingGatewayKey();
-    }
-    public void updateGatewayKeyLimits(String memberId, String keyId, int rpm, int concurrency) {
-        if (!members.updateGatewayKeyLimits(memberId, keyId, rpm, concurrency)) throw missingGatewayKey();
+        rejectPreference(preferredDeployment);
+        if (!members.updateGatewayKey(memberId, keyId, label(label))) throw missingGatewayKey();
     }
     private ResponseStatusException missingGatewayKey() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Active gateway key not found");
@@ -91,12 +89,9 @@ public class MemberService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gateway key label must contain 1–100 printable characters");
         return value;
     }
-    private String deployment(String memberId, String preferred) {
-        if (preferred == null || preferred.isBlank()) return null;
-        String value = preferred.strip();
-        if (value.length() > 40 || !members.validPreferredDeployment(memberId, value))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or unavailable preferred subscription deployment");
-        return value;
+    private void rejectPreference(String preferred) {
+        if (preferred != null && !preferred.isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Routing is managed by profiles");
     }
     private String newKey() {
         byte[] bytes = new byte[32];

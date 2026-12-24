@@ -2,14 +2,13 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
 
 interface GatewayKey {
-  rpm: number; concurrency: number; unlimited: boolean;
-  id: string; label: string; keyPrefix: string; preferredDeployment: string | null; active: boolean; legacy: boolean;
+  rpm: number | null; concurrency: number | null; profileName: string;
+  id: string; label: string; keyPrefix: string; active: boolean; legacy: boolean;
 }
-interface DeploymentChoice { id: string; name: string }
 interface KeyUsage { gatewayKeyId: string | null; requests: number }
-interface KeyList { keys: GatewayKey[]; deployments: DeploymentChoice[]; usage: KeyUsage[] }
+interface KeyList { keys: GatewayKey[]; usage: KeyUsage[] }
 interface IssuedKey { gatewayKey: GatewayKey; key: string }
-type Edit = { key?: GatewayKey; label: string; preference: string };
+type Edit = { key?: GatewayKey; label: string };
 type Confirmation = { key: GatewayKey; action: 'rotate' | 'revoke' };
 
 const endpoint = '/portal/api/gateway-keys';
@@ -74,12 +73,12 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!edit) return;
-    const body = JSON.stringify({ label: edit.label.trim(), preferredDeployment: edit.preference || null });
+    const body = JSON.stringify({ label: edit.label.trim() });
     void run(async () => {
       if (!edit.label.trim()) { setError('Enter a label for this key.'); return; }
       if (edit.key) {
         await api(keyPath(edit.key), { method: 'PATCH', body });
-        replaceKey({ ...edit.key, label: edit.label.trim(), preferredDeployment: edit.preference || null });
+        replaceKey({ ...edit.key, label: edit.label.trim() });
         setStatus('Gateway key updated.');
       } else {
         let value: IssuedKey;
@@ -137,17 +136,16 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
     {data && <>
       {data.keys.length === 0 && <p>No gateway keys yet.</p>}
       {data.keys.length > 0 && <div className="scroll" tabIndex={0} role="region" aria-label="Your gateway keys"><table role="table">
-        <thead role="rowgroup"><tr role="row">{['Label', 'Key prefix', 'Request limits', 'Preferred deployment', 'Requests (30 days)', 'Actions'].map(label => <th scope="col" role="columnheader" key={label}>{label}</th>)}</tr></thead>
+        <thead role="rowgroup"><tr role="row">{['Label', 'Key prefix', 'Request limits', 'Profile', 'Requests (30 days)', 'Actions'].map(label => <th scope="col" role="columnheader" key={label}>{label}</th>)}</tr></thead>
         <tbody role="rowgroup">{data.keys.map(key => {
-          const preferred = key.preferredDeployment;
           return <tr role="row" key={key.id}>
             <th scope="row" role="rowheader">{key.label}{key.legacy && <span className="muted"> · Original</span>}{!key.active && <span className="muted"> · Revoked</span>}</th>
             <td role="cell" data-label="Key prefix"><code>{key.keyPrefix || '—'}</code></td>
-            <td role="cell" data-label="Request limits">{key.unlimited ? 'No limit' : `${key.rpm} RPM · ${key.concurrency} concurrent`}</td>
-            <td role="cell" data-label="Preferred deployment">{preferred ? data.deployments.find(option => option.id === preferred)?.name ?? `${preferred} (unavailable)` : 'Default'}</td>
+            <td role="cell" data-label="Request limits">{key.rpm == null ? 'No RPM limit' : key.rpm + ' RPM'} · {key.concurrency == null ? 'No concurrency limit' : key.concurrency + ' concurrent'}</td>
+            <td role="cell" data-label="Profile">{key.profileName}</td>
             <td role="cell" data-label="Requests (30 days)">{(data.usage.find(row => row.gatewayKeyId === key.id)?.requests ?? 0).toLocaleString()}</td>
             <td role="cell" className="gateway-key-actions">{key.active && <div className="actions">
-              <button type="button" className="secondary" aria-label={`Edit ${key.label}`} disabled={locked} onClick={() => setEdit({ key, label: key.label, preference: preferred ?? '' })}>Edit</button>
+              <button type="button" className="secondary" aria-label={`Edit ${key.label}`} disabled={locked} onClick={() => setEdit({ key, label: key.label })}>Edit</button>
               <button type="button" className="secondary" aria-label={`Rotate ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'rotate' })}>Rotate</button>
               <button type="button" className="secondary" aria-label={`Revoke ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'revoke' })}>Revoke</button>
             </div>}</td>
@@ -159,21 +157,15 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
         <summary>Show original key</summary>
         {showLegacy && <><p>Paste this key at the setup command’s hidden prompt. Keep it private.</p><pre tabIndex={0} aria-label="Original gateway key">{legacyToken}</pre><button type="button" onClick={() => copy(legacyToken)}>Copy original key</button></>}
       </details> : <p className="muted">Your original key can’t be revealed. Rotate it to get a replacement.</p>)}
-      {activeCount < limit && !edit && !confirm && <button type="button" disabled={busy || loading || !!issued} onClick={() => setEdit({ label: '', preference: '' })}>Create key</button>}
+      {activeCount < limit && !edit && !confirm && <button type="button" disabled={busy || loading || !!issued} onClick={() => setEdit({ label: '' })}>Create key</button>}
       {activeCount >= limit && <p className="muted">Revoke an active key before creating another.</p>}
     </>}
     {edit && <form className="gateway-key-form" onSubmit={save}>
       <fieldset disabled={busy || loading}><legend>{edit.key ? 'Edit gateway key' : 'Create gateway key'}</legend>
         <label htmlFor="gateway-key-label">Label</label>
         <input ref={labelInput} id="gateway-key-label" placeholder="e.g. Work laptop" value={edit.label} maxLength={100} required onChange={event => setEdit({ ...edit, label: event.target.value })} />
-        <label htmlFor="gateway-key-deployment">Preferred deployment</label>
-        <select id="gateway-key-deployment" value={edit.preference} onChange={event => setEdit({ ...edit, preference: event.target.value })}>
-          <option value="">Default routing</option>
-          {edit.preference && !data?.deployments.some(choice => choice.id === edit.preference) && <option value={edit.preference} disabled>{edit.preference} (unavailable)</option>}
-          {data?.deployments.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
-        </select>
-        <p className="muted">A preference applies only within the routing policy’s eligible accounts. It won’t override reservations, quotas, or limits, or change a route with only one target.</p>
-        <div className="actions"><button disabled={!!edit.preference && !data?.deployments.some(choice => choice.id === edit.preference)}>{edit.key ? 'Save changes' : 'Create key'}</button><button type="button" className="secondary" onClick={() => setEdit(null)}>Cancel</button></div>
+        <p className="muted">Managed by profiles. Only administrators can change your profile.</p>
+        <div className="actions"><button>{edit.key ? 'Save changes' : 'Create key'}</button><button type="button" className="secondary" onClick={() => setEdit(null)}>Cancel</button></div>
       </fieldset>
     </form>}
     {confirm && <section className="token-reveal" aria-labelledby="gateway-key-confirm">

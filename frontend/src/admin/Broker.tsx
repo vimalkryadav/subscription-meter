@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { ApiError } from '../shared/api';
 import { Confirm, count, date, Loading, money, MultiSelect, Notice, Panel, Select, Stat, Table, text, useMutation, useResource } from './ui';
 
-interface BrokerKey { id: string; name: string; purpose: string; memberId: string | null; prefix: string; active: boolean; viewable: boolean; weeklyBudgetUsd: number | null; rpm: number | null; allowedModels: string[]; maxOutputTokens: number; expiresAt: string | null; createdAt: string; createdBy: string; spentUsd: number; callsThisWeek: number }
+interface BrokerKey { profileManaged: boolean; id: string; name: string; purpose: string; memberId: string | null; prefix: string; active: boolean; viewable: boolean; weeklyBudgetUsd: number | null; rpm: number | null; allowedModels: string[]; maxOutputTokens: number; expiresAt: string | null; createdAt: string; createdBy: string; spentUsd: number; callsThisWeek: number }
 export interface Price { model: string; inputUsdPerMTok: number; cachedInputUsdPerMTok: number; outputUsdPerMTok: number; longContextTokens: number | null; longInputUsdPerMTok: number | null; longOutputUsdPerMTok: number | null; updatedBy: string }
 interface BrokerState { realKeyConfigured: boolean; upstreamHost: string; weeklyCapUsd: number; weekStart: string; spentUsd: number; remainingUsd: number; settings: { updatedAt: string; updatedBy: string }; keys: BrokerKey[]; prices: Price[] }
 interface Call { id: string; createdAt: string; keyName: string | null; purpose: string | null; model: string | null; streaming: boolean; state: string; statusCode: number | null; reservedUsd: number; costUsd: number | null; inputTokens: number | null; outputTokens: number | null; durationMs: number | null; errorType: string | null }
@@ -57,8 +57,8 @@ export default function Broker() {
         <td>{purposeLabel(key.purpose)}<br /><span className="cu-muted">{memberName(key.memberId)}</span></td>
         <td className="cu-mono">{key.prefix}…</td>
         <td>{money(key.spentUsd)}<br /><span className="cu-muted">{count(key.callsThisWeek)} calls</span></td>
-        <td>{key.weeklyBudgetUsd == null ? 'Global cap only' : money(key.weeklyBudgetUsd) + ' / week'}</td>
-        <td>{key.rpm == null ? 'No RPM limit' : key.rpm + ' / min'}<br /><span className="cu-muted">{key.allowedModels.length ? key.allowedModels.join(', ') : 'Any priced model'} · ≤{count(key.maxOutputTokens)} output tokens{key.expiresAt ? ' · expires ' + date(key.expiresAt) : ''}</span></td>
+        <td>{key.profileManaged ? 'Managed by profiles' : key.weeklyBudgetUsd == null ? 'Global cap only' : money(key.weeklyBudgetUsd) + ' / week'}</td>
+        <td>{key.profileManaged ? 'Gateway key profile' : key.rpm == null ? 'No RPM limit' : key.rpm + ' / min'}<br /><span className="cu-muted">{key.allowedModels.length ? key.allowedModels.join(', ') : 'Any priced model'} · ≤{count(key.maxOutputTokens)} output tokens{key.expiresAt ? ' · expires ' + date(key.expiresAt) : ''}</span></td>
         <td>{key.active ? <span className="cu-badge">Active</span> : 'Revoked'}</td>
         <td>{key.active && <div className="cu-bar">{key.viewable && <button className="cu-link" disabled={mutation.busy} onClick={() => void showKey(key)}>Show key</button>}<button className="cu-link" onClick={() => { setEditing(key); setCreating(false); }}>Edit</button><button className="cu-link" onClick={() => setRevoking(key)}>Revoke</button></div>}</td>
       </tr>)}</Table></Panel>
@@ -98,8 +98,9 @@ function KeyForm({ existing, prices, members, busy, onSubmit, onCancel }: { exis
     <label>Name<input autoFocus required maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="Session summaries" /></label>
     {!existing && <Select label="Purpose" value={purpose} onChange={setPurpose} items={purposes} />}
     {!existing && <Select label="Member (optional)" value={member} onChange={setMember} items={[{ value: '', label: 'Not tied to a member' }, ...members.filter(item => item.active).map(item => ({ value: item.id, label: item.name }))]} />}
+    {existing?.profileManaged ? <p>Weekly budget and request limits are managed by profiles.</p> : <>
     <label>Weekly budget (USD, empty = cap only)<input type="number" min="0" max="10000" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} /></label>
-    <label>Requests / minute (empty = none)<input type="number" min="1" max="10000" value={rpm} onChange={event => setRpm(event.target.value)} /></label>
+    <label>Requests / minute (empty = none)<input type="number" min="1" max="10000" value={rpm} onChange={event => setRpm(event.target.value)} /></label></>}
     <MultiSelect label="Allowed models" values={models} onChange={setModels} items={modelOptions(prices)} emptyLabel="Any priced model" />
     <label>Max output tokens per call<input required type="number" min="1" max="128000" value={maxOutput} onChange={event => setMaxOutput(event.target.value)} /></label>
     <label>Expires (optional)<input type="date" value={expires} onChange={event => setExpires(event.target.value)} /></label>

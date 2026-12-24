@@ -26,7 +26,7 @@ class CoordinationTest {
         var blue=new PostgresRequestLimiter(f.jdbc,f.tx,new InstanceLease(f.jdbc,"blue"),300);
         var green=new PostgresRequestLimiter(f.jdbc,f.tx,new InstanceLease(f.jdbc,"green"),300);
         var member=new Member("a","a","",true,2,1);
-        var extra=new Member("a","a","",true,2,1,"extra",null);
+        var extra=new Member("a","a","",true,2,1,"extra");
         var first=blue.acquire(member);
         var other=green.acquire(extra);
         assertThatThrownBy(()->blue.acquire(extra)).hasMessageContaining("Key request limit reached");
@@ -38,10 +38,10 @@ class CoordinationTest {
         assertThatThrownBy(()->blue.acquire(extra)).hasMessageContaining("429");
         assertThatThrownBy(()->blue.acquire(member)).hasMessageContaining("429");
     }
-    @Test void managedKeysKeepPermitsEvenBeyondBothLimits() {
+    @Test void unlimitedProfilesStillRecordPermits() {
         var f=fixture();
         var limiter=new PostgresRequestLimiter(f.jdbc,f.tx,new InstanceLease(f.jdbc,"blue"),300);
-        var key=new Member("a","a","",true,1,1,"extra",null,true);
+        var key=new Member("a","a","",true,null,null,"extra");
         try(var first=limiter.acquire(key); var second=limiter.acquire(key); var third=limiter.acquire(key)) {
             assertThat(f.jdbc.queryForObject("SELECT COUNT(*) FROM gateway_admissions WHERE gateway_key_id='extra' AND closed=FALSE",Integer.class)).isEqualTo(3);
         }

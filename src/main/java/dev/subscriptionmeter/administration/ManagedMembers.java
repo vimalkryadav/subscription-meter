@@ -1,7 +1,6 @@
 package dev.subscriptionmeter.administration;
 
 import dev.subscriptionmeter.persistence.JdbcMemberRepository;
-import dev.subscriptionmeter.portal.PortalAccessService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -16,9 +15,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class ManagedMembers {
     private final JdbcTemplate jdbc;
     private final JdbcMemberRepository members;
-    private final PortalAccessService portal;
-    public ManagedMembers(JdbcTemplate jdbc,JdbcMemberRepository members,PortalAccessService portal) {
-        this.jdbc=jdbc; this.members=members; this.portal=portal;
+    public ManagedMembers(JdbcTemplate jdbc,JdbcMemberRepository members) {
+        this.jdbc=jdbc; this.members=members;
     }
 
     public record DirectoryEntry(String id,String name,String keyPrefix,boolean active,int rpm,int concurrency,
@@ -69,14 +67,12 @@ public class ManagedMembers {
     }
 
     private record MemberRow(String id,String name,boolean active) {}
-    public record Report(String id,String name,boolean active,List<LinkedAccount> accounts,List<JdbcMemberRepository.KeyReport> keys,
-                         List<PortalAccessService.DeploymentChoice> deployments) {}
+    public record Report(String id,String name,boolean active,List<LinkedAccount> accounts,List<JdbcMemberRepository.KeyReport> keys) {}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public List<Report> report(String actor) {
         var since=Instant.now().minus(7,ChronoUnit.DAYS);
         var owned=jdbc.query("SELECT id,name,active FROM members WHERE managed_by_account=? ORDER BY name,id",
                 (r,n)->new MemberRow(r.getString(1),r.getString(2),r.getBoolean(3)),actor);
-        return owned.stream().map(m->new Report(m.id(),m.name(),m.active(),accounts(m.id()),members.keyReport(m.id(),since),
-                portal.deploymentChoices(m.id()))).toList();
+        return owned.stream().map(m->new Report(m.id(),m.name(),m.active(),accounts(m.id()),members.keyReport(m.id(),since))).toList();
     }
 }

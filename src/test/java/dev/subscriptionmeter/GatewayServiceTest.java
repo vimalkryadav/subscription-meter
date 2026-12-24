@@ -37,16 +37,15 @@ class GatewayServiceTest {
     }
 
     @Test void twoKeysHaveIndependentRateAdmissionAndAttribution() {
-        var first = new Member("same-member", "Member", "sm_first", true, 1, 1, "key-a", "allowed-deployment");
-        var second = new Member("same-member", "Member", "sm_second", true, 1, 1, "key-b", null);
+        var first = new Member("same-member", "Member", "sm_first", true, 1, 1, "key-a");
+        var second = new Member("same-member", "Member", "sm_second", true, 1, 1, "key-b");
         var ledger = mock(RequestLedger.class);
         var store = mock(AuditStore.class);
         var audit = new AuditCaptureFactory(store, new CredentialRedactor(), new SimpleMeterRegistry(), "mock", 8388608, 10000);
         UpstreamTransport target = (method, path, headers, requestBody) -> {
             assertThat(headers).containsEntry(FallbackRouter.MEMBER, first.id());
-            if (first.gatewayKeyId().equals(headers.get(FallbackRouter.GATEWAY_KEY)))
-                assertThat(headers).containsEntry(FallbackRouter.PREFERRED_DEPLOYMENT, first.preferredDeployment());
-            else assertThat(headers).containsEntry(FallbackRouter.GATEWAY_KEY, second.gatewayKeyId()).doesNotContainKey(FallbackRouter.PREFERRED_DEPLOYMENT);
+            assertThat(headers.get(FallbackRouter.GATEWAY_KEY)).isIn(first.gatewayKeyId(), second.gatewayKeyId());
+            assertThat(headers).doesNotContainKey(FallbackRouter.PREFERRED_DEPLOYMENT);
             return transport(200, "application/json", "{\"usage\":{\"input_tokens\":2}}").send(method, path, headers, requestBody);
         };
         var service = new GatewayService(new InMemoryRequestLimiter(), target, ledger,

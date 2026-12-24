@@ -17,6 +17,10 @@ public final class ProviderUpstreamRouter implements UpstreamTransport {
     }
     public Reply send(String method,String path,Map<String,String> headers,byte[] body)throws IOException,InterruptedException{
         if(path.startsWith("/openai/v1/")){
+            // SIWC has a separate credential and no routing_deployments identity.
+            // It cannot satisfy a gateway key's subscription allowlist.
+            if (headers.containsKey(dev.subscriptionmeter.routing.FallbackRouter.GATEWAY_KEY))
+                return dev.subscriptionmeter.routing.FallbackRouter.keyLimit();
             var transport=openai.getIfAvailable();if(transport==null)throw new IOException("OpenAI plan routing is disabled");
             return transport.send(method,path.substring("/openai".length()),headers,body);
         }

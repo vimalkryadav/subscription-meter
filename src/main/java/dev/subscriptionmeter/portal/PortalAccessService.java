@@ -1,7 +1,5 @@
 package dev.subscriptionmeter.portal;
 
-import dev.subscriptionmeter.routing.Deployment;
-import dev.subscriptionmeter.routing.DeploymentRegistry;
 import dev.subscriptionmeter.security.MemberService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -16,10 +14,8 @@ public class PortalAccessService {
     private final AccountRepository accounts;
     private final KeyRequestRepository requests;
     private final MemberService members;
-    private final DeploymentRegistry deployments;
-    public PortalAccessService(AccountRepository accounts,KeyRequestRepository requests,MemberService members,
-                               DeploymentRegistry deployments) {
-        this.accounts=accounts; this.requests=requests; this.members=members; this.deployments=deployments;
+    public PortalAccessService(AccountRepository accounts,KeyRequestRepository requests,MemberService members) {
+        this.accounts=accounts; this.requests=requests; this.members=members;
     }
     private ResponseStatusException conflict() { return new ResponseStatusException(HttpStatus.CONFLICT,"Access state changed. Refresh and try again."); }
     private KeyRequest required(String accountId) { return requests.byAccount(accountId).orElseThrow(this::conflict); }
@@ -64,7 +60,6 @@ public class PortalAccessService {
         requests.issued(request.id(),key.member().id());
         return key;
     }
-    public record DeploymentChoice(String id, String name) {}
 
     private String activeMember(String accountId) {
         var request=requests.byAccount(accountId).orElseThrow(()->new ResponseStatusException(HttpStatus.FORBIDDEN));
@@ -72,32 +67,18 @@ public class PortalAccessService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return request.memberId();
     }
-    private boolean canPrefer(Deployment deployment,String memberId) {
-        return deployment.enabled() && !deployment.broker() && (!deployment.reserved() || deployment.isReservedFor(memberId));
-    }
-    private String preferredDeployment(String preference,String memberId) {
-        if(preference==null || preference.isBlank()) return null;
-        String id=preference.strip();
-        if(deployments.find(id).filter(d->canPrefer(d,memberId)).isEmpty())
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Choose an available deployment or use default routing.");
-        return id;
-    }
-    public List<DeploymentChoice> deploymentChoices(String memberId) {
-        return deployments.all().stream().filter(d->canPrefer(d,memberId))
-                .map(d->new DeploymentChoice(d.id(),d.name())).toList();
-    }
     public Map<String,Object> gatewayKeys(String accountId) {
         String memberId=activeMember(accountId);
-        return Map.of("keys",members.gatewayKeys(memberId),"deployments",deploymentChoices(memberId),
+        return Map.of("keys",members.gatewayKeys(memberId),
                 "usage",members.gatewayKeyUsage(memberId,Instant.now().minus(30,ChronoUnit.DAYS)));
     }
-    public MemberService.IssuedGatewayKey createGatewayKey(String accountId,String label,String preference) {
+    public MemberService.IssuedGatewayKey createGatewayKey(String accountId,String label) {
         String memberId=activeMember(accountId);
-        return members.createGatewayKey(memberId,label,preferredDeployment(preference,memberId));
+        return members.createGatewayKey(memberId,label,null);
     }
-    public void updateGatewayKey(String accountId,String keyId,String label,String preference) {
+    public void updateGatewayKey(String accountId,String keyId,String label) {
         String memberId=activeMember(accountId);
-        members.updateGatewayKey(memberId,keyId,label,preferredDeployment(preference,memberId));
+        members.updateGatewayKey(memberId,keyId,label,null);
     }
     public MemberService.IssuedGatewayKey rotateGatewayKey(String accountId,String keyId) {
         return members.rotateGatewayKey(activeMember(accountId),keyId);
