@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { categories, count, date, duration, Heading, Loading, money, Notice, options, Panel, pretty, providers, Select, Segments, Table, text, useMutation, useResource } from './ui';
+import { categories, Code, count, date, duration, Heading, LazyDetails, Loading, money, Notice, options, Panel, pretty, providers, Select, Segments, Table, text, useMutation, useResource } from './ui';
 import type { Row } from './ui';
 import { captureMessages, emptyFilters, localDateInput, persistFilters, presetWindow, readFilters, searchParams, searchWindow } from './search';
 import type { Filters } from './search';
@@ -126,9 +126,9 @@ function CaptureContent({ id, section, startedAt }: { id: string; section: strin
     ? '/admin/request-search/' + encodeURIComponent(id) + '/content?' + new URLSearchParams({ startedAt: capturedAt, section }) : null);
   return <div aria-busy={resource.loading}>
     <Notice error>{resource.error}</Notice>
-    {!capturedAt ? <Notice>No retained capture version is available. Refresh the summary if capture is still pending.</Notice> : resource.loading ? <Loading /> : resource.data && <pre>{section === 'headers'
-      ? 'REQUEST\n' + pretty(resource.data.requestHeaders) + '\n\nRESPONSE\n' + pretty(resource.data.responseHeaders)
-      : section === 'output' && resource.data.body === '' ? 'Streaming response: inspect Events.' : pretty(resource.data.body)}</pre>}
+    {!capturedAt ? <Notice>No retained capture version is available. Refresh the summary if capture is still pending.</Notice> : resource.loading ? <Loading /> : resource.data && (section === 'headers'
+      ? <Code text={'REQUEST\n' + pretty(resource.data.requestHeaders) + '\n\nRESPONSE\n' + pretty(resource.data.responseHeaders)} />
+      : section === 'output' && resource.data.body === '' ? <pre>Streaming response: inspect Events.</pre> : <Code value={resource.data.body} />)}
     {resource.error && <p className="cu-muted">This capture may have expired or changed. Refresh detail to load its current summary.</p>}
   </div>;
 }
@@ -138,7 +138,7 @@ function Events({ id, eventCount }: { id: string; eventCount: unknown }) {
   const rows = events.data || [];
   return <><Notice error>{events.error}</Notice>{events.loading ? <Loading /> : events.data && <>
     <p className="cu-muted">{rows.length ? 'Sequences ' + text(rows[0].sequence) + '–' + text(rows.at(-1)?.sequence) : 'No events on this page. Non-streaming responses use Output.'} · {count(eventCount)} reported stored events</p>
-    {rows.map(row => <details key={text(row.sequence)}><summary>#{text(row.sequence)} · {text(row.event_type)} · {duration(row.elapsed_ms)}{row.truncated ? ' · incomplete frame' : ''}</summary><pre>{pretty(row.event_data)}</pre></details>)}
+    {rows.map(row => <LazyDetails key={text(row.sequence)} summary={<>#{text(row.sequence)} · {text(row.event_type)} · {duration(row.elapsed_ms)}{row.truncated ? ' · incomplete frame' : ''}</>}>{() => <Code value={row.event_data} />}</LazyDetails>)}
     <div className="cu-bar"><button disabled={pages.length === 1} onClick={() => setPages(current => current.slice(0, -1))}>Previous events</button><button disabled={rows.length < 100} onClick={() => setPages(current => [...current, Number(rows.at(-1)?.sequence)])}>Next events</button></div></>}</>;
 
 }
@@ -147,7 +147,7 @@ function RequestValue({ id }: { id: string }) {
   const resource = useResource<{ estimate?: { knownSubtotalUsd?: number; status?: string }; classification?: { category?: string }; [key: string]: unknown }>(path + '/accounting');
   const change = useMutation(); const [category, setCategory] = useState(''); const [saved, setSaved] = useState(false);
   useEffect(() => { setCategory(resource.data?.classification?.category || 'unknown'); }, [resource.data]);
-  return <><Notice error>{resource.error || change.error}</Notice>{resource.loading ? <Loading /> : resource.data && <><p>API-equivalent value: {money(resource.data?.estimate?.knownSubtotalUsd)} · {resource.data?.estimate?.status || 'unavailable'}. This is not a subscription charge.</p><details><summary>Value calculation details</summary><pre>{pretty(resource.data)}</pre></details>
+  return <><Notice error>{resource.error || change.error}</Notice>{resource.loading ? <Loading /> : resource.data && <><p>API-equivalent value: {money(resource.data?.estimate?.knownSubtotalUsd)} · {resource.data?.estimate?.status || 'unavailable'}. This is not a subscription charge.</p><LazyDetails summary="Value calculation details">{() => <Code value={resource.data} />}</LazyDetails>
     <Select label="Work category" value={category} onChange={value => { setCategory(value); setSaved(false); }} items={options(categories)} />
     <div className="cu-bar"><button disabled={change.busy || !resource.data} onClick={async () => { try { await change.run(path + '/classification', 'PATCH', { category }); setSaved(true); resource.refresh(); } catch { /* hook displays error */ } }}>Save manual category</button>{saved && <span role="status">Category saved.</span>}</div><p className="cu-muted">Categories describe request content, not productivity or effort. Manual changes are audited.</p></>}</>;
 }
@@ -164,5 +164,5 @@ function RequestSummary({ data }: { data: Row }) {
   ];
   return <><dl className="cu-request-facts">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     {Boolean(data.error_type || data.error_message) && <Notice error>{text(data.error_type)}{data.error_message ? ': ' + text(data.error_message) : ''}</Notice>}
-    <details><summary>All request metadata</summary><pre>{pretty(data)}</pre></details></>;
+    <LazyDetails summary="All request metadata">{() => <Code value={data} />}</LazyDetails></>;
 }

@@ -61,7 +61,7 @@ export const tabs = [
   ['requests', 'Requests'],
   ['usage', 'Usage'],
   ['members', 'Members'],
-  ['keys', 'Keys'],
+  ['keys', 'Profiles'],
   ['settings', 'Settings'],
 ] as const;
 export const destinations = [...tabs, ...usage, ...groups.flatMap(([, links]) => [...links])];

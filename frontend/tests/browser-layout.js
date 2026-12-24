@@ -18,7 +18,7 @@ async (page) => {
     ['Usage', '/admin/sessions?', 'Sessions'],
     ['Usage', '/admin/metrics?', 'Metrics'],
     ['Members', '/admin/members'],
-    ['Keys', '/admin/api/managed-keys'],
+    ['Profiles', '/admin/api/managed-keys'],
     ['Settings', '/admin/key-requests'],
     ['Settings', '/admin/accounts?', 'Portal accounts & sessions'],
     ['Settings', '/admin/action-log?', 'Audit log'],
@@ -83,7 +83,7 @@ async (page) => {
         await page.locator('main .cu-loading, main [aria-busy="true"], main .ux-state[role="status"], main .cu-heading button:disabled:text-matches("^Refresh")')
           .first().waitFor({ state: 'detached' });
         await page.getByText('Loading trend…', { exact: true }).waitFor({ state: 'detached' });
-        if (tab === 'Keys') await page.locator('.flow-scroll .recharts-sankey-link').first().waitFor();
+        if (tab === 'Profiles' && !section) await page.locator('.flow-scroll .recharts-sankey-link').first().waitFor({ state: 'attached' });
         if (path && responses.get(path) !== 200)
           throw new Error(`${width}px ${view}: ${path} returned ${responses.get(path) ?? 'no response'}`);
         await page.evaluate(
