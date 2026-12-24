@@ -226,10 +226,9 @@ export default function UsageWorkspace({
                 <section>
                   <h3>Requests per day by route</h3>
                   <TimeLines
-                    aggregation="sum"
                     title="Requests per day by route"
                     from={daily[0].time}
-                    to={daily.at(-1)!.time}
+                    to={daily.at(-1)!.time + 86400000}
                     stepSeconds={86400}
                     series={(['claude', 'codex', 'paid'] as const).map((id) => ({
                       name: id[0].toUpperCase() + id.slice(1),

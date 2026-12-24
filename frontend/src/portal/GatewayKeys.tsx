@@ -1,3 +1,4 @@
+import { whileIssuingKey } from '../shared/keyNavigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
 
@@ -82,7 +83,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
         setStatus('Gateway key updated.');
       } else {
         let value: IssuedKey;
-        try { value = await api<IssuedKey>(endpoint, { method: 'POST', body }); }
+        try { value = await whileIssuingKey(() => api<IssuedKey>(endpoint, { method: 'POST', body })); }
         catch (cause) {
           if (cause instanceof ApiError && cause.status === 409) setError('Couldn’t create a key. Refresh; you may already have five active keys.');
           else throw cause;
@@ -100,7 +101,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
     const { key, action } = confirm;
     void run(async () => {
       if (action === 'rotate') {
-        const value = await api<IssuedKey>(`${keyPath(key)}/rotate`, { method: 'POST' });
+        const value = await whileIssuingKey(() => api<IssuedKey>(`${keyPath(key)}/rotate`, { method: 'POST' }));
         replaceKey(value.gatewayKey);
         setIssued(value);
         if (key.legacy) { onLegacyTokenChange(value.key); setShowLegacy(false); }

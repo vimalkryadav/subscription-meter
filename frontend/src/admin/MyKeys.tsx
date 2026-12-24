@@ -95,9 +95,9 @@ function KeyRoutes({ members, profiles }: { members: Member[]; profiles: NonNull
   const assigned = profiles.filter(p => keys.some(k => k.profileId === p.id));
   if (!assigned.length) return null;
   const accounts = [...new Set(assigned.flatMap(p => p.allowedDeployments))];
-  return <Panel title="Key routing">
-    <p className="cu-muted">Active key assignments and allowed accounts. Each link represents one configured connection.</p>
-    <FlowDiagram title="Key routing" columns={[
+  return <Panel title="Subscription assignments">
+    <p className="cu-muted">Active keys, assigned profiles and allowed subscription accounts. Paid fallback is omitted. Each link represents one configured connection.</p>
+    <FlowDiagram title="Subscription assignments" columns={[
       { name: 'Keys', nodes: keys.filter(k => assigned.some(p => p.id === k.profileId)) },
       { name: 'Profiles', nodes: assigned.map(p => ({ id: 'profile:' + p.id, name: p.name })) },
       ...(accounts.length ? [{ name: 'Accounts', nodes: accounts.map(name => ({ id: 'account:' + name, name })) }] : []),

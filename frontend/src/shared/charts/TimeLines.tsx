@@ -13,7 +13,7 @@ import {
   useYAxisScale,
 } from 'recharts';
 import { DataTable, palette } from './Frame';
-import { displayRows, lineRows, type Aggregation, type LineRow, toggle, tooltipMode, tooltipValue, type Series } from './lines';
+import { axisTime, intervalLabel, intervalRows, isolated, type LineRow, toggle, tooltipMode, tooltipValue, type Series } from './lines';
 
 type Props = {
   title: string;
@@ -21,14 +21,10 @@ type Props = {
   from: number;
   to: number;
   stepSeconds: number;
-  aggregation: Aggregation;
+  axisFormat?: (v: number) => string;
   format?: (v: number) => string;
 };
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-
-const range = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function EndLabels({ data, series, visible }: { data: LineRow[]; series: Series[]; visible: number[] }) {
   const plot = usePlotArea(),
@@ -69,7 +65,7 @@ export function TimeLines(props: Props) {
   return <Plot key={JSON.stringify(props.series.map((s) => s.name))} {...props} />;
 }
 
-function Plot({ title, series, from, to, stepSeconds, aggregation, format }: Props) {
+function Plot({ title, series, from, to, stepSeconds, axisFormat, format }: Props) {
   const [width, setWidth] = useState(0);
   const [legend, setLegend] = useState<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState<number[]>([]);
@@ -95,16 +91,12 @@ function Plot({ title, series, from, to, stepSeconds, aggregation, format }: Pro
     return () => document.removeEventListener('pointerdown', pointer, true);
   }, []);
   const visible = series.map((_, i) => i).filter((i) => !hidden.includes(i));
-  const rows = lineRows(series, stepSeconds);
+  const data = intervalRows(series, stepSeconds, from, to);
   const multiple = series.length >= 2;
   // Reserve enough space for full names in the 11px chart font.
   const labelWidth = 20 + 12 * Math.max(0, ...series.map((s) => s.name.length));
   const direct = multiple && series.length <= 4 && width >= 560 && labelWidth <= width / 3;
   const right = direct ? labelWidth : 12;
-  const data = displayRows(rows, stepSeconds, width - 48 - right, aggregation, to);
-  const horizontal = stepSeconds >= 86400 || to - from > 86400000 + stepSeconds * 1000 ? day : clock;
-  const timeLabel = (t: number) =>
-    stepSeconds >= 86400 ? day.format(t) + ' UTC' : new Date(t).toLocaleString();
 
   return (
     <div
@@ -131,12 +123,12 @@ function Plot({ title, series, from, to, stepSeconds, aggregation, format }: Pro
             type="number"
             domain={[from, to]}
             ticks={data.map((row) => row.time)}
-            tickFormatter={(t) => horizontal.format(t)}
+            tickFormatter={(t) => axisTime(t, stepSeconds, to - from)}
             minTickGap={22}
             tickLine={false}
             axisLine={{ stroke: 'var(--axis)' }}
           />
-          <YAxis width={48} tickFormatter={(v) => compact.format(v)} tickLine={false} axisLine={false} />
+          <YAxis width={axisFormat ? 80 : 48} tickFormatter={axisFormat ?? compact.format} tickLine={false} axisLine={false} />
           <Tooltip
             {...mode}
             isAnimationActive={false}
@@ -147,7 +139,7 @@ function Plot({ title, series, from, to, stepSeconds, aggregation, format }: Pro
               if (!active || !row) return null;
               return (
                 <div className="chart-popup" role="status">
-                  <strong>{row.end > row.time ? range.formatRange(row.time, row.end) : timeLabel(row.time)}</strong>
+                  <strong>{intervalLabel(row, stepSeconds)}</strong>
                   {visible.map((i) => (
                     <div key={i}>
                       {series[i].name}: {tooltipValue(row.values[i], format)}
@@ -177,7 +169,10 @@ function Plot({ title, series, from, to, stepSeconds, aggregation, format }: Pro
               dataKey={'values[' + i + ']'}
               stroke={palette[i]}
               strokeWidth={2}
-              dot={false}
+              connectNulls={false}
+              dot={({ cx, cy, index }) => isolated(data, index, i)
+                ? <circle key={index} cx={cx} cy={cy} r={3} fill={palette[i]} />
+                : <g key={index} />}
               activeDot={{ r: 5, stroke: 'var(--bg-subtle)', strokeWidth: 2 }}
               isAnimationActive={false}
             />
@@ -188,7 +183,7 @@ function Plot({ title, series, from, to, stepSeconds, aggregation, format }: Pro
       <DataTable
         title={title}
         columns={['Time', ...series.map((s) => s.name)]}
-        rows={rows.map((r) => [timeLabel(r.time), ...r.values.map((v) => tooltipValue(v, format))])}
+        rows={data.map((r) => [intervalLabel(r, stepSeconds), ...r.values.map((v) => tooltipValue(v, format))])}
       />
     </div>
   );

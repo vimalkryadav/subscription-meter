@@ -1,7 +1,7 @@
 import { StatusLabel } from '../shared/design';
 import { Chart } from './Charts';
-import { topFive } from '../shared/charts/lines';
-import { useState } from 'react';
+import { sessionLimit, sessionTrend } from './sessionTrend';
+import { useMemo, useState } from 'react';
 import { categories, count, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Stat, Table, text, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
 
@@ -19,21 +19,9 @@ export function Sessions() {
   const members = [...new Map((sessions.data ?? []).map(row => [row.memberId, row.memberName ?? row.memberId])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const visible = sessions.data?.filter(row => (!member || row.memberId === member) && (!category || row.category === category)
     && ((row.summary ?? '') + ' ' + (row.memberName ?? '') + ' ' + row.sessionId).toLowerCase().includes(search.toLowerCase()));
-  const stepSeconds = days === 1 ? 3600 : 86400;
-  const step = stepSeconds * 1000;
-  const to = Math.floor(Date.now() / step) * step;
-  const from = to - days * 86400000;
-  const byCategory = new Map<string, number[]>();
-  for (const row of visible ?? []) {
-    const bucket = Math.floor((Date.parse(row.lastRequestAt) - from) / step);
-    if (!row.category || !(bucket >= 0 && bucket <= (to - from) / step)) continue;
-    const values = byCategory.get(row.category) ?? Array((to - from) / step + 1).fill(0);
-    values[bucket]++;
-    byCategory.set(row.category, values);
-  }
-  const top = topFive([...byCategory].map(([name, values]) => ({
-    name, points: values.map((value, i) => ({ time: from + i * step, value })),
-  })));
+  const snapshot = useMemo(() => Date.now(), [sessions.data]);
+  const { series: top, from, to, stepSeconds, capped } = sessionTrend(sessions.data ?? [], visible ?? [], days, snapshot);
+  const period = days === 1 ? 'hour' : 'day';
 
   return <><Heading title="Sessions" subtitle="What members worked on, summarized from recorded Claude Code sessions after they go idle for 30 minutes."><button onClick={sessions.refresh} disabled={sessions.loading}>Refresh</button></Heading>
     <Notice error>{sessions.error}</Notice>
@@ -43,7 +31,9 @@ export function Sessions() {
       <Select label="Member" value={member} onChange={setMember} items={[{ value: '', label: 'All members' }, ...members.map(([value, label]) => ({ value, label }))]} />
       <Select label="Category" value={category} onChange={setCategory} items={[{ value: '', label: 'All categories' }, ...options(categories)]} />
       <label className="cu-search-field">Search summaries<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Project, task or member" /></label></div>
-    {top.length > 0 && <Chart aggregation="sum" title={'Sessions by category · last request per ' + (days === 1 ? 'hour' : 'UTC day')} series={top} from={from} to={to} stepSeconds={stepSeconds} />}
+    <p className="cu-muted">Available records (newest {sessionLimit} max), filtered locally.
+      {capped && ' Earlier history is unavailable. The oldest returned period may be incomplete.'}</p>
+    {top.length > 0 && <Chart title={`Sessions by category · available records by last request per UTC ${period} (current ${period} partial)`} series={top} from={from} to={to} stepSeconds={stepSeconds} />}
     <Panel title="Sessions">{sessions.loading && !sessions.data ? <Loading /> : <Table headings={['Member', 'Last active', 'Requests', 'Category', 'Summary', 'Status']} empty={!visible?.length}>{visible?.map(row => <tr key={row.memberId + ':' + row.sessionId}>
       <td>{text(row.memberName ?? row.memberId)}</td>
       <td>{date(row.lastRequestAt)}<br /><span className="cu-muted">started {date(row.firstRequestAt)}</span></td>

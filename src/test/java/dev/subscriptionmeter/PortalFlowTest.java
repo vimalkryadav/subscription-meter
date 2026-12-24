@@ -263,6 +263,31 @@ class PortalFlowTest {
         jdbc.update("UPDATE portal_sessions SET expires_at=? WHERE account_id=?",java.sql.Timestamp.from(Instant.now().minusSeconds(1)),user.id());
         assertThatThrownBy(()->sessions.authenticate(next)).hasMessageContaining("401");
     }
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void staleRoutingFormCannotOverwriteNewMapping() throws Exception {
+        String path = "/admin/routing";
+        String auth = "Bearer " + ADMIN;
+        String revision = json(mvc.perform(get(path).header("Authorization", auth)).andReturn()).path("updatedAt").asString();
+        String body = """
+                {"gptModelsEnabled":true,"fallbackEnabled":true,"strategy":"balanced",
+                 "mapOpus":"new-model","mapSonnet":"sonnet","mapHaiku":"haiku","memberWeeklyBudgetUsd":10,
+                 "allowedFails":3,"cooldownSeconds":60,"transientRetries":1,"firstByteTimeoutSeconds":30}
+                """;
+        var saved = mvc.perform(put(path).servletPath(path).header("Authorization", auth)
+                .param("expectedUpdatedAt", revision).contentType("application/json").content(body)).andReturn();
+        assertThat(saved.getResponse().getStatus()).isEqualTo(200);
+        var stale = mvc.perform(put(path).servletPath(path).header("Authorization", auth)
+                .param("expectedUpdatedAt", revision).contentType("application/json")
+                .content(body.replace("new-model", "old-model").replace("balanced", "latency"))).andReturn();
+        assertThat(stale.getResponse().getStatus()).isEqualTo(409);
+        var current = json(mvc.perform(get(path).header("Authorization", auth)).andReturn());
+        assertThat(current.path("mapOpus").asString()).isEqualTo("new-model");
+        assertThat(current.path("strategy").asString()).isEqualTo("balanced");
+        assertThat(mvc.perform(put(path).servletPath(path).header("Authorization", auth)
+                .contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(200);
+    }
+
     @Test void adminRoleControlsAccessAndDisablesBootstrapKey() throws Exception {
         Login owner=register(),member=register();
         jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id=?",owner.id());

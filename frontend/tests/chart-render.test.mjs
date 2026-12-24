@@ -29,7 +29,7 @@ test('charts expose a data alternative before responsive measurement', async (t)
       { time: 1000, value: null },
     ],
   }));
-  const plot = { series, aggregation: 'sum', from: 0, to: 2000, stepSeconds: 1 };
+  const plot = { series, from: 0, to: 2000, stepSeconds: 1 };
   const examples = {
     TimeLines: plot,
     Gauge: { percent: 91 },

@@ -1,8 +1,9 @@
+import { sessionTrend } from '../src/admin/sessionTrend.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scale, projection } from '../src/shared/charts/math.ts';
 
-import { topFive, toggle, tooltipValue, tooltipMode, lineRows, displayRows } from '../src/shared/charts/lines.ts';
+import { topFive, toggle, tooltipValue, tooltipMode, lineRows, intervalRows, isolated, intervalLabel, axisTime } from '../src/shared/charts/lines.ts';
 
 test('scale supports inverted ranges, clamping and a lone sample', () => {
   const y = scale(2, 6, 100, 0);
@@ -70,26 +71,46 @@ test('tap uses click selection, outside tap dismisses, new tap and mouse restore
   assert.deepEqual(tooltipMode('mouse', true), { trigger: 'hover', active: undefined });
 });
 
-test('phone display sums quarter hours into hours and leaves full-resolution rows intact', () => {
-  const rows = Array.from({ length: 96 }, (_, i) => ({ time: i * 900000, values: [i, 1] }));
-  const day = 86400000;
-  const data = displayRows(rows, 900, 328, 'sum', day);
-  assert.equal(data.length, 24);
-  assert.deepEqual(data[0], { time: 0, end: 3600000, values: [6, 4] });
-  assert.deepEqual(data.at(-1), { time: 23 * 3600000, end: day, values: [374, 4] });
-  assert.equal(rows.length, 96);
-  assert.deepEqual(rows[0], { time: 0, values: [0, 1] });
-  assert.equal(displayRows(rows, 900, 576, 'sum', day), rows);
+test('dense counts and percentiles keep each source interval, including partial edges', () => {
+  const step = 900000;
+  const series = ['requests', 'p95'].map((name, j) => ({
+    name, points: Array.from({ length: 98 }, (_, i) => ({ time: i * step, value: j ? (i % 2 ? 900 : 20) : i })),
+  }));
+  const rows = intervalRows(series, 900, 12345, 96 * step + 12345);
+  assert.equal(rows.length, 97);
+  assert.deepEqual(rows[0], { time: 12345, end: step, values: [0, 20] });
+  assert.deepEqual(rows[1], { time: step, end: 2 * step, values: [1, 900] });
+  assert.deepEqual(rows.at(-1), { time: 96 * step, end: 96 * step + 12345, values: [96, 20] });
+  assert.equal(intervalLabel(rows[0], 900), '1970-01-01 00:00:12.345 – 00:15 UTC (partial)');
+  assert.equal(intervalLabel(rows[95], 900), '1970-01-01 23:45 – 1970-01-02 00:00 UTC');
+  assert.equal(axisTime(step, 900, 86400000), '01-01 00:15 UTC');
+  assert.equal(axisTime(0, 86400, 7 * 86400000), '01-01 UTC');
 });
 
-test('display aggregation skips missing samples, preserves gaps and clips partial intervals', () => {
-  const rows = [0, 1, 3, 8, 9].map((i) => ({ time: i * 900000, values: [i === 1 ? null : i, null] }));
-  const bucket = (mode) => displayRows(rows, 900, 18, mode, 8200000);
-  assert.deepEqual(bucket('mean'), [
-    { time: 0, end: 3600000, values: [1.5, null] },
-    { time: 3600000, end: 7200000, values: [null, null] },
-    { time: 7200000, end: 8200000, values: [8.5, null] },
-  ]);
-  assert.deepEqual(bucket('max')[0].values, [3, null]);
-  assert.deepEqual(bucket('sum')[0].values, [3, null]);
+test('markers are per series, including zero, lone points and both sides of missing intervals', () => {
+  const series = [[0, null, 2, 3], [1, 2, null, 0]].map(values => ({
+    points: values.map((value, i) => ({ time: [0, 1000, 2000, 5000][i], value })),
+  }));
+  const rows = intervalRows(series, 1, 0, 6000);
+  assert.deepEqual(rows.map(r => r.time), [0, 1000, 2000, 3000, 5000]);
+  assert.deepEqual(rows.map((_, i) => isolated(rows, i, 0)), [true, false, true, false, true]);
+  assert.deepEqual(rows.map((_, i) => isolated(rows, i, 1)), [false, false, false, false, true]);
+  assert.equal(isolated(rows.slice(0, 1), 0, 0), true);
+});
+
+test('session cap precedes filtering and leaves unavailable buckets blank', () => {
+  const hour = 3600000;
+  const session = time => ({ category: 'Code', lastRequestAt: new Date(time).toISOString() });
+  const records = [...Array(499).fill(session(24 * hour)), session(22 * hour + 1)];
+  const to = 24.5 * hour;
+  const trend = sessionTrend(records, [records[0]], 1, to);
+  assert.equal(trend.capped, true);
+  assert.deepEqual(trend.series[0].points.slice(-4).map(p => p.value), [null, null, 0, 1]);
+  const rows = intervalRows(trend.series, trend.stepSeconds, trend.from, trend.to);
+  assert.equal(intervalLabel(rows.at(-1), 3600), '1970-01-02 00:00 – 00:30 UTC (partial)');
+  assert.equal(sessionTrend(records, records, 1, to).series[0].points[22].value, 1);
+  assert.equal(sessionTrend(records.slice(1), [records[0]], 1, to).series[0].points[0].value, 0);
+  const daily = sessionTrend(records, records, 7, to);
+  assert.equal(daily.stepSeconds, 86400);
+  assert.deepEqual(daily.series[0].points.slice(-3).map(p => p.value), [null, 1, 499]);
 });

@@ -156,11 +156,13 @@ the service. Persistent volumes are local to this workspace.
 1. Users open the root URL, choose **Create account**, and register a username,
    name, and password (12–128 characters). Registration signs them in but grants
    no model access. No email provider or subscription credential is needed.
-2. In the member dashboard they submit **Request access** with a short reason.
-3. The administrator signs in with their username and password, opens `/manage`, and
-   approves or rejects the request. Approval sets RPM and concurrency limits.
-4. An approved user signs in and clicks **Get my auth token**. The gateway issues
-   a personal `ANTHROPIC_AUTH_TOKEN`, keeps it viewable in the portal, and shows terminal settings.
+2. In **Overview**, members choose **Request access** and give a short reason.
+3. In `/manage`, the administrator opens **Settings → Access requests** and approves
+   or rejects the request. New keys use the **Default** profile for rate and concurrency limits.
+4. After approval, members refresh **Overview**, choose **Create my token**, then
+   open **Keys → Show original key**. In **Setup**, copy the command for the terminal’s
+   operating system and enter the key at the hidden prompt. Save additional keys
+   securely before dismissing their one-time display.
 5. Users can view their own 30-day usage, sign out, or rotate a lost token.
    Rotation invalidates the old token immediately and preserves member attribution.
    Admin revocation blocks both model access and token rotation; a new request

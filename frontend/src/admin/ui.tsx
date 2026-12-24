@@ -1,3 +1,4 @@
+import { whileIssuingKey } from '../shared/keyNavigation';
 import {Box,BoxHeader,ResponsiveTable,EmptyState} from '../shared/design'
 export {Stat,Segmented as Segments} from '../shared/design'
 import { Children } from 'react';
@@ -51,7 +52,11 @@ export function useMutation() {
   async function run<T>(path: string, method: string, body?: unknown): Promise<T | undefined> {
     if (active.current) return;
     active.current = true; setBusy(true); setError('');
-    try { return await api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
+    const send = () => api<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    try {
+      return method === 'POST' && path.startsWith('/admin/api/managed-keys/')
+        ? await whileIssuingKey(send) : await send();
+    }
     catch (failure) { if (mounted.current) setError(failure instanceof Error ? failure.message : 'Change failed'); throw failure; }
     finally { active.current = false; if (mounted.current) setBusy(false); }
   }

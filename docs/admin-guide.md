@@ -8,7 +8,7 @@ This guide explains how to operate the deployed platform, investigate requests, 
 2. Open **Settings → Health**. Check the report time, gateway readiness, audit worker readiness, projection lag and disk headroom. An old green report is not evidence of current health.
 3. Open **Settings → Access requests** to review pending users. Approve only the intended person. New keys start on the Default profile.
 4. Have the member claim their own token from the member portal. Send them the platform URL, not the upstream subscription credential.
-5. Open **Settings → Claude Code setup** and use its Claude Code settings. The public model base URL ends in `/gateway`.
+5. Have the member run the command from **Setup** and enter their key at the hidden prompt. The public model base URL ends in `/gateway`.
 6. After a member sends a request, open **Requests**. Confirm their member ID, provider, response status, usage coverage and capture state.
 7. Open **Usage → Plan allowance**. Read account usage and member gateway shares separately. Note when the provider reading was observed and when its reset occurs.
 8. Read **MCP setup** in the guide selector before connecting an AI client. Admin actions are supported, but captured prompt/response access is separately enabled.
@@ -90,11 +90,11 @@ On phones, swipe the tab row to reach more pages. Tables stack into cards. Long 
 A normal onboarding sequence is:
 
 1. The person registers a portal account and signs in.
-2. They submit **Request access** with a reason.
+2. In **Overview**, they submit **Request access** with a reason.
 3. You find the pending item under **Settings → Access requests**, and verify the username and display name.
 4. Choose **Approve** or **Reject**. Only pending requests can be decided; a conflict means the state changed and should be refreshed.
-5. An approved member uses **Get my auth token** in their own portal. The full platform token stays visible in their portal while it is active, and administrators can view any active member's key again with **Show key** under Members & keys. Each reveal is recorded as `member.key.reveal` in the admin action log. The gateway authenticates with a SHA-256 hash; a separate AES-GCM copy, keyed from the administrator secret, lets the portal show it again. Tokens issued before this change must be replaced once to become viewable, and changing the administrator secret has the same effect.
-6. They set their terminal variables using **Settings → Claude Code setup** and keep their token private.
+5. The member refreshes **Overview** and selects **Create my token**. In **Keys**, they expand **Show original key** and select **Copy original key**. New keys use the **Default** profile. The assigned profile controls each key’s limits.
+6. In **Setup**, they copy the command for their operating system, run it in their terminal and paste the key at the hidden prompt. Keep the key private.
 
 Typical states are `none`, `pending`, `approved`, `active`, `rejected` and `revoked`. Approved means the member may claim a token; active means a token has been issued. A rejected or revoked member can submit a new request. Approval is not a transfer of the upstream credential.
 
@@ -102,13 +102,15 @@ Do not assume the account ID, access-request ID and member ID are interchangeabl
 
 ## Keys, limits and offboarding
 
-**Direct keys:** Members & keys also supports creating an operator-managed member key. Save or deliver the newly shown key privately; it cannot be retrieved from the list later. The list shows only a short prefix. MCP deliberately does not issue keys into an AI conversation: approve portal access and let the member claim their token instead.
+**Original key:** In **Members**, administrators can use **Create member key** or retrieve an available original key with **Show key**. Each administrator reveal is logged as `member.key.reveal`. If the sealed copy is unavailable, rotate the key and repeat setup. For self-service onboarding, approve the request and let the member claim the token privately.
+
+**Additional keys:** In **Keys**, copy each additional key immediately after creation or rotation. Once the reveal is dismissed or the member leaves the page, the key cannot be shown again. Rotate it if the copy is lost.
 
 **Rotation:** a portal member can rotate an active token. The old token stops working and the member ID is retained, preserving attribution across rotations. Revoked access blocks rotation until a new access request is approved.
 
 The gateway counts each key’s admissions across all instances. RPM counts requests admitted in a rolling 60-second window. Concurrency counts requests still in progress. Reaching either limit returns HTTP 429. Either limit can be unlimited. The gateway still records admissions, and infrastructure capacity checks still apply.
 
-Open **Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Members** or **Keys**, choose a profile beside a key or check multiple keys and choose **Apply profile to selected keys**. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
+Open **Settings → Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Members** or **Keys**, choose a profile beside a key or check multiple keys and choose **Apply profile to selected keys**. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
 
 New keys start on **Default**, initially 120 RPM and 10 concurrent requests per key. V028 assigns **Admin** to existing keys of managed members, initially with both limits unlimited. Admin is a key profile and grants no portal privileges. Before archiving a profile, reassign all keys, including revoked keys. Default cannot be archived. Look for `profile.create`, `profile.update`, `profile.duplicate`, `profile.archive` and `member.key.profile.assign` in the action log.
 
@@ -390,7 +392,7 @@ First-time setup: `secrets/openai-api-key` (real key, broker only), `secrets/bro
 
 ## Routing with key profiles
 
-Use **Routing** to configure deployments and model mappings. Under **Profiles**, select the Claude and Codex subscriptions each key may use. A new account becomes eligible only after you add it to a profile. Missing and disabled accounts are skipped. Legacy reservations, preferred deployments and global ordering settings have no effect on profiled keys.
+Use **Settings → Subscription accounts** to configure deployments. **Routing rules** and **Model mapping** open the same form and save together. If another administrator saves first, refresh and discard the stale draft before reapplying your changes. Under **Settings → Profiles**, select the Claude and Codex subscriptions each key may use. A new account becomes eligible only after you add it to a profile. Missing and disabled accounts are skipped. Legacy reservations, preferred deployments and global ordering settings have no effect on profiled keys.
 
 - **In order** tries subscriptions from top to bottom. Use the arrows to move accounts.
 - **Rotate** scores eligible subscriptions by quota headroom, load, latency, health and weight for each new session.

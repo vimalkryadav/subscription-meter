@@ -1,3 +1,5 @@
+import RouteErrorBoundary from '../shared/RouteErrorBoundary';
+import { keepKeysMounted } from '../shared/keyNavigation';
 import { ResponsiveTable } from '../shared/design';
 import ConnectionSetup from '../shared/ConnectionSetup';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -67,9 +69,15 @@ export default function PortalApp() {
   const [keysBusy, setKeysBusy] = useState(false);
   const [view, setView] = useState(currentView);
   useEffect(() => {
-    const navigate = () => setView(currentView());
+    const navigate = () => {
+      if (!keepKeysMounted()) setView(currentView());
+    };
+    addEventListener('popstate', navigate);
     addEventListener('hashchange', navigate);
-    return () => removeEventListener('hashchange', navigate);
+    return () => {
+      removeEventListener('popstate', navigate);
+      removeEventListener('hashchange', navigate);
+    };
   }, []);
   useEffect(() => {
     document.title = tabs.find(([id]) => id === view)?.[1] + ' · Member portal';
@@ -101,8 +109,9 @@ export default function PortalApp() {
   async function refresh(expected = generation.current) {
     const data = await api<{ access: Access }>('/portal/api/access');
     if (expected !== generation.current) return;
-    setAccess(data.access);
-    setToken(data.access.state === 'active' ? (data.access.token ?? '') : '');
+    const { token: original, ...access } = data.access;
+    setAccess(access);
+    setToken(access.state === 'active' ? (original ?? '') : '');
     setKeysRevision((revision) => revision + 1);
   }
   async function action(work: () => Promise<void>) {
@@ -330,9 +339,11 @@ export default function PortalApp() {
 
             {access?.state === 'active' && (view === 'overview' || view === 'leaderboard') && (
               <div className="member-overview">
-                <Suspense fallback={<p role="status">Loading activity…</p>}>
-                  <UsageWorkspace key={view} view={view === 'leaderboard' ? 'leaderboard' : 'usage'} />
-                </Suspense>
+                <RouteErrorBoundary key={view}>
+                  <Suspense fallback={<p role="status">Loading activity…</p>}>
+                    <UsageWorkspace view={view === 'leaderboard' ? 'leaderboard' : 'usage'} />
+                  </Suspense>
+                </RouteErrorBoundary>
               </div>
             )}
             {access?.state !== 'active' && ['keys', 'setup', 'leaderboard'].includes(view) && (

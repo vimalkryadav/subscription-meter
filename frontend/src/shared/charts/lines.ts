@@ -49,47 +49,37 @@ export function lineRows(series: Series[], stepSeconds: number) {
   });
 }
 
-export type Aggregation = 'sum' | 'mean' | 'max';
-export type LineRow = { time: number; end?: number; values: (number | null)[] };
+export type LineRow = { time: number; end: number; values: (number | null)[] };
 
-export function displayRows(
-  rows: LineRow[],
-  stepSeconds: number,
-  plotWidth: number,
-  aggregation: Aggregation,
-  to: number,
-): LineRow[] {
-  const capacity = Math.max(2, Math.floor(plotWidth / 6));
-  if (plotWidth <= 0 || rows.length <= capacity || stepSeconds <= 0) return rows;
+// Keep epoch-aligned source buckets intact. Only their covered time range is clipped.
+export function intervalRows(series: Series[], stepSeconds: number, from: number, to: number): LineRow[] {
+  const step = stepSeconds * 1000;
+  return lineRows(series, stepSeconds)
+    .filter(({ time }) => time < to && time + step > from)
+    .map(({ time, values }) => ({ time: Math.max(time, from), end: Math.min(time + step, to), values }));
+}
 
-  // Prefer familiar intervals, in particular whole hours for dense quarter-hour samples.
-  const minimum = Math.ceil(rows.length / capacity) * stepSeconds;
-  const intervals = [5, 10, 15, 30, 60, 120, 300, 600, 900, 3600, 7200, 10800, 21600, 43200, 86400, 604800];
-  const seconds = intervals.find((s) => s >= minimum && s <= minimum * 2 && s % stepSeconds === 0) ?? minimum;
-  const span = seconds * 1000;
-  const start = rows[0].time;
-  const groups = new Map<number, LineRow[]>();
-  for (const row of rows) {
-    const time = start + Math.floor((row.time - start) / span) * span;
-    const group = groups.get(time);
-    if (group) group.push(row);
-    else groups.set(time, [row]);
-  }
-  const result: LineRow[] = [];
-  for (const [time, group] of groups) {
-    const previous = result.at(-1);
-    if (previous && time > previous.time + span) {
-      result.push({ time: previous.time + span, end: time, values: previous.values.map(() => null) });
-    }
-    const values = group[0].values.map((_, i) => {
-      const samples = group.map((r) => r.values[i]).filter((v) => v !== null);
-      if (!samples.length) return null;
-      if (aggregation === 'max') return Math.max(...samples);
-      const sum = samples.reduce((total, v) => total + v, 0);
-      return aggregation === 'mean' ? sum / samples.length : sum;
-    });
-    const end = Math.min(time + span, to);
-    result.push({ time, end, values });
-  }
-  return result;
+export function isolated(rows: LineRow[], index: number, series: number) {
+  return rows[index]?.values[series] != null &&
+    rows[index - 1]?.values[series] == null && rows[index + 1]?.values[series] == null;
+}
+
+export function utcTime(time: number) {
+  const iso = new Date(time).toISOString();
+  return iso.slice(0, 10) + ' ' + iso.slice(11, time % 1000 ? 23 : time % 60000 ? 19 : 16);
+}
+
+export function intervalLabel({ time, end }: LineRow, stepSeconds: number) {
+  const partial = end - time < stepSeconds * 1000;
+  const start = utcTime(time);
+  if (!partial && stepSeconds === 86400) return start.slice(0, 10) + ' UTC';
+  const stop = utcTime(end);
+  const sameDay = start.slice(0, 10) === stop.slice(0, 10);
+  return start + ' – ' + (sameDay ? stop.slice(11) : stop) + ' UTC' + (partial ? ' (partial)' : '');
+}
+
+export function axisTime(time: number, stepSeconds: number, span: number) {
+  const label = utcTime(time);
+  if (stepSeconds >= 86400) return label.slice(5, 10) + ' UTC';
+  return label.slice(span >= 86400000 ? 5 : 11) + ' UTC';
 }

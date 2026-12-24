@@ -1,6 +1,7 @@
 import ConnectionSetup from '../shared/ConnectionSetup';
-import { Component, lazy, Suspense, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import RouteErrorBoundary from '../shared/RouteErrorBoundary';
+import { keepKeysMounted } from '../shared/keyNavigation';
 import { ApiError, getSession } from '../shared/api';
 import type { Session } from '../shared/api';
 import { Heading, Loading, Notice, Panel, pretty, text, useMutation, useResource } from './ui';
@@ -26,27 +27,6 @@ const Sessions = lazy(() => import('./Sessions').then((module) => ({ default: mo
 const Routing = lazy(() => import('./Routing'));
 const OpenAIApi = lazy(() => import('./Sessions').then((module) => ({ default: module.OpenAIApi })));
 
-/** Failed route bundles must not remove navigation or account controls. */
-class RouteErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <section className="cu-panel" role="alert" aria-labelledby="route-error-heading">
-        <h1 id="route-error-heading">This page could not load</h1>
-        <p className="cu-muted">
-          Reload to get the latest version and try again. You can also open another page from the navigation.
-        </p>
-        <button className="cu-primary" onClick={() => location.reload()}>
-          Reload page
-        </button>
-      </section>
-    );
-  }
-}
 function Overview() {
   const [revision, setRevision] = useState(0);
   return (
@@ -164,6 +144,8 @@ export default function AdminApp() {
     [retry, setRetry] = useState(0),
     [page, setPage] = useState(() => resolvePage(location.hash));
   const section = page.split('/')[0];
+  // Both navigation entries edit one routing revision. Keep the draft mounted between them.
+  const routeKey = page === 'settings/model-mapping' ? 'settings/routing-rules' : page;
   const logout = useMutation();
   useEffect(() => {
     let current = true;
@@ -195,6 +177,7 @@ export default function AdminApp() {
       location.replace('/');
     };
     const navigate = () => {
+      if (keepKeysMounted()) return;
       const next = resolvePage(location.hash);
       if (location.hash && location.hash !== '#/' + next) history.replaceState(history.state, '', '#/' + next);
       setPage(next);
@@ -252,7 +235,7 @@ export default function AdminApp() {
             <div className={section === 'settings' ? 'with-side' : undefined}>
               {section === 'settings' && <SettingsNav key={page} page={page} />}
               <div>
-                <RouteErrorBoundary key={page}>
+                <RouteErrorBoundary key={routeKey}>
                   <Suspense fallback={<Loading />}>
                     <Content page={page} />
                   </Suspense>

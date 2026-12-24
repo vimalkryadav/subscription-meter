@@ -50,7 +50,8 @@ export default function Broker({view}:{view:'budget'|'prices'|'keys'}) {
       <p className="cu-muted">Projection assumes the average spending rate so far continues until Monday UTC.</p><form className="cu-bar" onSubmit={event => { event.preventDefault(); void act(() => mutation.run('/admin/broker/settings', 'PUT', { weeklyCapUsd: Number(cap) }), 'Weekly cap saved. It applies immediately.').then(ok => { if (ok) setCap(null); }); }}>
       <label>Weekly cap for all OpenAI spending (USD)<input required type="number" min="0" max="10000" step="0.01" value={cap ?? String(data.weeklyCapUsd)} onChange={event => setCap(event.target.value)} /></label>
       <button className="cu-primary" disabled={mutation.busy || cap === null}>Save cap</button></form>
-      <p className="cu-muted">Every call reserves its worst-case cost first, so total spending cannot pass this cap. Also set a budget limit on the key in OpenAI’s dashboard as a second safeguard.</p></Panel>
+      <p className="cu-muted">Every call reserves its worst-case cost first, so total spending cannot pass this cap. Also set a budget limit on the key in OpenAI’s dashboard as a second safeguard.</p>
+      <p>Review <a href="#/settings/session-summaries">Session summaries</a> for automated usage or manage per-key limits in <a href="#/settings/virtual-keys">Virtual keys</a>.</p></Panel>
 
     </>}
     {view==='keys'&&<Panel title="Virtual keys"><div className="cu-bar"><p className="cu-muted" style={{ margin: 0 }}>Callers use these instead of the real key. Each can have its own weekly budget, rate limit and allowed models.</p><button className="cu-primary" aria-expanded={creating} onClick={() => { setCreating(!creating); setIssued(''); }}>{creating ? 'Close' : 'Create virtual key'}</button></div>

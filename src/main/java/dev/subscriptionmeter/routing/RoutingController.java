@@ -38,7 +38,7 @@ public class RoutingController {
 
     @GetMapping
     public Map<String, Object> status() {
-        var s = settings.get();
+        var s = settings.current();
         Instant now = Instant.now();
         var result = new LinkedHashMap<String, Object>();
         result.put("gptModelsEnabled", s.gptModelsEnabled());
@@ -93,12 +93,15 @@ public class RoutingController {
                          @NotNull @Min(0) @Max(3) Integer transientRetries, @NotNull @Min(10) @Max(600) Integer firstByteTimeoutSeconds) {}
 
     @PutMapping
-    public Map<String, Object> update(@Valid @RequestBody Update body, HttpServletRequest request) {
-        var before = settings.get();
+    public Map<String, Object> update(@Valid @RequestBody Update body,
+                                      @RequestParam(required = false) Instant expectedUpdatedAt,
+                                      HttpServletRequest request) {
+        var before = settings.current();
         String actor = actor(request);
-        settings.update(new RoutingSettings.Values(body.gptModelsEnabled(), body.fallbackEnabled(), before.codexEnabled(), before.brokerEnabled(),
+        boolean saved = settings.update(new RoutingSettings.Values(body.gptModelsEnabled(), body.fallbackEnabled(), before.codexEnabled(), before.brokerEnabled(),
                 body.mapOpus(), body.mapSonnet(), body.mapHaiku(), body.memberWeeklyBudgetUsd(), body.strategy(),
-                body.allowedFails(), body.cooldownSeconds(), body.transientRetries(), body.firstByteTimeoutSeconds(), Instant.now(), actor), actor);
+                body.allowedFails(), body.cooldownSeconds(), body.transientRetries(), body.firstByteTimeoutSeconds(), Instant.now(), actor), actor, expectedUpdatedAt);
+        if (!saved) throw new ResponseStatusException(HttpStatus.CONFLICT, "Routing settings changed");
         var details = new LinkedHashMap<String, Object>();
         details.put("previousFallbackEnabled", before.fallbackEnabled()); details.put("fallbackEnabled", body.fallbackEnabled());
         details.put("previousStrategy", before.strategy()); details.put("strategy", body.strategy());

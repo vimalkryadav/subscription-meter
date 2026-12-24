@@ -24,6 +24,22 @@ async (page, base = 'http://127.0.0.1:4178') => {
     replacement = 'test-rotated-secret-fixture';
   const csrf = 'fixture-csrf';
   let keys = [original];
+  let pending;
+  async function submitWithBack(name) {
+    pending = Promise.withResolvers();
+    const started = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/gateway-keys'));
+    await page.getByRole('button', { name, exact: true }).click();
+    await started;
+    try {
+      await page.evaluate(() => new Promise(resolve => {
+        window.addEventListener('popstate', () => resolve(true), { once: true });
+        history.back();
+      }));
+      if (!page.url().endsWith('#/keys')) throw new Error(name + ' lost its route on Back');
+    } finally {
+      pending.resolve();
+    }
+  }
   await page.route(`${base}/portal/api/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -56,6 +72,7 @@ async (page, base = 'http://127.0.0.1:4178') => {
       const { label, preferredDeployment } = request.postDataJSON();
       if (label !== laptop.label || preferredDeployment !== undefined)
         throw new Error('Unexpected create payload');
+      await pending.promise;
       keys = [...keys, laptop];
       return respond({ gatewayKey: laptop, key: extra }, 201);
     }
@@ -68,6 +85,7 @@ async (page, base = 'http://127.0.0.1:4178') => {
       return route.fulfill({ status: 204 });
     }
     if (path.endsWith('/laptop/rotate') && method === 'POST') {
+      await pending.promise;
       laptop = { ...laptop, keyPrefix: 'test-rotated' };
       keys = [original, laptop];
       return respond({ gatewayKey: laptop, key: replacement });
@@ -78,15 +96,23 @@ async (page, base = 'http://127.0.0.1:4178') => {
     }
     return route.fulfill({ status: 404 });
   });
-  await page.setViewportSize({ width: 390, height: 900 });
+  // A rejected lazy import must leave the member navigation usable.
+  await page.route('**/UsageWorkspace-*.js', route => route.abort(), { times: 1 });
   await page.goto(base);
+  await page.getByRole('heading', { name: 'This page could not load' }).waitFor();
+  await page.getByRole('link', { name: 'Keys', exact: true }).click();
+  await page.getByText('1 of 5 active', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.reload();
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  await page.getByText('Codex subscription', { exact: true }).waitFor();
   const access = page.getByRole('link', { name: 'Keys', exact: true });
   await access.click();
   await page.getByText('1 of 5 active', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create key', exact: true }).click();
   await page.getByLabel('Label', { exact: true }).fill('Work laptop');
   if (await page.getByLabel('Preferred deployment').count()) throw new Error('Routing must be read-only');
-  await page.getByRole('button', { name: 'Create key', exact: true }).click();
+  await submitWithBack('Create key');
   await page.getByText(extra, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByText(extra, { exact: true }).waitFor({ state: 'detached' });
@@ -96,7 +122,7 @@ async (page, base = 'http://127.0.0.1:4178') => {
   await page.getByText('No RPM limit · 3 concurrent', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByRole('button', { name: 'Rotate Renamed laptop' }).click();
-  await page.getByRole('button', { name: 'Rotate key', exact: true }).click();
+  await submitWithBack('Rotate key');
   await page.getByText(replacement, { exact: true }).waitFor();
   await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await access.click();
