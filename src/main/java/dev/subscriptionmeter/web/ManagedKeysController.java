@@ -71,7 +71,7 @@ public class ManagedKeysController {
     @Transactional
     public MemberService.IssuedGatewayKey create(@PathVariable String memberId,@RequestBody GatewayKeyInput body,HttpServletRequest request) {
         managed.lockOwned(memberId,actor(request));
-        var issued=members.createGatewayKey(memberId,body.label(),body.preferredDeployment());
+        var issued=members.createGatewayKey(memberId,body.label(),null);
         recordKey(request,"create",memberId,issued.gatewayKey().id());
         return issued;
     }
@@ -81,8 +81,7 @@ public class ManagedKeysController {
         managed.lockOwned(memberId,actor(request));
         var key=members.gatewayKeys(memberId).stream().filter(k->k.id().equals(keyId) && k.active()).findFirst()
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-        members.updateGatewayKey(memberId,keyId,changes.getOrDefault("label",key.label()),
-                changes.getOrDefault("preferredDeployment",key.preferredDeployment()));
+        members.updateGatewayKey(memberId,keyId,changes.getOrDefault("label",key.label()),null);
         recordKey(request,"update",memberId,keyId);
     }
     @PostMapping("/managed-keys/{memberId}/{keyId}/rotate")

@@ -11,6 +11,9 @@ public interface ResponsesTarget {
     boolean available();
     /** Streams a Responses request; the caller owns (and must close) the returned body. */
     HttpResponse<InputStream> send(byte[] body, String memberId, String session) throws IOException, InterruptedException;
+    default HttpResponse<InputStream> send(byte[] body, String member, String session, String gatewayKey) throws IOException, InterruptedException {
+        return send(body, member, session);
+    }
     /** Notes quota information from a response (success or refusal). */
     default void observe(HttpResponse<?> response) { }
     /** True when a refusal means this tier is out of quota/budget (try the next tier). */

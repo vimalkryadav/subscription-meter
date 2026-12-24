@@ -206,7 +206,8 @@ public final class BrokerServer {
         }
         var secret = realKey.get();
         if (secret.isEmpty()) { deny(exchange, store.deny(key.get(), checked.model(), checked.streaming(), now, 503, "broker_not_configured", "The broker has no OpenAI key configured."), 503); return; }
-        var admission = store.admit(key.get(), checked.model(), checked.streaming(), BrokerRequests.estimate(price.get(), checked), now);
+        var admission = store.admitGateway(key.get(), checked.model(), checked.streaming(), BrokerRequests.estimate(price.get(), checked), now,
+                exchange.getRequestHeaders().getFirst("X-Gateway-Key-Id"));
         if (!admission.ok()) { deny(exchange, admission, 429); return; }
         forward(exchange, checked, price.get(), admission.callId(), secret.get());
     }

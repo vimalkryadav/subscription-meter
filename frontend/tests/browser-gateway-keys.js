@@ -1,7 +1,7 @@
 // Run with Playwright against the local portal. The test intercepts all portal API calls.
 async (page, base = 'http://127.0.0.1:4178') => {
-  const original = { id: 'original', label: 'Original', keyPrefix: 'test-old', preferredDeployment: null, active: true, legacy: true };
-  let laptop = { id: 'laptop', label: 'Work laptop', keyPrefix: 'test-new', preferredDeployment: 'fixture', active: true, legacy: false };
+  const original = { id: 'original', label: 'Original', keyPrefix: 'test-old', profileName: 'Default', rpm: 120, concurrency: 10, active: true, legacy: true };
+  let laptop = { id: 'laptop', label: 'Work laptop', keyPrefix: 'test-new', profileName: 'Travel', rpm: null, concurrency: 3, active: true, legacy: false };
   const extra = 'test-new-secret-fixture', replacement = 'test-rotated-secret-fixture';
   const csrf = 'fixture-csrf';
   let keys = [original];
@@ -13,17 +13,17 @@ async (page, base = 'http://127.0.0.1:4178') => {
     if (method !== 'GET' && request.headers()['x-csrf-token'] !== csrf) throw new Error('Missing CSRF header');
     if (path.endsWith('/session')) return respond({ user: { id: 'tester', username: 'tester', displayName: 'Test member', role: 'member' }, csrfToken: csrf });
     if (path.endsWith('/access')) return respond({ access: { state: 'active', token: 'test-original-fixture', member: { rpm: 60, concurrency: 4 }, usage: [] } });
-    if (path.endsWith('/gateway-keys') && method === 'GET') return respond({ keys, deployments: [{ id: 'fixture', name: 'Test deployment' }], usage: [] });
+    if (path.endsWith('/gateway-keys') && method === 'GET') return respond({ keys, usage: [] });
     if (path.endsWith('/gateway-keys') && method === 'POST') {
       const { label, preferredDeployment } = request.postDataJSON();
-      if (label !== laptop.label || preferredDeployment !== laptop.preferredDeployment) throw new Error('Unexpected create payload');
+      if (label !== laptop.label || preferredDeployment !== undefined) throw new Error('Unexpected create payload');
       keys = [...keys, laptop];
       return respond({ gatewayKey: laptop, key: extra }, 201);
     }
     if (path.endsWith('/laptop') && method === 'PATCH') {
       const { label, preferredDeployment } = request.postDataJSON();
-      if (label !== 'Renamed laptop' || preferredDeployment !== null) throw new Error('Unexpected update payload');
-      laptop = { ...laptop, label, preferredDeployment };
+      if (label !== 'Renamed laptop' || preferredDeployment !== undefined) throw new Error('Unexpected update payload');
+      laptop = { ...laptop, label };
       keys = [original, laptop];
       return route.fulfill({ status: 204 });
     }
@@ -45,14 +45,15 @@ async (page, base = 'http://127.0.0.1:4178') => {
   await page.getByText('1 of 5 active', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create key', exact: true }).click();
   await page.getByLabel('Label', { exact: true }).fill('Work laptop');
-  await page.getByLabel('Preferred deployment', { exact: true }).selectOption('fixture');
+  if (await page.getByLabel('Preferred deployment').count()) throw new Error('Routing must be read-only');
   await page.getByRole('button', { name: 'Create key', exact: true }).click();
   await page.getByText(extra, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByText(extra, { exact: true }).waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Edit Work laptop' }).click();
   await page.getByLabel('Label', { exact: true }).fill('Renamed laptop');
-  await page.getByLabel('Preferred deployment', { exact: true }).selectOption('');
+  await page.getByText('Travel', { exact: true }).waitFor();
+  await page.getByText('No RPM limit · 3 concurrent', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByRole('button', { name: 'Rotate Renamed laptop' }).click();
   await page.getByRole('button', { name: 'Rotate key', exact: true }).click();

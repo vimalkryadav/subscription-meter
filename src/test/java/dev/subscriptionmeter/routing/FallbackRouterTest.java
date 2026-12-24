@@ -45,6 +45,7 @@ class FallbackRouterTest {
     final Set<String> notServing = new HashSet<>();
     final List<Long> sleeps = new ArrayList<>();
     FallbackRouter router;
+    KeyProfiles.Policy profile;
 
     static final class FakeTier implements ResponsesTarget {
         final String account; final List<String> bodies = new ArrayList<>(); final Deque<Integer> statuses = new ArrayDeque<>();
@@ -112,6 +113,7 @@ class FallbackRouterTest {
             }
         };
         var env = new FallbackRouter.Environment() {
+            public KeyProfiles.Policy profile(String member, String key) { return profile; }
             public List<Deployment> deployments() { return deployments; }
             public Double usedPercent(Deployment d, Instant at) { return used.get(d.id()); }
             public boolean servesModel(Deployment d, String model) { return !notServing.contains(d.id() + ":" + model); }
@@ -149,6 +151,104 @@ class FallbackRouterTest {
     }
 
     // ---- Existing behaviour ----
+
+    @Test void profileFiltersBeforeScoringAndIgnoresReservationsHintsAndPriority() throws Exception {
+        values = new Values(true, false);
+        deployments.add(new Deployment("extra", "Extra", "anthropic", "extra", 9, 100, true, null, null, null, "other"));
+        profile = new KeyProfiles.Policy("test", List.of("missing", "extra", "codex-primary"), false, false, null);
+        used.put("extra", 95.0);
+        var h = headers("same");
+        h.put(FallbackRouter.PREFERRED_DEPLOYMENT, "claude-primary");
+        state.assign("m1:same", "claude-primary", now.get());
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", h, request("claude-opus-5-5", true))) {
+            assertThat(reply.routedAccount()).isEqualTo("extra");
+        }
+        profile = new KeyProfiles.Policy("test", profile.accounts(), true, false, null);
+        try (var reply = send("same", "claude-opus-5-5")) { assertThat(reply.routedAccount()).isEqualTo("extra"); }
+        try (var reply = send("new", "claude-opus-5-5")) { assertThat(reply.routedAccount()).isEqualTo("codex"); }
+        used.put("extra", 100.0);
+        used.put("codex-primary", 100.0);
+        try (var reply = send("same", "claude-opus-5-5")) {
+            assertThat(reply.status()).isEqualTo(429);
+            assertThat(reply.headers()).containsEntry("x-should-retry", List.of("false"));
+            assertThat(body(reply)).contains("Usage limit reached for your key. Please try again later.");
+        }
+        assertThat(anthropic.calls).isEmpty();
+        assertThat(broker.bodies).isEmpty();
+    }
+
+    @Test void profileAllowsPaidAfterSaturationButNeverAfterContextOrSizeRefusal() throws Exception {
+        deployments.set(0, new Deployment("claude-primary","Claude","anthropic","primary",1,100,true,1,null,null));
+        profile = new KeyProfiles.Policy("test",List.of("claude-primary"),false,true,null);
+        try (var held = health.tryAcquire("claude-primary",1); var reply = send("busy","claude-opus-5-5")) {
+            assertThat(reply.routedAccount()).isEqualTo("broker");
+        }
+        anthropic.status = 400;
+        anthropic.errorBody = CLAUDE_TOO_LONG;
+        try (var reply = send("long","claude-opus-5-5")) {
+            assertThat(reply.status()).isEqualTo(400);
+            assertThat(body(reply)).contains("prompt is too long");
+        }
+        used.put("claude-primary",100.0);
+        try (var reply = router.route(anthropic,"POST","/v1/messages",headers("huge"),largeRequest(true))) {
+            assertThat(reply.status()).isEqualTo(429);
+            assertThat(reply.headers()).containsEntry("x-should-retry",List.of("false"));
+        }
+        assertThat(codex.bodies).isEmpty();
+        assertThat(broker.bodies).hasSize(1);
+    }
+
+    @Test void profilePotIsSharedAcrossMembersAndPreservesSpendWhenKeysMove() throws Exception {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:pot-" + UUID.randomUUID()
+                + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE", "sa", "");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
+        var jdbc = new JdbcTemplate(ds);
+        var store = new BrokerStore(jdbc, Optional::empty);
+        jdbc.update("UPDATE key_profiles SET paid_weekly_budget_usd=1 WHERE id='default'");
+        var credentials = new HashMap<String,BrokerStore.Key>();
+        for (String member : List.of("m1","m2")) {
+            jdbc.update("INSERT INTO members(id,name,key_prefix,key_hash,rpm,concurrency_limit) VALUES(?,?,?, ?,1,1)",member,member,member,member);
+            var issued = store.create("Fallback","member_fallback",member,BigDecimal.ZERO,1,null,1000,null,"test");
+            jdbc.update("INSERT INTO member_broker_keys(member_id,broker_key_id,key_sealed) VALUES(?,?,'sealed')",member,issued.id());
+            credentials.put(member,store.authenticate(issued.key(),START).orElseThrow());
+        }
+        jdbc.update("INSERT INTO member_gateway_keys(id,member_id,label,key_hash,key_prefix) VALUES('extra','m2','Laptop','extra','prefix')");
+        var ids = Map.of("m1","m1","m2","extra");
+        broker.admission = member -> {
+            var check = store.admitGateway(credentials.get(member),"gpt-6.2-sol",true,BigDecimal.ONE,now.get(),ids.get(member));
+            return check.ok() ? response(200,SSE_OK) : response(429,"{}");
+        };
+        used.put("claude-primary",100.0);
+        used.put("codex-primary",100.0);
+        for (String member : List.of("m1","m2")) {
+            var h = headers("shared");
+            h.put(FallbackRouter.MEMBER,member);
+            h.put(FallbackRouter.GATEWAY_KEY,ids.get(member));
+            profile = KeyProfiles.resolve(jdbc,member,ids.get(member));
+            assertThat(profile.accounts()).containsExactly("claude-primary","codex-primary");
+            try (var reply=router.route(anthropic,"POST","/v1/messages",h,request("claude-opus-5-5",true))) {
+                if (member.equals("m1")) assertThat(reply.routedAccount()).isEqualTo("broker");
+                else {
+                    assertThat(reply.status()).isEqualTo(429);
+                    assertThat(body(reply)).contains("Usage limit reached for your key. Please try again later.");
+                    assertThat(reply.headers()).containsEntry("x-should-retry",List.of("false"));
+                }
+            }
+        }
+        var key = credentials.get("m2");
+        assertThat(store.admitGateway(key,"gpt",true,BigDecimal.ONE,START,"m1").ok()).isFalse();
+        assertThat(store.admit(key,"gpt",true,BigDecimal.ONE,START).ok()).isFalse();
+        jdbc.update("UPDATE member_gateway_keys SET profile_id='admin' WHERE id='extra'");
+        assertThat(store.admitGateway(key,"gpt",true,BigDecimal.TEN,START,"extra").ok()).isTrue();
+        assertThat(store.admitGateway(key,"gpt",true,BigDecimal.TEN,START,"extra").ok()).isTrue();
+        assertThat(store.admitGateway(key,"gpt",true,store.globalCap(),START,"extra").denial()).isEqualTo("broker_weekly_cap_reached");
+        jdbc.update("UPDATE members SET gateway_key_profile_id='admin' WHERE id='m1'");
+        assertThat(BrokerStore.profileSpent(jdbc,START,"default")).isEqualByComparingTo("1");
+        String call = jdbc.queryForObject("SELECT id FROM broker_calls WHERE profile_id='default'",String.class);
+        store.settle(call,200,new BrokerStore.Usage(2,0,3),new BigDecimal("0.75"),100,null);
+        assertThat(BrokerStore.profileSpent(jdbc,START,"default")).isEqualByComparingTo("0.75");
+        assertThat(BrokerStore.profileSpent(jdbc,BrokerStore.weekStart(START).plus(Duration.ofDays(7)),"default")).isZero();
+    }
 
     @Test void routingOffIsAPlainPassThroughAndInternalHeadersNeverLeak() throws Exception {
         values = new Values(true, false);

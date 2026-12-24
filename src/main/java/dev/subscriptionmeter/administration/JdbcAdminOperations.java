@@ -57,7 +57,7 @@ public class JdbcAdminOperations implements AdminOperations {
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);var before=rows.getFirst();
         if(((Number)before.get("rpm")).intValue()!=expectedRpm||((Number)before.get("concurrency_limit")).intValue()!=expectedConcurrency)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Limits changed; refresh and review the latest values");
-        jdbc.update("UPDATE members SET rpm=?,concurrency_limit=?,gateway_key_rpm=?,gateway_key_concurrency=? WHERE id=?",rpm,concurrency,rpm,concurrency,memberId);
+        jdbc.update("UPDATE members SET rpm=?,concurrency_limit=? WHERE id=?",rpm,concurrency,memberId);
         log(actor,"member.limits.update",memberId,Map.of("previousRpm",expectedRpm,"previousConcurrency",expectedConcurrency,"rpm",rpm,"concurrency",concurrency));
     }
     public List<Map<String,Object>> actions(String action,int limit){

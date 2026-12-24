@@ -33,7 +33,7 @@ public class PostgresRequestLimiter implements RequestLimiter {
             Long until=jdbc.queryForObject("SELECT lease_until FROM gateway_instances WHERE id=?",Long.class,owner.id());
             if(until==null || until<=now) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Instance lease unavailable");
             jdbc.update("DELETE FROM gateway_admissions WHERE admitted_at<? AND (closed=TRUE OR owner_instance IN (SELECT id FROM gateway_instances WHERE lease_until<?))",now-60000,now);
-            if (!member.unlimited()) {
+            if (member.rpm()!=null || member.concurrency()!=null) {
                 int rpm=jdbc.queryForObject("""
                         SELECT COUNT(*) FROM gateway_admissions WHERE member_id=? AND gateway_key_id=? AND admitted_at>?
                         """,Integer.class,member.id(),member.gatewayKeyId(),now-60000);
@@ -42,7 +42,7 @@ public class PostgresRequestLimiter implements RequestLimiter {
                         SELECT COUNT(*) FROM gateway_admissions a JOIN gateway_instances i ON a.owner_instance=i.id
                         WHERE a.member_id=? AND a.gateway_key_id=? AND a.closed=FALSE AND i.lease_until>?
                         """,Integer.class,member.id(),member.gatewayKeyId(),now);
-                if(rpm>=member.rpm() || active>=member.concurrency())
+                if((member.rpm()!=null && rpm>=member.rpm()) || (member.concurrency()!=null && active>=member.concurrency()))
                     throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Key request limit reached");
             }
             jdbc.update("INSERT INTO gateway_admissions(id,member_id,gateway_key_id,owner_instance,admitted_at,expires_at) VALUES(?,?,?,?,?,?)",

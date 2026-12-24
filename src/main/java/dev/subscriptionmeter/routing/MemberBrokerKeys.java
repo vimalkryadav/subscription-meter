@@ -11,8 +11,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Each member's broker virtual key for the last fallback tier, created on first use with the default
- * weekly budget. The gateway keeps an AES-GCM sealed copy so it can present the key to the broker.
+ * Each member's broker virtual key for the last fallback tier, created on first use for attribution. The gateway keeps an AES-GCM sealed copy so it can present the key to the broker.
  */
 @Component
 public class MemberBrokerKeys {
@@ -21,11 +20,10 @@ public class MemberBrokerKeys {
     private final TransactionTemplate tx;
     private final MemberKeyVault vault;
     private final BrokerAdminClient broker;
-    private final RoutingSettings settings;
     private final AccountingService log;
 
-    public MemberBrokerKeys(JdbcTemplate jdbc, MemberKeyVault vault, BrokerAdminClient broker, RoutingSettings settings, AccountingService log) {
-        this.jdbc = jdbc; this.vault = vault; this.broker = broker; this.settings = settings; this.log = log;
+    public MemberBrokerKeys(JdbcTemplate jdbc, MemberKeyVault vault, BrokerAdminClient broker, AccountingService log) {
+        this.jdbc = jdbc; this.vault = vault; this.broker = broker; this.log = log;
         this.tx = new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(jdbc.getDataSource())));
     }
 
@@ -48,7 +46,6 @@ public class MemberBrokerKeys {
             request.put("name", ("Fallback · " + name).substring(0, Math.min(100, ("Fallback · " + name).length())));
             request.put("purpose", "member_fallback");
             request.put("memberId", memberId);
-            request.put("weeklyBudgetUsd", settings.get().memberWeeklyBudgetUsd());
             request.put("maxOutputTokens", 64000);
             var reply = broker.call("POST", "/admin/keys", JSON.writeValueAsString(request), "system:fallback");
             if (reply.status() != 201) return Optional.<String>empty();
@@ -56,7 +53,7 @@ public class MemberBrokerKeys {
             String key = created.path("key").asString(""), id = created.path("id").asString("");
             if (!key.startsWith("cuvk_") || id.isEmpty()) return Optional.<String>empty();
             jdbc.update("INSERT INTO member_broker_keys(member_id,broker_key_id,key_sealed) VALUES(?,?,?)", memberId, id, vault.seal("member-broker:" + memberId, key));
-            log.log("system:fallback", "broker.key.auto_create", id, Map.of("memberId", memberId, "weeklyBudgetUsd", String.valueOf(request.get("weeklyBudgetUsd"))));
+            log.log("system:fallback", "broker.key.auto_create", id, Map.of("memberId", memberId));
             return Optional.of(key);
         });
     }

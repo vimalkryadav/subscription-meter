@@ -117,9 +117,9 @@ class PortalFlowTest {
         var issued=write(user,"/token",Map.of());assertThat(issued.getResponse().getStatus()).isEqualTo(200);
         String token=json(issued).path("key").asString(),memberId=members.authenticate(token).id();
         assertThat(write(user,"/token",Map.of()).getResponse().getStatus()).isEqualTo(409);
-        members.updateGatewayKeyLimits(memberId,memberId,23,1);
+        jdbc.update("UPDATE members SET gateway_key_profile_id='admin' WHERE id=?",memberId);
         String rotated=json(write(user,"/token/rotate",Map.of())).path("key").asString();
-        assertThat(members.authenticate(rotated).rpm()).isEqualTo(23);
+        assertThat(members.authenticate(rotated).rpm()).isNull();
         assertThat(members.authenticate(rotated).id()).isEqualTo(memberId);
         assertThat(access.status(user.id()).get("token")).isEqualTo(rotated);
         assertThatThrownBy(()->members.authenticate(token)).hasMessageContaining("401");
@@ -131,8 +131,8 @@ class PortalFlowTest {
         request(user);approve(id);
         String replacement=json(write(user,"/token",Map.of())).path("key").asString();
         assertThat(members.authenticate(replacement).id()).isEqualTo(memberId);
-        assertThat(members.authenticate(replacement).rpm()).isEqualTo(60);
-        assertThat(members.authenticate(replacement).concurrency()).isEqualTo(4);
+        assertThat(members.authenticate(replacement).rpm()).isEqualTo(120);
+        assertThat(members.authenticate(replacement).concurrency()).isEqualTo(10);
         access.revoke(id);
         assertThatThrownBy(()->members.authenticate(replacement)).hasMessageContaining("401");
     }
@@ -151,7 +151,7 @@ class PortalFlowTest {
         assertThat(json(listing).path("keys").get(0).path("legacy").asBoolean()).isTrue();
         assertThat(write(user,"/gateway-keys",Map.of("label","Bad preference","preferredDeployment","nonexistent-key"))
                 .getResponse().getStatus()).isEqualTo(400);
-        var created=write(user,"/gateway-keys",Map.of("label","Laptop","preferredDeployment","claude-primary"));
+        var created=write(user,"/gateway-keys",Map.of("label","Laptop","profileId","admin"));
         assertThat(created.getResponse().getStatus()).isEqualTo(201);
         assertThat(created.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         var response=json(created);
@@ -159,7 +159,7 @@ class PortalFlowTest {
         String keyPath=path+"/"+keyId;
         assertThat(secret).isNotBlank();
         assertThat(members.authenticate(secret).id()).isEqualTo(originalId);
-        assertThat(response.path("gatewayKey").path("preferredDeployment").asString()).isEqualTo("claude-primary");
+        assertThat(response.path("gatewayKey").path("profileName").asString()).isEqualTo("Default");
         jdbc.update("INSERT INTO requests(id,member_id,path,model,gateway_key_id,input_tokens,output_tokens) VALUES(?,?,'/v1/messages','test',?,17,23)",
                 UUID.randomUUID().toString(),originalId,keyId);
         assertThat(mvc.perform(delete(keyPath).servletPath(keyPath).cookie(user.cookie()).header("X-Portal-Request","1"))
@@ -178,7 +178,7 @@ class PortalFlowTest {
         var rotated=json(rotatedResult);
         String replacement=rotated.path("key").asString();
         assertThat(rotated.path("gatewayKey").path("label").asString()).isEqualTo("Work laptop");
-        assertThat(rotated.path("gatewayKey").path("preferredDeployment").isNull()).isTrue();
+        assertThat(rotated.path("gatewayKey").path("profileId").asString()).isEqualTo("default");
         assertThatThrownBy(()->members.authenticate(secret)).hasMessageContaining("401");
         assertThat(members.authenticate(replacement).id()).isEqualTo(originalId);
         var updated=mvc.perform(get(path).cookie(user.cookie())).andReturn();
@@ -414,45 +414,68 @@ class PortalFlowTest {
         assertThat(result.getResponse().getStatus()).as("%s %s",method,path).isEqualTo(status);
         return result;
     }
-    @Test void adminCanSetLimitsForOneActiveKey() throws Exception {
+    @Test void exhaustedProfileRefusesOverHttpWithoutContactingAnotherAccount() throws Exception {
+        var issued=members.create("No accounts",60,4);
+        jdbc.update("""
+                INSERT INTO key_profiles(id,name,account_mode,paid_fallback_enabled,created_by,updated_by)
+                VALUES('offline','Offline','in_order',FALSE,'test','test')
+                """);
+        jdbc.update("UPDATE members SET gateway_key_profile_id='offline' WHERE id=?",issued.member().id());
+        var gateway=MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(dev.subscriptionmeter.audit.GatewayAccessFilter.class)).build();
+        var result=gateway.perform(post("/v1/messages").header("Authorization","Bearer "+issued.key())
+                .header("x-meter-gateway-key","admin").contentType("application/json")
+                .content("{\"model\":\"claude-opus-5-5\",\"messages\":[]}")).andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(429);
+        assertThat(result.getResponse().getHeader("x-should-retry")).isEqualTo("false");
+        assertThat(json(result).path("error").path("message").asString())
+                .isEqualTo("Usage limit reached for your key. Please try again later.");
+    }
+
+    @Test void profilesRequireAdminSessionAndAuditEveryMutation() throws Exception {
         Login admin=register(), user=register();
-        var original=members.create("Key limits",60,4);
-        String id=original.member().id(), list="/admin/api/members/"+id+"/keys";
+        var original=members.create("Key profiles",60,4);
+        String id=original.member().id(), base="/admin/api/profiles";
         link(user,id);
         var extra=members.createGatewayKey(id,"Laptop",null);
-        String path=list+"/"+extra.gatewayKey().id()+"/limits", legacy=list+"/"+id+"/limits";
-        var max=Map.of("rpm",10000,"concurrency",1000);
+        String keyId=extra.gatewayKey().id(), path="/admin/api/keys/"+id+"/"+keyId+"/profile";
+        var input=new HashMap<String,Object>(Map.of("name","Writers","rpm",7,"accountMode","in_order",
+                "allowedDeployments",List.of("codex-primary","claude-primary"),"paidFallbackEnabled",false));
         jdbc.update("UPDATE portal_accounts SET role='admin' WHERE id=?",admin.id());
         try {
-            adminCall(user,"GET",list,null,403);
-            adminCall(user,"PATCH",path,max,403);
-            assertThat(mvc.perform(patch(path).servletPath(path).cookie(admin.cookie()).contentType("application/json")
-                    .content(JSON.writeValueAsString(max))).andReturn().getResponse().getStatus()).isEqualTo(403);
-            for(var body:List.of(Map.of("rpm",0,"concurrency",1), Map.of("rpm",10001,"concurrency",1),
-                    Map.of("rpm",1,"concurrency",0), Map.of("rpm",1,"concurrency",1001),
-                    Map.of("rpm",10000.5,"concurrency",1), Map.of("rpm",1,"concurrency",1.5), Map.of("rpm",1)))
-                adminCall(admin,"PATCH",path,body,400);
-            adminCall(admin,"PATCH",legacy,Map.of("rpm",1,"concurrency",1),204);
-            adminCall(admin,"PATCH",path,max,204);
-            assertThat(members.authenticate(original.key()).rpm()).isOne();
-            assertThat(members.authenticate(extra.key()).rpm()).isEqualTo(10000);
-            assertThat(members.authenticate(extra.key()).concurrency()).isEqualTo(1000);
-            var keys=json(adminCall(admin,"GET",list,null,200));
-            assertThat(keys.size()).isEqualTo(2);
-            assertThat(keys.get(0).path("rpm").asInt()).isOne();
-            assertThat(keys.get(1).path("concurrency").asInt()).isEqualTo(1000);
-            var created=json(write(user,"/gateway-keys",Map.of("label","New device"))).path("gatewayKey");
-            assertThat(created.path("rpm").asInt()).isEqualTo(60);
-            assertThat(created.path("concurrency").asInt()).isEqualTo(4);
-            adminCall(admin,"PATCH",list+"/missing/limits",max,404);
-            var other=members.create("Other",60,4);
-            adminCall(admin,"PATCH",path.replace(id,other.member().id()),max,404);
-            members.revokeGatewayKey(id,extra.gatewayKey().id());
-            adminCall(admin,"PATCH",path,max,404);
-            members.revokeGatewayKey(id,id);
-            adminCall(admin,"PATCH",legacy,max,404);
-            assertThat(jdbc.queryForList("SELECT details_json FROM admin_action_log WHERE target_id=? AND actor_id=? AND action='member.key.limits.update'",
-                    String.class,id,admin.id())).hasSize(2).anySatisfy(detail->assertThat(detail).contains(extra.gatewayKey().id(),"10000","1000"));
+            assertThat(mvc.perform(get(base).servletPath(base)).andReturn().getResponse().getStatus()).isEqualTo(401);
+            adminCall(user,"GET",base,null,403);
+            adminCall(user,"POST",base,input,403);
+            adminCall(user,"PUT",path,Map.of("profileId","admin"),403);
+            assertThat(mvc.perform(post(base).servletPath(base).cookie(admin.cookie()).contentType("application/json")
+                    .content(JSON.writeValueAsString(input))).andReturn().getResponse().getStatus()).isEqualTo(403);
+            var profile=json(adminCall(admin,"POST",base,input,201));
+            String pid=profile.path("id").asString(), url=base+"/"+pid;
+            assertThat(profile.path("allowedDeployments").get(0).asString()).isEqualTo("codex-primary");
+            adminCall(admin,"POST",base,input,409);
+            input.put("allowedDeployments",List.of("openai-api-key"));
+            adminCall(admin,"PUT",url,input,400);
+            input.put("allowedDeployments",List.of("claude-primary"));
+            adminCall(admin,"PUT",url,input,200);
+            adminCall(admin,"PUT",path,Map.of("profileId",pid),204);
+            assertThat(members.authenticate(original.key()).rpm()).isEqualTo(120);
+            assertThat(members.authenticate(extra.key()).rpm()).isEqualTo(7);
+            assertThat(members.authenticate(extra.key()).concurrency()).isNull();
+            var batch=Map.of("keys",List.of(Map.of("memberId",id,"keyId",id),Map.of("memberId",id,"keyId",keyId)));
+            adminCall(admin,"POST",url+"/assign",batch,204);
+            var result=json(adminCall(admin,"GET",url,null,200));
+            assertThat(result.path("keys").size()).isEqualTo(2);
+            assertThat(result.path("spentUsd").asDouble()).isZero();
+            assertThat(result.path("allowedDeployments").size()).isOne();
+            adminCall(admin,"POST",url+"/archive",null,409);
+            adminCall(admin,"POST",base+"/default/archive",null,409);
+            var copy=json(adminCall(admin,"POST",url+"/duplicate",null,201));
+            assertThat(copy.path("keys").size()).isZero();
+            adminCall(admin,"POST",base+"/default/assign",batch,204);
+            adminCall(admin,"POST",url+"/archive",null,204);
+            adminCall(admin,"PUT",path,Map.of("profileId",pid),404);
+            assertThat(jdbc.queryForList("SELECT action FROM admin_action_log WHERE actor_id=?",String.class,admin.id()))
+                    .contains("profile.create","profile.update","profile.duplicate","member.key.profile.assign","profile.archive");
         } finally { jdbc.update("UPDATE portal_accounts SET role='member' WHERE id=?",admin.id()); }
     }
 
@@ -534,11 +557,11 @@ class PortalFlowTest {
             var newDefault=json(adminCall(owner,"POST",path+"/"+memberId+"/rotate",null,200)).path("key").asString();
             assertThat(members.authenticate(newDefault).gatewayKeyId()).isEqualTo(memberId);
             assertThat(members.currentKey(memberId)).isEmpty();
-            var created=json(adminCall(owner,"POST",path,Map.of("label","Laptop","preferredDeployment","claude-primary"),201));
+            var created=json(adminCall(owner,"POST",path,Map.of("label","Laptop","profileId","admin"),201));
             String id=created.path("gatewayKey").path("id").asString(),keyPath=path+"/"+id;
-            assertThat(created.path("gatewayKey").path("rpm").asInt()).isEqualTo(20);
-            assertThat(created.path("gatewayKey").path("concurrency").asInt()).isEqualTo(2);
-            assertThat(created.path("gatewayKey").path("unlimited").asBoolean()).isTrue();
+            assertThat(created.path("gatewayKey").path("rpm").asInt()).isEqualTo(120);
+            assertThat(created.path("gatewayKey").path("concurrency").asInt()).isEqualTo(10);
+            assertThat(created.path("gatewayKey").path("profileId").asString()).isEqualTo("default");
             var yesterday=Instant.now().minusSeconds(86400);
             usage(memberId,null,yesterday,11,2);
             usage(memberId,memberId,yesterday,3,4);
@@ -548,7 +571,7 @@ class PortalFlowTest {
             adminCall(owner,"POST",path,Map.of("label","Overflow"),409);
             adminCall(owner,"PATCH",keyPath,Map.of("label","Travel"),204);
             var rotated=json(adminCall(owner,"POST",keyPath+"/rotate",null,200));
-            assertThat(rotated.path("gatewayKey").path("preferredDeployment").asString()).isEqualTo("claude-primary");
+            assertThat(rotated.path("gatewayKey").path("profileName").asString()).isEqualTo("Default");
             assertThat(members.authenticate(rotated.path("key").asString()).gatewayKeyId()).isEqualTo(id);
             assertThatThrownBy(()->members.authenticate(created.path("key").asString())).hasMessageContaining("401");
             adminCall(owner,"DELETE",keyPath,null,204);

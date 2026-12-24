@@ -18,6 +18,39 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import static org.assertj.core.api.Assertions.*;
 
 class PersistenceTest {
+    @Test void profileMigrationSnapshotsOnlyExistingSubscriptionsAndAssignsEveryKeyOnce() throws Exception {
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:profiles;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE","sa","");
+        String schema = new ClassPathResource("schema.sql").getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        var before = schema.substring(0,schema.indexOf("CREATE TABLE IF NOT EXISTS key_profiles"));
+        new ResourceDatabasePopulator(new org.springframework.core.io.ByteArrayResource(before.getBytes())).execute(ds);
+        var jdbc = new JdbcTemplate(ds);
+        for (var member : java.util.List.of("managed","ordinary")) {
+            jdbc.update("INSERT INTO members(id,name,key_prefix,key_hash,rpm,concurrency_limit,managed_by_account) VALUES(?,?,?, ?,1,1,?)",
+                    member,member,member,member,member.equals("managed") ? "owner" : null);
+            jdbc.update("INSERT INTO member_gateway_keys(id,member_id,label,key_hash,key_prefix) VALUES(?,?,'Laptop',?,'prefix')",
+                    member+"-key",member,member+"-hash");
+        }
+        jdbc.update("""
+                INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,updated_by)
+                VALUES('extra','Extra','codex','extra',2,100,TRUE,'test'),('disabled','Disabled','anthropic','off',1,100,FALSE,'test')
+                """);
+        var migration = new ResourceDatabasePopulator(new org.springframework.core.io.FileSystemResource("deploy/migrations/V028__key_profiles.sql"));
+        migration.execute(ds);
+        var repo = new JdbcMemberRepository(jdbc);
+        assertThat(repo.gatewayKeys("managed")).hasSize(2).allMatch(k -> k.profileId().equals("admin") && k.rpm()==null && k.concurrency()==null);
+        assertThat(repo.gatewayKeys("ordinary")).hasSize(2).allMatch(k -> k.profileId().equals("default") && k.rpm()==120 && k.concurrency()==10);
+        var profiles = new dev.subscriptionmeter.routing.KeyProfiles(jdbc);
+        assertThat(profiles.forKey("managed","managed-key").accounts()).containsExactlyInAnyOrder("claude-primary","codex-primary","extra");
+        assertThat(profiles.forKey("ordinary","ordinary").budget()).isEqualByComparingTo("100");
+        jdbc.update("UPDATE routing_deployments SET enabled=TRUE WHERE id='disabled'");
+        jdbc.update("UPDATE members SET gateway_key_profile_id='default' WHERE id='managed'");
+        jdbc.update("UPDATE key_profiles SET rpm=99 WHERE id='default'");
+        migration.execute(ds);
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
+        assertThat(profiles.forKey("managed","managed-key").accounts()).doesNotContain("disabled");
+        assertThat(repo.findById("managed").orElseThrow().rpm()).isEqualTo(99);
+    }
+
     @Test void gatewayKeyCapAndRevocationAreSharedAcrossRepositoryInstances() throws Exception {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:gateway_keys;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE", "sa", "");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
@@ -38,7 +71,7 @@ class PersistenceTest {
                 var worker = i % 2 == 0 ? service : second;
                 attempts.add(pool.submit(() -> {
                     start.await();
-                    try { return worker.createGatewayKey(id, "Laptop", "claude-primary"); }
+                    try { return worker.createGatewayKey(id, "Laptop", null); }
                     catch (ResponseStatusException e) { assertThat(e.getStatusCode().value()).isEqualTo(409); return null; }
                 }));
             }
@@ -52,7 +85,7 @@ class PersistenceTest {
         assertThat(service.gatewayKeys(id)).filteredOn(GatewayKey::active).hasSize(5);
         var first = issued.getFirst();
         String keyId = first.gatewayKey().id();
-        assertThat(service.authenticate(first.key())).isEqualTo(new Member(id, "Alice", first.gatewayKey().keyPrefix(), true, 7, 2, keyId, "claude-primary"));
+        assertThat(service.authenticate(first.key())).isEqualTo(new Member(id, "Alice", first.gatewayKey().keyPrefix(), true, 120, 10, keyId));
         assertThat(jdbc.queryForObject("SELECT key_hash FROM member_gateway_keys WHERE id=?", String.class, keyId)).doesNotContain(first.key());
         assertThat(first.toString()).doesNotContain(first.key());
         assertThat(service.currentKey(id)).contains(original.key());
@@ -63,7 +96,7 @@ class PersistenceTest {
         var rotated = service.rotateGatewayKey(id, keyId);
         assertThat(rotated.gatewayKey().label()).isEqualTo("Desktop");
         assertThat(service.authenticate(rotated.key()).gatewayKeyId()).isEqualTo(keyId);
-        assertThat(service.authenticate(rotated.key()).preferredDeployment()).isNull();
+        assertThat(service.authenticate(rotated.key()).rpm()).isEqualTo(120);
         assertThatThrownBy(() -> service.authenticate(first.key())).hasMessageContaining("401");
         service.revokeGatewayKey(id, id);
         assertThat(service.find(id).active()).isTrue();

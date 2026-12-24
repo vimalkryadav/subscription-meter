@@ -5,11 +5,8 @@ import java.util.*;
 import java.util.function.Function;
 
 /**
- * Pure selection logic: filters deployments that cannot serve a request, then orders the rest.
- * Lower priority numbers always come first (so the API key is used only when no subscription can serve);
- * within a priority the session's current deployment comes first, then the strategy's score decides.
- * An account reserved for a member leads that member's order; an exclusive one is invisible to everyone
- * else, while one lent out as spare comes after the shared subscriptions of its priority for everyone else.
+ * Profiled requests are restricted to the key's subscriptions and optional broker.
+ * The legacy order function applies only when there is no profile resolver.
  */
 public final class RoutingPolicy {
     public static final Set<String> STRATEGIES = Set.of("balanced", "claude_first", "latency", "least_busy");
@@ -40,6 +37,30 @@ public final class RoutingPolicy {
             case "least_busy" -> base * (1.0 / (1 + inFlight)) * Math.sqrt(headroom);
             default -> base * headroom * load * latency; // balanced (also the tiebreak for claude_first)
         };
+    }
+
+    public static List<Deployment> profileOrder(List<Deployment> deployments, Request request, KeyProfiles.Policy policy,
+                                                Function<Deployment, Signals> signals, Instant now) {
+        var scores = new HashMap<String, Double>();
+        var candidates = new ArrayList<Deployment>();
+        for (var d : deployments) {
+            if (!d.enabled() || (request.explicitOpenAI() && !d.codex())) continue;
+            if (d.broker()) {
+                if (!policy.paid() || !"openai-api-key".equals(d.id())) continue;
+            } else if (!(d.anthropic() || d.codex()) || !policy.accounts().contains(d.id())) continue;
+            var s = signals.apply(d);
+            if (!s.health().usable(now) || !s.servesModel() || (s.usedPercent()!=null && s.usedPercent()>=100)
+                    || (d.contextWindowTokens()!=null && request.estimatedTokens()>d.contextWindowTokens())
+                    || (d.maxConcurrency()!=null && s.health().inFlight()>=d.maxConcurrency())) continue;
+            candidates.add(d);
+            scores.put(d.id(), score(d, s, "balanced"));
+        }
+        // A stable sort preserves this shuffle only for equal balanced scores.
+        if (policy.rotate()) Collections.shuffle(candidates);
+        candidates.sort(Comparator.comparing(Deployment::broker)
+                .thenComparing(d -> !d.id().equals(request.assignedDeployment()))
+                .thenComparingDouble(d -> policy.rotate() ? -scores.get(d.id()) : policy.accounts().indexOf(d.id())));
+        return candidates;
     }
 
     public static List<Deployment> order(List<Deployment> deployments, Request request, String strategy,

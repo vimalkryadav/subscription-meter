@@ -17,7 +17,7 @@ public class InMemoryRequestLimiter implements RequestLimiter {
         long now = System.nanoTime();
         Deque<Long> window = windows.computeIfAbsent(key, ignored -> new ArrayDeque<>());
         while (!window.isEmpty() && window.peekFirst() < now - 60_000_000_000L) window.removeFirst();
-        if (!m.unlimited() && (window.size() >= m.rpm() || active.getOrDefault(key, 0) >= m.concurrency()))
+        if ((m.rpm()!=null && window.size() >= m.rpm()) || (m.concurrency()!=null && active.getOrDefault(key, 0) >= m.concurrency()))
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Key request limit reached");
         window.addLast(now); active.merge(key, 1, Integer::sum);
         AtomicBoolean closed = new AtomicBoolean();

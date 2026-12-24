@@ -29,9 +29,10 @@ class GatewayKeyHttpTest {
         var jdbc = new JdbcTemplate(ds);
         var tx = new DataSourceTransactionManager(ds);
         var members = new MemberService(new JdbcMemberRepository(jdbc), MemberKeyVault.forSecret("v".repeat(32)));
-        var original = members.create("Member", 1, 1);
+        jdbc.update("UPDATE key_profiles SET rpm=1,concurrency=NULL WHERE id='default'");
+        var original = members.create("Member", 60, 4);
         String memberId = original.member().id();
-        var laptop = members.createGatewayKey(memberId, "Laptop", "claude-primary");
+        var laptop = members.createGatewayKey(memberId, "Laptop", null);
         var blue = gateway(jdbc, tx, members, "blue");
         var green = gateway(jdbc, tx, members, "green");
         var first = call(blue, original.key());
@@ -52,6 +53,9 @@ class GatewayKeyHttpTest {
                 new GatewayKeyUsage(memberId, 1, 17, 23), new GatewayKeyUsage(extraId, 1, 17, 23));
         assertThat(call(green, original.key()).getStatus()).isEqualTo(429);
         jdbc.update("UPDATE members SET managed_by_account=? WHERE id=?", "admin", memberId);
+        assertThat(call(green, original.key()).getStatus()).isEqualTo(429);
+        jdbc.update("UPDATE members SET gateway_key_profile_id='admin' WHERE id=?",memberId);
+        jdbc.update("UPDATE member_gateway_keys SET profile_id='admin' WHERE member_id=?",memberId);
         assertThat(call(green, original.key()).getStatus()).isEqualTo(200);
         assertThat(call(blue, laptop.key()).getStatus()).isEqualTo(200);
         assertThat(jdbc.queryForList("SELECT gateway_key_id FROM gateway_admissions WHERE member_id=? AND closed=TRUE", String.class, memberId))

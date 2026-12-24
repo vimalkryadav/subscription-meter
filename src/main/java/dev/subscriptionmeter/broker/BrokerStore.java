@@ -115,6 +115,12 @@ public final class BrokerStore {
         return v == null ? BigDecimal.ZERO : v;
     }
 
+    public static BigDecimal profileSpent(JdbcTemplate jdbc, Instant now, String profileId) {
+        Instant start = weekStart(now);
+        return jdbc.queryForObject("SELECT " + SPENT + " FROM broker_calls WHERE profile_id=? AND created_at>=? AND created_at<?",
+                BigDecimal.class, profileId, Timestamp.from(start), Timestamp.from(start.plus(Duration.ofDays(7))));
+    }
+
     public BigDecimal globalCap() {
         return jdbc.queryForObject("SELECT weekly_cap_usd FROM broker_settings WHERE id=1", BigDecimal.class);
     }
@@ -134,23 +140,46 @@ public final class BrokerStore {
     }
 
     Admission admit(Key key, String model, boolean streaming, BigDecimal estimate, Instant now, Integer items) {
+        return reserve(key, model, streaming, estimate, now, items, null);
+    }
+
+    public Admission admitGateway(Key key, String model, boolean streaming, BigDecimal estimate, Instant now, String gatewayKey) {
+        return reserve(key, model, streaming, estimate, now, null, gatewayKey);
+    }
+
+    private boolean profileManaged(Key key) {
+        return "member_fallback".equals(key.purpose()) && !jdbc.queryForList(
+                "SELECT 1 FROM member_broker_keys WHERE broker_key_id=? AND member_id=?", key.id(), key.memberId()).isEmpty();
+    }
+
+    private Admission reserve(Key key, String model, boolean streaming, BigDecimal estimate, Instant now, Integer items, String gatewayKey) {
         return tx.execute(status -> {
             jdbc.queryForObject("SELECT name FROM coordination_locks WHERE name='openai_broker' FOR UPDATE", String.class);
             if (items != null && !Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM broker_keys b JOIN virtual_key_requests r ON r.broker_key_id=b.id JOIN portal_accounts a ON a.id=r.account_id JOIN portal_key_requests k ON k.account_id=r.account_id AND k.member_id=b.member_id JOIN members m ON m.id=k.member_id WHERE b.id=? AND b.active AND b.purpose='member_direct' AND (b.expires_at IS NULL OR b.expires_at>CURRENT_TIMESTAMP) AND b.weekly_budget_usd>0 AND b.rpm>0 AND a.role='member' AND k.state='active' AND m.active)", Boolean.class, key.id())))
                 return Admission.denied(null, "invalid_api_key", "Direct API key is invalid or inactive.");
-            if (key.rpm() != null) {
+            String profileId = null;
+            // Only a gateway-provisioned fallback credential may charge a profile.
+            // Other virtual keys keep their own limits even if a caller supplies the internal header.
+            if (profileManaged(key)) {
+                var policy = dev.subscriptionmeter.routing.KeyProfiles.resolve(jdbc, key.memberId(), gatewayKey);
+                profileId = policy.id();
+                if (!policy.paid() || (policy.budget() != null &&
+                        profileSpent(jdbc, now, profileId).add(estimate.setScale(6, RoundingMode.UP)).compareTo(policy.budget()) > 0))
+                    return deny(key, model, streaming, now, 429, "broker_profile_budget_exhausted", "Profile budget unavailable.");
+            }
+            if (profileId == null && key.rpm() != null) {
                 Integer recent = jdbc.queryForObject("SELECT COUNT(*) FROM broker_calls WHERE key_id=? AND created_at>? AND state<>'denied'",
                         Integer.class, key.id(), Timestamp.from(now.minusSeconds(60)));
                 if (recent != null && recent >= key.rpm())
                     return deny(key, model, streaming, now, 429, "broker_rate_limited", "This key's requests-per-minute limit was reached.");
             }
-            if (key.weeklyBudgetUsd() != null && spent(now, key.id()).add(estimate).compareTo(key.weeklyBudgetUsd()) > 0)
+            if (profileId == null && key.weeklyBudgetUsd() != null && spent(now, key.id()).add(estimate).compareTo(key.weeklyBudgetUsd()) > 0)
                 return deny(key, model, streaming, now, 429, "broker_key_budget_exhausted", "This key's weekly budget is used up.");
             if (spent(now, null).add(estimate).compareTo(globalCap()) > 0)
                 return deny(key, model, streaming, now, 429, "broker_weekly_cap_reached", "The weekly OpenAI spending cap is reached.");
             String id = UUID.randomUUID().toString();
-            jdbc.update("INSERT INTO broker_calls(id,created_at,key_id,purpose,member_id,model,streaming,state,reserved_usd) VALUES(?,?,?,?,?,?,?,'reserved',?)",
-                    id, Timestamp.from(now), key.id(), key.purpose(), key.memberId(), model, streaming, estimate.setScale(6, RoundingMode.UP));
+            jdbc.update("INSERT INTO broker_calls(id,created_at,key_id,purpose,member_id,model,streaming,state,reserved_usd,profile_id) VALUES(?,?,?,?,?,?,?,'reserved',?,?)",
+                    id, Timestamp.from(now), key.id(), key.purpose(), key.memberId(), model, streaming, estimate.setScale(6, RoundingMode.UP), profileId);
             if (items != null) jdbc.update("UPDATE broker_calls SET operation='embeddings',item_count=? WHERE id=?", items, id);
             return Admission.allowed(id);
         });
@@ -251,6 +280,7 @@ public final class BrokerStore {
             var row = new LinkedHashMap<String, Object>();
             row.put("id", k.id()); row.put("name", k.name()); row.put("purpose", k.purpose()); row.put("memberId", k.memberId());
             row.put("prefix", k.prefix()); row.put("active", k.active()); row.put("viewable", r.get("key_sealed") != null); row.put("weeklyBudgetUsd", k.weeklyBudgetUsd());
+            row.put("profileManaged", profileManaged(k));
             row.put("rpm", k.rpm()); row.put("allowedModels", k.allowedModels()); row.put("maxOutputTokens", k.maxOutputTokens());
             row.put("expiresAt", k.expiresAt() == null ? null : k.expiresAt().toString());
             row.put("createdAt", instant(r.get("created_at")).toString()); row.put("createdBy", r.get("created_by"));

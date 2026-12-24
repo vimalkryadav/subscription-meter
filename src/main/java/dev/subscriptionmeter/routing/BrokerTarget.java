@@ -24,8 +24,13 @@ public class BrokerTarget implements ResponsesTarget {
     public boolean available() { return true; }
 
     public HttpResponse<InputStream> send(byte[] body, String memberId, String session) throws IOException, InterruptedException {
+        return send(body, memberId, session, memberId);
+    }
+
+    @Override public HttpResponse<InputStream> send(byte[] body, String memberId, String session, String gatewayKey) throws IOException, InterruptedException {
         String key = keys.forMember(memberId).orElseThrow(() -> new IOException("No broker key for member"));
         var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofMinutes(30))
+                .header("X-Gateway-Key-Id", gatewayKey)
                 .header("Authorization", "Bearer " + key).header("Content-Type", "application/json").header("Accept", "text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
         return http.send(request, HttpResponse.BodyHandlers.ofInputStream());
