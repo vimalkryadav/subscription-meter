@@ -106,16 +106,28 @@ export function ResponsiveTable(props: ComponentProps<'table'>) {
   return (
     <table
       {...props}
+      role="table"
       ref={(table) => {
         if (!table) return;
+        // Mobile block layout can strip native table roles from the accessibility tree.
         const headers = table.tHead?.rows[0]?.cells;
-        if (!headers) return;
-        for (const body of table.tBodies)
-          for (const row of body.rows)
+        for (const group of [table.tHead, ...table.tBodies, table.tFoot]) {
+          if (!group) continue;
+          group.setAttribute('role', 'rowgroup');
+          for (const row of group.rows) {
+            row.setAttribute('role', 'row');
             for (const cell of row.cells) {
-              if (cell.colSpan === 1 && cell.tagName === 'TD')
-                cell.dataset.label = headers[cell.cellIndex]?.textContent || 'Actions';
+              if (cell.tagName === 'TH') {
+                if (!cell.scope) cell.scope = group === table.tHead ? 'col' : 'row';
+                cell.setAttribute('role', cell.scope.startsWith('row') ? 'rowheader' : 'columnheader');
+              } else {
+                cell.setAttribute('role', 'cell');
+                if (headers && cell.colSpan === 1 && group.tagName === 'TBODY')
+                  cell.dataset.label = headers[cell.cellIndex]?.textContent || 'Actions';
+              }
             }
+          }
+        }
       }}
     />
   );

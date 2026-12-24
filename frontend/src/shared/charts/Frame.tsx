@@ -116,21 +116,21 @@ export function DataTable({ title, columns, rows }: Pick<Props, 'title' | 'colum
       <summary>View data</summary>
       {expanded && (
         <div role="region" tabIndex={0} aria-label={title + ' data'} className="chart-data">
-          <table>
-            <thead>
-              <tr>
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
                 {columns.map((label, i) => (
-                  <th key={i} scope="col">
+                  <th role="columnheader" key={i} scope="col">
                     {label}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {rows.map((row, r) => (
-                <tr key={r}>
+                <tr role="row" key={r}>
                   {row.map((value, c) => (
-                    <td key={c} data-label={columns[c]}>
+                    <td role="cell" key={c} data-label={columns[c]}>
                       {value}
                     </td>
                   ))}

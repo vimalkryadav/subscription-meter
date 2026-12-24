@@ -103,7 +103,7 @@ main:focus {
 .account summary {
   display: grid;
   place-items: center;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--accent-bg);
   border-radius: 50%;
   width: 36px;
@@ -288,7 +288,7 @@ select,
   max-width: 100%;
   padding: 5px 12px;
   background: var(--bg-subtle);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius);
   color: var(--fg);
 }
@@ -315,13 +315,15 @@ button.cu-primary,
 .wide,
 .access-request button,
 .gateway-key-form button:not(.secondary) {
-  background: #238636;
+  background: #217c32;
   color: white;
   border-color: #ffffff1a;
 }
 button.cu-primary:hover:enabled,
-.wide:hover:enabled {
-  background: #29903b;
+.wide:hover:enabled,
+.access-request button:hover:enabled,
+.gateway-key-form button:not(.secondary):hover:enabled {
+  background: #228237;
 }
 .cu-danger,
 .danger-zone h3 {
@@ -778,11 +780,8 @@ footer {
     gap: 8px;
   }
   .jump {
-    order: 3;
-    width: 100%;
-  }
-  .jump + .account {
-    margin-left: auto;
+    /* Keep search before the 40px account control in both visual and tab order. */
+    flex: 1 1 calc(100% - 40px - 8px);
   }
   .welcome {
     grid-template-columns: 1fr;
