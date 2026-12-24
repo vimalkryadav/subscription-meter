@@ -103,3 +103,15 @@
 .flow-scroll .recharts-sankey-link:hover {
   stroke-opacity: 0.65;
 }
+.flow-scroll .recharts-sankey-link {
+  cursor: pointer;
+}
+.flow-inspector {
+  position: sticky;
+  left: 0;
+  margin-top: 6px;
+  color: var(--fg-muted);
+}
+.flow-inspector .chart-popup {
+  max-width: 100%;
+}

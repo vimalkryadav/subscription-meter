@@ -1283,7 +1283,7 @@ const checks = [
   consecutiveFailures: 0,
   alerting: false,
 }));
-get('/admin/operations', () => ({ generatedAt, status: 'ok', stale: false, checks }));
+get('/admin/operations', () => ({ generatedAt: iso(Date.now()), status: 'ok', stale: false, checks }));
 get('/admin/recovery', () => ({ generatedAt, status: 'healthy', action: 'none', failedChecks: [], stale: false }));
 get('/admin/backup-capacity', () => ({
   generatedAt,

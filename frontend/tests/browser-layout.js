@@ -36,65 +36,94 @@ async (page) => {
     ['Settings', '/admin/backup-capacity', 'Backups & recovery'],
     ['Settings', null, 'Diagnostics'],
     ['Settings', '/admin/status', 'Gateway status'],
+    ['Settings', null, 'Admin guide & MCP'],
   ];
+  const titles = {
+    Overview: 'Team usage by route',
+    Requests: 'Request explorer',
+    Usage: 'Team usage by route',
+    Leaderboard: 'Usage leaderboard',
+    Settings: 'Access requests',
+  };
   const results = [];
-  for (const width of [1440, 768, 390]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const [tab, path, section] of views) {
-      const settings = tab === 'Settings';
-      const root = !section
-        ? nav
-        : page.getByRole('navigation', { name: settings ? 'Settings sections' : 'Usage views' });
-      if (section && settings && width <= 900)
-        await page.getByRole('button', { name: /^Settings section/ }).click();
-      const response =
-        path &&
-        page.waitForResponse((r) => {
-          const url = new URL(r.url());
-          return (url.pathname + url.search).startsWith(path) && r.request().method() === 'GET';
-        });
-      await link(root, section || tab).click();
-      if (response) {
-        const result = await response;
-        if (result.status() !== 200) throw new Error((section || tab) + ' reporting API failed');
-        await result.finished();
-      } else await page.getByRole('heading', { name: 'Diagnostics', exact: true }).waitFor();
-      await page.locator('main .cu-loading').first().waitFor({ state: 'hidden' });
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-      );
-      const result = await page.evaluate(
-        ({ width, view }) => ({
-          width,
-          view,
-          overflow: document.documentElement.scrollWidth > innerWidth,
-          bodyMargin: getComputedStyle(document.body).margin,
-          routeFailed: !!document.querySelector('#route-error-heading'),
-          clippedLabels: [...document.querySelectorAll('.chart svg text')].filter((text) => {
-            const box = text.getBBox(),
-              svg = text.ownerSVGElement.viewBox.baseVal;
-            return box.x < -1 || box.x + box.width > svg.width + 1;
-          }).length,
-          nativeSelects: document.querySelectorAll('main select:not(.workspace-pagination select)').length,
-          unstacked:
-            width <= 760 &&
-            [...document.querySelectorAll('main tbody tr')].some(
-              (row) => getComputedStyle(row).display === 'table-row',
-            ),
-        }),
-        { width, view: section || tab },
-      );
-      if (
-        result.overflow ||
-        result.bodyMargin !== '0px' ||
-        result.routeFailed ||
-        result.clippedLabels ||
-        result.nativeSelects ||
-        result.unstacked
-      )
-        throw new Error('Layout regression: ' + JSON.stringify(result));
-      results.push(result);
+  // Shared views can reuse a loaded resource. Check actual GETs once per width,
+  // and wait for the destination's own content on every navigation.
+  const responses = new Map();
+  function record(response) {
+    const url = new URL(response.url());
+    if (response.request().method() !== 'GET') return;
+    for (const [, path] of views) {
+      if (!path || !(url.pathname + url.search).startsWith(path)) continue;
+      if (!responses.has(path) || response.status() !== 200) responses.set(path, response.status());
     }
+  }
+  page.on('response', record);
+  try {
+    for (const width of [1440, 768, 390]) {
+      responses.clear();
+      await page.setViewportSize({ width, height: 900 });
+      for (const [tab, path, section] of views) {
+        const settings = tab === 'Settings';
+        const root = !section
+          ? nav
+          : page.getByRole('navigation', { name: settings ? 'Settings sections' : 'Usage views' });
+        const toggle = page.getByRole('button', { name: /^Settings section/ });
+        if (section && settings && (await toggle.isVisible())) await toggle.click();
+        const view = section || tab;
+        const destination = link(root, view);
+        const hash = !section && settings ? '#/settings/access-requests'
+          : view === 'Usage' ? '#/usage/by-route' : await destination.getAttribute('href');
+        await destination.click();
+        await page.waitForURL((url) => url.hash === hash);
+        await page.locator('main').getByRole('heading', {
+          name: titles[view] ?? view,
+          level: tab === 'Overview' || (tab === 'Usage' && (!section || section === 'Leaderboard')) ? 2 : 1,
+          exact: true,
+        }).waitFor();
+        await page.locator('main .cu-loading, main [aria-busy="true"], main .ux-state[role="status"], main .cu-heading button:disabled:text-matches("^Refresh")')
+          .first().waitFor({ state: 'detached' });
+        await page.getByText('Loading trend…', { exact: true }).waitFor({ state: 'detached' });
+        if (tab === 'Keys') await page.locator('.flow-scroll .recharts-sankey-link').first().waitFor();
+        if (path && responses.get(path) !== 200)
+          throw new Error(`${width}px ${view}: ${path} returned ${responses.get(path) ?? 'no response'}`);
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+        );
+        const result = await page.evaluate(
+          ({ width, view }) => ({
+            width,
+            view,
+            overflow: document.documentElement.scrollWidth > innerWidth,
+            bodyMargin: getComputedStyle(document.body).margin,
+            routeFailed: !!document.querySelector('#route-error-heading, main .cu-error, main .ux-state[role="alert"]'),
+            clippedLabels: [...document.querySelectorAll('.chart svg text')].filter((text) => {
+              const box = text.getBBox(),
+                svg = text.ownerSVGElement.viewBox.baseVal;
+              return box.x < -1 || box.x + box.width > svg.width + 1;
+            }).length,
+            nativeSelects: document.querySelectorAll('main select:not(.workspace-pagination select)').length,
+            unstacked:
+              width <= 760 &&
+              [...document.querySelectorAll('main tbody tr')].some(
+                (row) => getComputedStyle(row).display === 'table-row',
+              ),
+          }),
+          { width, view: section || tab },
+        );
+        if (
+          result.overflow ||
+          result.bodyMargin !== '0px' ||
+          result.routeFailed ||
+          result.clippedLabels ||
+          result.nativeSelects ||
+          result.unstacked
+        )
+          throw new Error('Layout regression: ' + JSON.stringify(result));
+        results.push(result);
+      }
+    }
+  } finally {
+    page.off('response', record);
   }
   return { checked: results.length, results };
 };

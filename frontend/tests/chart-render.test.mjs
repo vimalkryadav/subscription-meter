@@ -47,6 +47,11 @@ test('charts expose a data alternative before responsive measurement', async (t)
   };
   for (const [title, props] of Object.entries(examples)) {
     const html = renderToStaticMarkup(createElement(charts[title], { title, ...props }));
+    if (props.links) {
+      assert.match(html, /role="region" aria-label="FlowDiagram" tabindex="0"/);
+      assert.match(html, /aria-keyshortcuts="ArrowUp ArrowDown Escape"/);
+      assert.match(html, /role="status"[^>]*>Hover, tap or use ↑ and ↓ to inspect connections/);
+    }
     if (props.series || props.links) {
       assert.match(html, /recharts-responsive-container/);
       assert.match(html, /<summary>View data<\/summary>/);

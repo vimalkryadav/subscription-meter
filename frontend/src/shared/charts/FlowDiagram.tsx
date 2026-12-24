@@ -1,6 +1,8 @@
-import { ResponsiveContainer, Sankey, Tooltip } from 'recharts';
+import { useState } from 'react';
+import { ResponsiveContainer, Sankey } from 'recharts';
 import { DataTable, palette } from './Frame';
 
+type Item = { index: number; type: 'link' | 'node' };
 type Node = { id: string; name: string };
 type Props = {
   title: string;
@@ -9,6 +11,8 @@ type Props = {
 };
 
 export function FlowDiagram({ title, columns, links }: Props) {
+  const [hover, setHover] = useState<Item>();
+  const [selected, setSelected] = useState<Item>();
   const nodes = columns.flatMap((column, c) => column.nodes.map((node) => ({ ...node, c })));
   const index = new Map(nodes.map((n, i) => [n.id, i]));
   const edges = links.flatMap(({ from, to, label }) => {
@@ -17,11 +21,34 @@ export function FlowDiagram({ title, columns, links }: Props) {
     if (source == null || target == null || nodes[source].c >= nodes[target].c) return [];
     return [{ source, target, label, value: 1, stroke: palette[nodes[source].c] }];
   });
+  const active = hover ?? selected;
+  const edge = active?.type === 'link' ? edges[active.index] : undefined;
+  const detail = edge
+    ? `${nodes[edge.source].name} → ${nodes[edge.target].name} · ${edge.label}`
+    : active?.type === 'node' && nodes[active.index]?.name;
   const height = Math.max(3, ...columns.map((c) => c.nodes.length)) * 48;
   return (
     <div className="chart">
       {edges.length > 0 && (
-        <div className="flow-scroll" tabIndex={0} role="region" aria-label={title}>
+        <div
+          className="flow-scroll"
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          aria-keyshortcuts="ArrowUp ArrowDown Escape"
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              const step = event.key === 'ArrowDown' ? 1 : -1;
+              const current = selected?.type === 'link' ? selected.index : step === 1 ? -1 : 0;
+              setHover(undefined);
+              setSelected({ index: (current + step + edges.length) % edges.length, type: 'link' });
+            } else if (event.key === 'Escape') {
+              setHover(undefined);
+              setSelected(undefined);
+            }
+          }}
+        >
           <div style={{ minWidth: columns.length * 180 }}>
             <div className="flow-head">
               {columns.map((c) => (
@@ -31,6 +58,9 @@ export function FlowDiagram({ title, columns, links }: Props) {
             <ResponsiveContainer width="100%" height={height}>
               <Sankey
                 align="left"
+                onMouseEnter={(item, type) => setHover({ index: item.index, type })}
+                onMouseLeave={() => setHover(undefined)}
+                onClick={(item, type) => setSelected({ index: item.index, type })}
                 data={{ nodes, links: edges }}
                 nodePadding={26}
                 nodeWidth={9}
@@ -53,20 +83,11 @@ export function FlowDiagram({ title, columns, links }: Props) {
                     </g>
                   );
                 }}
-              >
-                <Tooltip
-                  isAnimationActive={false}
-                  content={({ active, payload }) => {
-                    const entry = payload?.[0];
-                    return active && entry ? (
-                      <div role="status" className="chart-popup">
-                        {entry.name} {entry.payload.payload?.label ?? entry.payload.label}
-                      </div>
-                    ) : null;
-                  }}
-                />
-              </Sankey>
+              />
             </ResponsiveContainer>
+          </div>
+          <div role="status" className="flow-inspector">
+            {detail ? <div className="chart-popup">{detail}</div> : 'Hover, tap or use ↑ and ↓ to inspect connections.'}
           </div>
         </div>
       )}
