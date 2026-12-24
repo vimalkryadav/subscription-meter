@@ -38,8 +38,8 @@ const percent = (value: number | null) => value == null ? 'Unknown' : count(valu
 export default function QuotaUsage({ provider, revision, compact = false }: { provider: string; revision: number; compact?: boolean }) {
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider, refresh: String(revision) }));
   const [search, setSearch] = useState('');
-  return <Panel title={compact ? "Codex session & weekly limits" : "Session & weekly limits"}>
-    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. A Codex plan with only a weekly limit shows no five-hour card.</p> : <>
+  return <Panel title={compact ? "Account limits" : "Session & weekly limits"}>
+    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. Claude and Codex accounts in routing order. A Codex plan with only a weekly limit shows no five-hour card.</p> : <>
     <p className="cu-muted">Provider-reported account usage and member activity in the corresponding reset windows. These windows are independent of the filters in Value & categories.</p>
     <Notice>Outside usage is unknown. A member’s gateway share measures reported tokens, not their percentage of the provider’s allowance. Model weighting, missing usage and activity outside this gateway prevent exact attribution.</Notice>
     <p className="cu-muted">The all-models weekly limit and Fable weekly limit are independent observations. Do not add their percentages. The Fable breakdown includes only recognized Fable requests.</p>

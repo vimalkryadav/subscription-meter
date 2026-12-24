@@ -33,9 +33,9 @@ function Overview() {
     <>
       <UsageWorkspace admin />
       <div className="cu-bar">
-        <button onClick={() => setRevision((value) => value + 1)}>Refresh Codex limits</button>
+        <button onClick={() => setRevision((value) => value + 1)}>Refresh account limits</button>
       </div>
-      <QuotaUsage provider="openai" revision={revision} compact />
+      <QuotaUsage provider="" revision={revision} compact />
     </>
   );
 }
