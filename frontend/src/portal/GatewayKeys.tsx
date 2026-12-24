@@ -144,7 +144,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
             <td role="cell" data-label="Request limits">{key.rpm == null ? 'No RPM limit' : key.rpm + ' RPM'} · {key.concurrency == null ? 'No concurrency limit' : key.concurrency + ' concurrent'}</td>
             <td role="cell" data-label="Profile">{key.profileName}</td>
             <td role="cell" data-label="Requests (30 days)">{(data.usage.find(row => row.gatewayKeyId === key.id)?.requests ?? 0).toLocaleString()}</td>
-            <td role="cell" className="gateway-key-actions">{key.active && <div className="actions">
+            <td role="cell" className="gateway-key-actions" data-label="Actions">{key.active && <div className="actions">
               <button type="button" className="secondary" aria-label={`Edit ${key.label}`} disabled={locked} onClick={() => setEdit({ key, label: key.label })}>Edit</button>
               <button type="button" className="secondary" aria-label={`Rotate ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'rotate' })}>Rotate</button>
               <button type="button" className="secondary" aria-label={`Revoke ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'revoke' })}>Revoke</button>

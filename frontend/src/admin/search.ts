@@ -26,7 +26,7 @@ export function persistFilters(filters: Filters, detail?: string, navigate = fal
   for (const key of [...url.searchParams.keys()]) if (key.startsWith('rq_')) url.searchParams.delete(key);
   for (const key of [...filterNames, 'days', 'from', 'to'] as const) if (filters[key]) url.searchParams.set('rq_' + key, filters[key]);
   if (detail) url.searchParams.set('rq_detail', detail);
-  if (navigate) url.hash = 'view/activity';
+  if (navigate) url.hash = '/requests';
   history.pushState({}, '', url);
   dispatchEvent(new PopStateEvent('popstate'));
   if (navigate) dispatchEvent(new HashChangeEvent('hashchange'));

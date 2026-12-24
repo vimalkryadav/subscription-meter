@@ -1,3 +1,4 @@
+import { StatusLabel } from '../shared/design';
 import { useState } from 'react';
 import { count, date, Heading, Loading, money, Notice, Panel, Select, Stat, Table, text, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
@@ -25,8 +26,8 @@ function healthLabel(d: DeploymentRow) {
   return 'Serving';
 }
 
-export default function Routing() {
-  const status = useResource<RoutingStatus>('/admin/routing'), broker = useResource<{ prices: Price[] }>('/admin/broker/state'), save = useMutation();
+export default function Routing({view}:{view:'accounts'|'mapping'|'rules'}) {
+  const status = useResource<RoutingStatus>('/admin/routing'), broker = useResource<{ prices: Price[] }>(view==='mapping'?'/admin/broker/state':null), save = useMutation();
   const [form, setForm] = useState<Record<string, string> | null>(null), [message, setMessage] = useState('');
   const [editing, setEditing] = useState<DeploymentRow | null>(null), [adding, setAdding] = useState(false);
   const data = status.data;
@@ -44,21 +45,21 @@ export default function Routing() {
     catch { /* error above */ }
   }
 
-  return <><Heading title="Routing" subtitle="Monitor subscription health and configure deployments. The OpenAI API key is used only when no subscription can serve."><button onClick={status.refresh} disabled={status.loading}>Refresh</button></Heading>
-    <Notice error>{status.error || save.error}</Notice><Notice>{message}</Notice>
+  return <><Heading title={{accounts:'Subscription accounts',rules:'Routing rules',mapping:'Model mapping'}[view]} subtitle="Monitor subscription health and configure deployments. The OpenAI API key is used only when no subscription can serve."><button onClick={status.refresh} disabled={status.loading}>Refresh</button></Heading>
+    <Notice error>{status.error || broker.error || save.error}</Notice><Notice>{message}</Notice>
     {status.loading && !data ? <Loading /> : data && values && <>
-      <div className="cu-grid cu-stats">
-        <Stat title="Account selection" value="Managed by profiles" />
+      {view==='accounts'?<><div className="cu-grid cu-stats">
+        <Stat title="Account selection" value="Profiles" note={'Without a profile: '+(data.fallbackEnabled?data.strategy:'automatic routing off')} />
         <Stat title="Active sessions" value={count(data.state.sessionsOnClaude + data.state.sessionsOnCodex + data.state.sessionsOnBroker)} note={count(data.state.sessionsOnClaude) + ' Claude · ' + count(data.state.sessionsOnCodex) + ' Codex · ' + count(data.state.sessionsOnBroker) + ' API key'} />
         <Stat title="Healthy deployments" value={count(data.deployments.filter(d => healthLabel(d) === 'Serving').length) + ' / ' + count(data.deployments.length)} note="Health is tracked per app instance" />
-        <Stat title="Member API keys" value={count(data.memberKeys)} note="Paid budgets are shared by profile" />
+        <Stat title="Member API keys" value={count(data.memberKeys)} note={money(data.memberWeeklyBudgetUsd)+' / week legacy default · profiles set current budgets'} />
       </div>
 
-      <Panel title="Deployments"><p className="cu-muted">Managed by profiles. <a href="#view/profiles">Choose accounts, ordering and paid fallback</a> for each profile. New accounts start outside all profiles.</p>
-        <Table headings={['Deployment', 'Weight', 'Status', 'Quota used', 'Sessions / in flight', 'Response headers', 'Error rate', '']} empty={!data.deployments.length}>{data.deployments.map(d => <tr key={d.id}>
-          <td>{d.name}<br /><span className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</span></td>
-          <td>{d.weight}{d.maxConcurrency ? <><br /><span className="cu-muted">cap {d.maxConcurrency}</span></> : null}{d.contextWindowTokens ? <><br /><span className="cu-muted">≤{count(d.contextWindowTokens)} tokens</span></> : null}</td>
-          <td>{healthLabel(d) === 'Serving' ? <span className="cu-badge">Serving</span> : healthLabel(d)}{d.lastError && <><br /><span className="cu-muted">last error: {d.lastError}</span></>}</td>
+      <Panel title="Deployments"><p className="cu-muted">Managed by profiles. <a href="#/settings/profiles">Choose accounts, ordering and paid fallback</a> for each profile. New accounts start outside all profiles.</p>
+        <Table headings={['Deployment', 'Priority / weight', 'Status', 'Quota used', 'Sessions / in flight', 'Response headers', 'Error rate', '']} empty={!data.deployments.length}>{data.deployments.map(d => <tr key={d.id}>
+          <td>{d.name}<br /><span className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</span>{d.reservedFor&&<div className="cu-muted">Legacy reservation · {d.reservedFor} · {d.reservedExclusive?'exclusive':'others below '+d.spareBelowPercent+'%'}</div>}</td>
+          <td>{d.priority} / {d.weight}{d.maxConcurrency ? <><br /><span className="cu-muted">cap {d.maxConcurrency}</span></> : null}{d.contextWindowTokens ? <><br /><span className="cu-muted">≤{count(d.contextWindowTokens)} tokens</span></> : null}</td>
+          <td><StatusLabel status={healthLabel(d)==='Serving'?'good':'warn'}>{healthLabel(d)}</StatusLabel>{d.lastError && <><br /><span className="cu-muted">last error: {d.lastError}</span></>}</td>
           <td>{d.kind === 'broker' ? 'budget-capped' : pct(d.usedPercent)}</td>
           <td>{count(d.sessions)} / {count(d.inFlight)}</td>
           <td>{d.firstByteMs == null ? '—' : (d.firstByteMs / 1000).toFixed(1) + ' s'}</td>
@@ -72,7 +73,7 @@ export default function Routing() {
 
       <Panel title="Who served Claude Code requests (last 24 hours)"><Table headings={['Served by', 'Requests']} empty={!data.servedLast24h.length}>{data.servedLast24h.map(row => <tr key={row.provider + row.account}><td>{servedLabel(row)}</td><td>{count(row.requests)}</td></tr>)}</Table></Panel>
 
-      <Panel title="Settings"><form className="cu-filter-grid" onSubmit={async event => {
+      </>:<Panel title={view==='mapping'?'Claude model assignments':'Retries and timeouts'}><form className="cu-filter-grid" onSubmit={async event => {
         event.preventDefault();
         try {
           await save.run('/admin/routing', 'PUT', { gptModelsEnabled: values.gptModelsEnabled === 'true', fallbackEnabled: values.fallbackEnabled === 'true', strategy: values.strategy,
@@ -81,17 +82,23 @@ export default function Routing() {
           setForm(null); setMessage('Routing saved. It applies within a few seconds.'); status.refresh();
         } catch { /* error above */ }
       }}>
-        <Select label="Members may choose GPT models on Codex (/model gpt-…)" value={values.gptModelsEnabled} onChange={v => change('gptModelsEnabled', v)} items={onOff} />
+        {view==='mapping'?<><Select label="Members may choose GPT models on Codex (/model gpt-…)" value={values.gptModelsEnabled} onChange={v => change('gptModelsEnabled', v)} items={onOff} />
         <Select label="Claude Opus is served by" value={values.mapOpus} onChange={v => change('mapOpus', v)} items={models(values.mapOpus)} />
         <Select label="Claude Sonnet (and others) by" value={values.mapSonnet} onChange={v => change('mapSonnet', v)} items={models(values.mapSonnet)} />
         <Select label="Claude Haiku is served by" value={values.mapHaiku} onChange={v => change('mapHaiku', v)} items={models(values.mapHaiku)} />
-        <label>Retries on transient errors<input required type="number" min="0" max="3" value={values.transientRetries} onChange={e => change('transientRetries', e.target.value)} /></label>
+        </>:<><details className="legacy-settings">
+          <summary>Routing without a profile</summary>
+          <p className="cu-muted">These stored defaults do not override gateway key profiles. Set account order and paid budgets in <a href="#/settings/profiles">Profiles</a>.</p>
+          <Select label="Automatic routing" value={values.fallbackEnabled} onChange={v=>change('fallbackEnabled',v)} items={onOff}/>
+          <Select label="Strategy" value={values.strategy} onChange={v=>change('strategy',v)} items={['balanced','claude_first','latency','least_busy'].map(value=>({value,label:value.replaceAll('_',' ')}))}/>
+          <label>New member key budget (USD/week, legacy)<input type="number" step="any" min="0" max="1000" required value={values.memberWeeklyBudgetUsd} onChange={e=>change('memberWeeklyBudgetUsd',e.target.value)}/></label>
+        </details><label>Retries on transient errors<input required type="number" min="0" max="3" value={values.transientRetries} onChange={e => change('transientRetries', e.target.value)} /></label>
         <label>Failures within a minute before cooldown<input required type="number" min="1" max="20" value={values.allowedFails} onChange={e => change('allowedFails', e.target.value)} /></label>
         <label>Cooldown (seconds)<input required type="number" min="5" max="3600" value={values.cooldownSeconds} onChange={e => change('cooldownSeconds', e.target.value)} /></label>
         <label>Response header timeout for streams (seconds)<input required type="number" min="10" max="600" value={values.firstByteTimeoutSeconds} onChange={e => change('firstByteTimeoutSeconds', e.target.value)} /></label>
-        <div className="cu-bar"><button className="cu-primary" disabled={save.busy || !form}>{save.busy ? 'Saving…' : 'Save routing'}</button>{form && <button type="button" onClick={() => setForm(null)}>Discard changes</button>}</div>
+        </>}<div className="cu-bar"><button className="cu-primary" disabled={save.busy || !form}>{save.busy ? 'Saving…' : 'Save routing'}</button>{form && <button type="button" onClick={() => setForm(null)}>Discard changes</button>}</div>
       </form>
-        <p className="cu-muted">Transient errors (overloaded, 5xx, timeouts, connection failures) are retried with backoff, then the next deployment is tried. Quota refusals take a deployment out until its reset. Context-too-long errors move to another deployment. A request is only retried elsewhere before anything was sent to the member. Changed by {text(data.updatedBy)} · {date(data.updatedAt)}.</p></Panel>
+        <p className="cu-muted">Transient errors (overloaded, 5xx, timeouts, connection failures) are retried with backoff, then the next deployment is tried. Quota refusals take a deployment out until its reset. Context-too-long errors move to another deployment. A request is only retried elsewhere before anything was sent to the member. Changed by {text(data.updatedBy)} · {date(data.updatedAt)}.</p></Panel>}
     </>}
   </>;
 }
@@ -101,10 +108,16 @@ function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: Deplo
   const [account, setAccount] = useState(existing?.account ?? ''), [priority, setPriority] = useState(String(existing?.priority ?? 1)), [weight, setWeight] = useState(String(existing?.weight ?? 100));
   const [enabled, setEnabled] = useState(String(existing?.enabled ?? true)), [cap, setCap] = useState(existing?.maxConcurrency == null ? '' : String(existing.maxConcurrency));
   const [context, setContext] = useState(existing?.contextWindowTokens == null ? '' : String(existing.contextWindowTokens)), [credential, setCredential] = useState(existing?.credentialFile ?? '');
+  const members=useResource<{id:string;name:string;active:boolean}[]>('/admin/members')
+  const [reserved,setReserved]=useState(existing?.reservedFor??'')
+  const [exclusive,setExclusive]=useState(String(existing?.reservedExclusive??true))
+  const [threshold,setThreshold]=useState(String(existing?.spareBelowPercent??80))
+  const choices=(members.data??[]).filter(m=>m.active||m.id===reserved).map(m=>({value:m.id,label:'Reserved for '+m.name}))
+  if(reserved&&!choices.some(m=>m.value===reserved))choices.push({value:reserved,label:'Reserved for '+reserved})
   const optional = (v: string) => v.trim() === '' ? null : Number(v);
   return <Panel title={existing ? 'Edit ' + existing.name : 'Add an account'}>
     {!existing && <p className="cu-muted">Put the new account’s credential file in the server’s <code>secrets/extra-credentials/</code> folder (for a Claude subscription: its OAuth token; for Codex: an access token kept fresh by a refresher). It appears in the app at <code>/run/control-usage-extra/&lt;file&gt;</code>.</p>}
-    <form className="cu-filter-grid" onSubmit={e => { e.preventDefault(); onSave(existing ? existing.id : id.trim(), { name: name.trim(), kind, account: account.trim(), priority: Number(priority), weight: Number(weight), enabled: enabled === 'true', maxConcurrency: optional(cap), contextWindowTokens: optional(context), credentialFile: credential.trim() || null, reservedFor: existing?.reservedFor ?? null, reservedExclusive: existing?.reservedExclusive ?? true, spareBelowPercent: existing?.spareBelowPercent ?? 80 }); }}>
+    <form className="cu-filter-grid" onSubmit={e => { e.preventDefault(); onSave(existing ? existing.id : id.trim(), { name: name.trim(), kind, account: account.trim(), priority: Number(priority), weight: Number(weight), enabled: enabled === 'true', maxConcurrency: optional(cap), contextWindowTokens: optional(context), credentialFile: credential.trim() || null, reservedFor: reserved||null, reservedExclusive: exclusive==="true", spareBelowPercent: Number(threshold) }); }}>
       {!existing && <label>Id<input required pattern="[a-z0-9-]{3,40}" value={id} onChange={e => setId(e.target.value)} placeholder="claude-team-2" /></label>}
       <label>Name<input required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
       {!existing && <Select label="Kind" value={kind} onChange={setKind} items={[{ value: 'anthropic', label: 'Claude subscription' }, { value: 'codex', label: 'Codex login' }]} />}
@@ -114,7 +127,15 @@ function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: Deplo
       <label>Concurrency cap (empty = none)<input type="number" min="1" max="1000" value={cap} onChange={e => setCap(e.target.value)} /></label>
       <label>Context window, tokens (empty = unknown)<input type="number" min="1000" max="10000000" value={context} onChange={e => setContext(e.target.value)} /></label>
       {!(existing?.seeded) && existing?.kind !== 'broker' && <label>Credential file<input required={!existing} pattern="/run/control-usage-extra/[A-Za-z0-9._-]+" value={credential} onChange={e => setCredential(e.target.value)} placeholder="/run/control-usage-extra/claude-team-2" /></label>}
-      <p className="cu-muted">Account access · Managed by profiles</p>
+      <details className="legacy-settings">
+        <summary>Priority and reservations without a profile</summary>
+        <p className="cu-muted">These rules only apply to traffic without a profile. To limit access for gateway keys, edit their <a href="#/settings/profiles">Profiles</a>.</p>
+        <Notice error>{members.error}</Notice>
+        <label>Priority<input type="number" required min="1" max="9" value={priority} onChange={e=>setPriority(e.target.value)}/></label>
+        <Select label="Who may use it" value={reserved} onChange={setReserved} items={[{value:'',label:'Everyone'},...choices]}/>
+        {reserved&&<Select label="Others" value={exclusive} onChange={setExclusive} items={[{value:'true',label:'Only the reserved member'},{value:'false',label:'Reserved member first, others when spare'}]}/>}
+        {reserved&&exclusive==='false'&&<label>Others may use it while quota used is below (%)<input type="number" required min="10" max="100" value={threshold} onChange={e=>setThreshold(e.target.value)}/></label>}
+      </details>
       <div className="cu-bar"><button className="cu-primary" disabled={busy}>{existing ? 'Save deployment' : 'Add deployment'}</button><button type="button" onClick={onCancel}>Cancel</button></div>
     </form></Panel>;
 }

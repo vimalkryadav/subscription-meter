@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import './connection.css';
 import installerUrl from '../../setup/setup-claude.py?url';
 import { setupCommand, quote, psQuote } from './setup-command';
 

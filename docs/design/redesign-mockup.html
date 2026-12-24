@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>control-usage · redesign mock-up</title>
+<style>
+:root{color-scheme:dark;
+  --bg:#0d1117;--bg-subtle:#151b23;--bg-inset:#010409;--fg:#f0f6fc;--fg-muted:#9198a1;--border:#3d444d;--border-muted:#2a313c;
+  --accent:#4493f8;--accent-bg:#121d2f;--done:#ab7df8;--done-bg:#211d30;
+  --grid:#2a313c;--axis:#474f5a;
+  /* series (validated on #0d1117): Claude / Codex / Paid */
+  --s-claude:#338ced;--s-codex:#e76624;--s-paid:#00a888;
+  /* status (reserved) */
+  --good:#0aac23;--warn:#fbb315;--serious:#f18a59;--crit:#dc3c3d;
+  --radius:6px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;font-size:14px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);line-height:1.5}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}button{font:inherit}
+.mock-bar{display:flex;gap:8px;align-items:center;padding:6px 16px;background:var(--done-bg);border-bottom:1px solid var(--border);font-size:12px;color:var(--fg-muted)}
+.mock-bar strong{color:var(--done)}.mock-bar .sp{flex:1}
+.hdr{background:var(--bg-inset);border-bottom:1px solid var(--border);padding:12px 24px 0}
+.hdr-top{display:flex;align-items:center;gap:12px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+.logo i{width:24px;height:24px;border-radius:6px;background:linear-gradient(135deg,#338ced,#9887ef);display:inline-block}
+.crumb{color:var(--fg-muted)}.crumb b{color:var(--fg)}
+.search{flex:1;max-width:360px;margin-left:auto;border:1px solid var(--border);border-radius:var(--radius);padding:5px 10px;color:var(--fg-muted);font-size:13px}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--accent-bg);color:var(--accent);display:grid;place-items:center;font-weight:600;font-size:12px;border:1px solid var(--border);flex:none}
+.tabs{display:flex;gap:4px;margin-top:12px;overflow-x:auto}
+.tab{display:flex;gap:6px;align-items:center;padding:8px 12px;color:var(--fg);border-bottom:2px solid transparent;white-space:nowrap;border-radius:6px 6px 0 0}
+.tab:hover{background:var(--bg-subtle);text-decoration:none}.tab.on{border-bottom-color:#f78166;font-weight:600}
+.count{background:var(--bg-subtle);border:1px solid var(--border-muted);border-radius:20px;padding:0 6px;font-size:12px;color:var(--fg-muted);font-weight:500}
+.page{max-width:1280px;margin:0 auto;padding:24px}
+.with-side{display:grid;grid-template-columns:232px 1fr;gap:24px}
+.side h4{margin:16px 8px 6px;font-size:12px;color:var(--fg-muted);font-weight:600}
+.side a{display:block;padding:5px 8px;border-radius:6px;color:var(--fg);position:relative}
+.side a:hover{background:var(--bg-subtle);text-decoration:none}.side a.on{background:var(--bg-subtle);font-weight:600}
+.side a.on:before{content:"";position:absolute;left:-8px;top:6px;bottom:6px;width:4px;border-radius:4px;background:var(--accent)}
+h1{font-size:24px;font-weight:400;margin:0}h2{font-size:20px;font-weight:400;margin:0 0 4px}h3{font-size:14px;margin:0}
+.sub{color:var(--fg-muted);margin:4px 0 0}
+.titlebar{display:flex;align-items:flex-end;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--border-muted);margin-bottom:16px;flex-wrap:wrap}
+.titlebar .sp{flex:1}
+.btn{border:1px solid var(--border);background:var(--bg-subtle);color:var(--fg);border-radius:var(--radius);padding:5px 12px;font-weight:500;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#21262d}.btn.primary{background:#238636;border-color:rgba(240,246,252,.1);color:#fff}
+.btn.danger{color:#f85149}.btn.danger:hover{background:#da3633;color:#fff}.btn.sm{padding:2px 8px;font-size:12px}
+.box{border:1px solid var(--border);border-radius:var(--radius);margin-bottom:16px;overflow:hidden}
+.box-h{background:var(--bg-subtle);padding:10px 16px;border-bottom:1px solid var(--border);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.box-h .sp{flex:1}.box-b{padding:16px}
+.row{display:flex;gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--border-muted)}
+.row:first-child{border-top:0}.row:hover{background:var(--bg-subtle)}
+.row .main{flex:1;min-width:0}.row .t{font-weight:600}.m{color:var(--fg-muted);font-size:12px}
+.label{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--border);border-radius:20px;padding:0 7px;font-size:12px;font-weight:500;line-height:18px;color:var(--fg-muted);white-space:nowrap}
+.label.good{color:#3fb950;border-color:#238636}.label.warn{color:#d29922;border-color:#9e6a03}.label.crit{color:#f85149;border-color:#da3633}.label.purple{color:var(--done);border-color:#8957e5}.label.blue{color:var(--accent);border-color:#1f6feb}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:16px}
+.stat{border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;min-width:0}
+.stat .k{color:var(--fg-muted);font-size:12px}.stat .v{font-size:26px;font-weight:600;line-height:1.2}.stat .d{font-size:12px;color:var(--fg-muted)}
+.up{color:#3fb950}.down{color:#f85149}
+.grid2{display:grid;grid-template-columns:2fr 1fr;gap:24px}.grid2e{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.annot{border-left:3px solid var(--done);background:var(--done-bg);padding:8px 12px;border-radius:0 6px 6px 0;font-size:12px;margin:0 0 16px}
+.form{max-width:680px}.field{margin-bottom:20px}.field>label{display:block;font-weight:600;margin-bottom:6px}
+.hint{color:var(--fg-muted);font-size:12px;margin-top:4px}
+.input{border:1px solid var(--border);border-radius:var(--radius);padding:5px 12px;background:var(--bg);color:var(--fg);font:inherit;width:100%}
+.inline{display:flex;gap:12px;align-items:center}.inline .input{width:120px}
+.check{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
+.danger-zone{border:1px solid #da3633;border-radius:var(--radius);margin-top:24px}
+.dz-h{padding:10px 16px;border-bottom:1px solid #da3633;color:#f85149;font-weight:600}
+.seg{display:flex;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;width:max-content}
+.seg a{padding:4px 12px;color:var(--fg);border-left:1px solid var(--border);font-size:13px}.seg a:first-child{border-left:0}
+.seg a.on{background:#1f6feb;color:#fff;text-decoration:none}
+.order{display:flex;flex-direction:column;gap:6px}
+.order div{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;background:var(--bg-subtle)}
+pre.cmd{background:var(--bg-inset);border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin:8px 0;overflow:auto}
+.secret{border:1px solid #1f6feb;background:var(--accent-bg);border-radius:var(--radius);padding:12px 16px;margin-bottom:16px}
+/* charts */
+.chart{position:relative;width:100%}.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--fg-muted);font-size:11px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--fg-muted);margin-bottom:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.sw-claude{background:var(--s-claude)}.sw-codex{background:var(--s-codex)}.sw-paid{background:var(--s-paid)}
+[data-tip]{cursor:default}
+#tip{position:fixed;pointer-events:none;background:#161b22;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--fg);box-shadow:0 8px 24px rgba(1,4,9,.6);display:none;z-index:9;white-space:nowrap}
+.ring{display:flex;gap:12px;align-items:center}
+.hb{display:grid;grid-template-columns:140px 1fr 70px;gap:10px;align-items:center;margin:6px 0;font-size:13px}
+.hb .bar{height:10px;border-radius:0 4px 4px 0;background:var(--s-claude)}
+.status-ic{font-size:12px}
+@media (max-width:900px){.with-side,.grid2,.grid2e{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.search{display:none}}
+</style>
+</head>
+<body>
+<div class="mock-bar"><strong>Mock-up</strong> Sample data · dark theme only · hover any chart · <span class="sp"></span>
+  View as: <button class="btn sm" id="asAdmin">Admin</button><button class="btn sm" id="asMember">Member</button></div>
+<header class="hdr">
+  <div class="hdr-top"><span class="logo"><i></i>control-usage</span><span class="crumb" id="crumb"></span>
+    <span class="search">⌕ Jump to member, key, request ID…  <span class="mono">/</span></span><span class="avatar" id="av">VY</span></div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main class="page" id="app"></main>
+<div id="tip"></div>
+<script>
+const $=s=>document.querySelector(s);let role='admin';
+const C={claude:'var(--s-claude)',codex:'var(--s-codex)',paid:'var(--s-paid)'};
+const fmt=n=>n>=1e9?(n/1e9).toFixed(1)+'B':n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(Math.round(n));
+const L=(t,c='')=>`<span class="label ${c}">${t}</span>`;
+const st=(s)=>({good:L('✓ Healthy','good'),warn:L('▲ Warning','warn'),crit:L('✕ Critical','crit')}[s]);
+const annot=t=>`<p class="annot">💡 ${t}</p>`;
+const days=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+// seeded data
+let seed=7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+const daily=Array.from({length:30},(_,i)=>{const w=(i%7)>4?0.45:1;return{d:`Dec ${i-5<1?i+26:i-5}`.replace('Dec 0','Dec '),claude:Math.round((1100+rnd()*500)*w),codex:Math.round((450+rnd()*300)*w),paid:Math.round((40+rnd()*90)*w)}});
+daily.forEach((d,i)=>d.d=(i<6?'Nov ':'Dec ')+(i<6?25+i:i-5));
+/* ---------- chart primitives (thin marks, 4px rounded ends, 2px gaps, hover) ---------- */
+function stackedBars(data,keys,h=200){const W=720,pl=40,pr=8,pt=8,pb=22,iw=W-pl-pr,ih=h-pt-pb;
+  const max=Math.max(...data.map(d=>keys.reduce((s,k)=>s+d[k],0)))*1.1,bw=iw/data.length,g=2;
+  const y=v=>pt+ih-v/max*ih;let out='';
+  [0,.5,1].forEach(t=>{const v=max*t;out+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`});
+  data.forEach((d,i)=>{let acc=0;const x=pl+i*bw+g/2,w=Math.max(2,bw-g);const tip=`<b>${d.d}</b><br>`+keys.map(k=>`<i class="sw sw-${k}"></i>${k[0].toUpperCase()+k.slice(1)}: ${fmt(d[k])}`).join('<br>');
+    keys.forEach((k,j)=>{const top=y(acc+d[k]),bot=y(acc);acc+=d[k];const hh=Math.max(0,bot-top-(j?1:0));const r=j===keys.length-1?2:0;
+      out+=`<path d="M${x},${bot-(j?1:0)} V${top+r} Q${x},${top} ${x+r},${top} H${x+w-r} Q${x+w},${top} ${x+w},${top+r} V${bot-(j?1:0)} Z" fill="${C[k]}"/>`});
+    out+=`<rect x="${pl+i*bw}" y="${pt}" width="${bw}" height="${ih}" fill="transparent" data-tip="${tip.replace(/"/g,'&quot;')}"/>`;
+    if(i%5===0)out+=`<text x="${x+w/2}" y="${h-6}" text-anchor="middle">${d.d}</text>`});
+  out+=`<line x1="${pl}" x2="${W-pr}" y1="${pt+ih}" y2="${pt+ih}" stroke="var(--axis)"/>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${h}" role="img" aria-label="Requests per day by route">${out}</svg></div>`}
+function legend(keys){return `<div class="legend">${keys.map(k=>`<span><i class="sw-${k}"></i>${{claude:'Claude subscription',codex:'Codex subscription',paid:'Paid API'}[k]}</span>`).join('')}</div>`}
+function lines(series,h=170,unit=''){const W=720,pl=44,pr=60,pt=10,pb=22,iw=W-pl-pr,ih=h-pt-pb,n=series[0].v.length;
+  const max=Math.max(...series.flatMap(s=>s.v))*1.15,x=i=>pl+i/(n-1)*iw,y=v=>pt+ih-v/max*ih;let out='';
+  [0,.5,1].forEach(t=>{out+=`<line x1="${pl}" x2="${W-pr}" y1="${y(max*t)}" y2="${y(max*t)}" stroke="var(--grid)"/><text x="${pl-6}" y="${y(max*t)+4}" text-anchor="end">${fmt(max*t)}${unit}</text>`});
+  series.forEach(s=>{out+=`<path d="${s.v.map((v,i)=>(i?'L':'M')+x(i)+','+y(v)).join('')}" fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round"/><text x="${x(n-1)+6}" y="${y(s.v[n-1])+4}" style="fill:var(--fg)">${s.n}</text>`});
+  for(let i=0;i<n;i++){const tip=`<b>${series[0].l?series[0].l[i]:i}</b><br>`+series.map(s=>`${s.n}: ${fmt(s.v[i])}${unit}`).join('<br>');out+=`<rect x="${x(i)-iw/(n-1)/2}" y="${pt}" width="${iw/(n-1)}" height="${ih}" fill="transparent" data-tip="${tip}" data-cross="${x(i)}"/>`}
+  out+=`<line class="cross" x1="0" x2="0" y1="${pt}" y2="${pt+ih}" stroke="var(--axis)" stroke-dasharray="3 3" style="display:none"/><line x1="${pl}" x2="${W-pr}" y1="${pt+ih}" y2="${pt+ih}" stroke="var(--axis)"/>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${h}" role="img">${out}</svg></div>`}
+function share(parts){const tot=parts.reduce((s,p)=>s+p.v,0);let x=0;const W=720,h=40;let out='';
+  parts.forEach((p,i)=>{const w=p.v/tot*W-(i<parts.length-1?2:0);out+=`<rect x="${x}" y="0" width="${w}" height="16" rx="${i===0||i===parts.length-1?4:0}" fill="${C[p.k]}" data-tip="<b>${p.n}</b><br>${fmt(p.v)} · ${(p.v/tot*100).toFixed(1)}%"/>`;
+    if(p.v/tot>.06)out+=`<text x="${x}" y="34" style="fill:var(--fg)">${p.n} · ${(p.v/tot*100).toFixed(0)}%</text>`;x+=w+2});
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${h}" role="img">${out}</svg></div>`}
+function gauge(p,label,sub){const s=p>=90?'crit':p>=70?'warn':'good',col={good:'var(--good)',warn:'var(--warn)',crit:'var(--crit)'}[s];const r=28,c=2*Math.PI*r;
+  return `<div class="ring" data-tip="<b>${label}</b><br>${p}% of weekly limit<br>${sub}"><svg width="72" height="72" viewBox="0 0 72 72"><circle cx="36" cy="36" r="${r}" fill="none" stroke="var(--grid)" stroke-width="7"/><circle cx="36" cy="36" r="${r}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c*p/100} ${c}" transform="rotate(-90 36 36)"/><text x="36" y="40" text-anchor="middle" style="fill:var(--fg);font-size:14px;font-weight:600">${p}%</text></svg><div><div class="t" style="font-weight:600">${label}</div><div class="m">${sub}</div>${st(s)}</div></div>`}
+function spark(v,col='var(--s-claude)',w=110,h=28){const max=Math.max(...v),min=Math.min(...v);const x=i=>i/(v.length-1)*w,y=t=>h-2-(t-min)/(max-min||1)*(h-4);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${v.map((t,i)=>(i?'L':'M')+x(i)+','+y(t)).join('')}" fill="none" stroke="${col}" stroke-width="2"/><circle cx="${x(v.length-1)}" cy="${y(v[v.length-1])}" r="2.5" fill="${col}"/></svg>`}
+function hbars(items,col='var(--s-claude)',unit=''){const max=Math.max(...items.map(i=>i.v));return items.map(i=>`<div class="hb" data-tip="<b>${i.n}</b><br>${fmt(i.v)}${unit}"><span>${i.n}</span><div><div class="bar" style="width:${i.v/max*100}%;background:${i.c||col}"></div></div><span class="mono" style="text-align:right">${fmt(i.v)}${unit}</span></div>`).join('')}
+function heatmap(){const W=720,cw=(W-40)/24,ch=16;let out='';const blues=['#0d2240','#123a6b','#1757ac','#2672cf','#338ced','#6fb0f5'];
+  days.forEach((d,r)=>{out+=`<text x="0" y="${r*(ch+2)+12}">${d}</text>`;for(let c=0;c<24;c++){const work=(c>=9&&c<=20)&&r<5,val=Math.round((work?60+rnd()*140:rnd()*35)*(r>4?.4:1));const lvl=Math.min(5,Math.floor(val/40));
+    out+=`<rect x="${40+c*cw}" y="${r*(ch+2)}" width="${cw-2}" height="${ch}" rx="3" fill="${blues[lvl]}" data-tip="<b>${d} ${String(c).padStart(2,'0')}:00</b><br>${val} requests (avg)"/>`}});
+  [0,6,12,18,23].forEach(c=>out+=`<text x="${40+c*cw}" y="${7*(ch+2)+12}">${String(c).padStart(2,'0')}:00</text>`);
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${7*(ch+2)+18}" role="img">${out}</svg></div><div class="legend" style="margin-top:6px">Fewer ${blues.map(b=>`<i style="background:${b};width:14px;height:10px"></i>`).join('')} More</div>`}
+function uptime(fail=[]){let out='';for(let i=0;i<48;i++){const f=fail.includes(i);out+=`<rect x="${i*15}" y="0" width="12" height="22" rx="2" fill="${f?'var(--warn)':'var(--good)'}" data-tip="<b>${(47-i)/2}h ago</b><br>${f?'▲ Needs attention':'✓ Healthy'}"/>`}
+  return `<svg viewBox="0 0 720 22" style="width:100%;max-width:420px;height:22px">${out}</svg>`}
+function pot(spent,cap,proj){const p=Math.min(100,spent/cap*100),pp=Math.min(100,proj/cap*100);const s=pp>=100?'crit':pp>=80?'warn':'good';
+  return `<div class="chart" data-tip="<b>$${spent.toFixed(2)} of $${cap}</b><br>On pace for $${proj.toFixed(0)} by Monday"><svg viewBox="0 0 720 34"><rect x="0" y="6" width="720" height="12" rx="4" fill="var(--grid)"/><rect x="0" y="6" width="${p*7.2}" height="12" rx="4" fill="var(--s-paid)"/><line x1="${pp*7.2}" x2="${pp*7.2}" y1="0" y2="24" stroke="var(--${s==='good'?'fg-muted':s})" stroke-width="2" stroke-dasharray="3 2"/><text x="${Math.min(pp*7.2+4,640)}" y="32">projected $${proj.toFixed(0)}</text></svg></div>`}
+function flow(){// keys -> profiles -> accounts
+  const cols=[[['Default keys',11],['Admin keys',4]],[['Default',11],['Admin',4]],[['Vimal Claude',9],['claude-second',2],['Himanshu Claude',2],['Vimal Codex',5],['Himanshu Codex',3],['Paid API',1]]];
+  const W=720,H=230,xs=[0,300,600],nw=110;let out='',pos=[];
+  cols.forEach((col,ci)=>{const tot=col.reduce((s,c)=>s+c[1],0),gap=10,ih=H-gap*(col.length-1);let y=0;pos[ci]={};
+    col.forEach(([n,v])=>{const h=v/tot*ih;pos[ci][n]={y,h,used:0,usedIn:0};const fill=n.includes('Claude')||n==='claude-second'?C.claude:n.includes('Codex')?C.codex:n==='Paid API'?C.paid:'#6e7681';
+      out+=`<rect x="${xs[ci]}" y="${y}" width="${ci===2?8:8}" height="${h}" rx="2" fill="${fill}"/><text x="${ci===2?xs[ci]+14:xs[ci]+14}" y="${y+h/2+4}" style="fill:var(--fg)">${n}</text>`;y+=h+gap})});
+  const links=[[0,'Default keys',1,'Default',11],[0,'Admin keys',1,'Admin',4],[1,'Default',2,'Vimal Claude',6],[1,'Default',2,'Vimal Codex',4],[1,'Default',2,'Paid API',1],[1,'Admin',2,'Vimal Claude',3],[1,'Admin',2,'claude-second',2],[1,'Admin',2,'Himanshu Claude',2],[1,'Admin',2,'Vimal Codex',1],[1,'Admin',2,'Himanshu Codex',3]];
+  const scale=(ci,n)=>pos[ci][n].h/cols[ci].find(c=>c[0]===n)[1];
+  links.forEach(([a,an,b,bn,v])=>{const sa=pos[a][an],sb=pos[b][bn];const ha=v*scale(a,an)*(a===1?cols[1].find(c=>c[0]===an)[1]/ (an==='Default'?11:12):1),hb=v*scale(b,bn);
+    const h=Math.min(ha,hb,sa.h-sa.used);const y1=sa.y+sa.used,y2=sb.y+sb.usedIn;sa.used+=h;sb.usedIn+=hb;const x1=xs[a]+8,x2=xs[b];const mx=(x1+x2)/2;
+    out+=`<path d="M${x1},${y1+h/2} C${mx},${y1+h/2} ${mx},${y2+hb/2} ${x2},${y2+hb/2}" fill="none" stroke="#8b949e" stroke-opacity=".28" stroke-width="${Math.max(2,Math.min(h,hb))}" data-tip="<b>${an} → ${bn}</b><br>${v}K requests this week"/>`});
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Keys to profiles to accounts">${out}</svg></div>`}
+function waterfall(){const W=720;const seg=[['Admission',0,.05,'#6e7681'],['Routing',.05,.15,'#6e7681'],['Upstream wait',.15,6.2,'var(--warn)'],['Streaming',6.2,31,'var(--s-claude)']];let out='';
+  seg.forEach(([n,a,b,c],i)=>{const x=110+a/31*600,w=Math.max(3,(b-a)/31*600);out+=`<text x="0" y="${i*24+14}">${n}</text><rect x="${x}" y="${i*24+4}" width="${w}" height="12" rx="3" fill="${c}" data-tip="<b>${n}</b><br>${a}s → ${b}s"/>`});
+  return `<div class="chart"><svg viewBox="0 0 ${W} 100">${out}</svg></div>`}
+/* ---------- shell ---------- */
+const tabsAdmin=[['overview','Overview'],['requests','Requests'],['usage','Usage'],['members','Members','13'],['keys','Keys','15'],['settings','Settings']];
+const tabsMember=[['m-overview','Overview'],['m-keys','Keys','2'],['m-setup','Setup'],['m-connectors','Connectors'],['m-leader','Leaderboard'],['m-api','Developer API']];
+const settingsNav=[['Access',[['requests-access','Access requests','2'],['accounts','Portal accounts & sessions'],['audit','Audit log']]],
+ ['Keys & policy',[['profiles','Profiles'],['vkeys','Virtual keys','1']]],
+ ['Routing',[['accounts-routing','Subscription accounts'],['routing-rules','Routing rules'],['models','Model mapping']]],
+ ['Paid API',[['paid','Budget & spend'],['prices','Model prices'],['summaries','Session summaries']]],
+ ['Integrations',[['connectors','Connectors'],['setup','Claude Code setup']]],
+ ['System',[['health','Health'],['backups','Backups & recovery'],['diagnostics','Diagnostics'],['status','Gateway status']]],
+ ['Help',[['guide','Admin guide & MCP']]]];
+const settingIds=settingsNav.flatMap(g=>g[1].map(x=>x[0])).concat(['profile-edit','settings']);
+function shell(cur){const tabs=role==='admin'?tabsAdmin:tabsMember;
+  const top=settingIds.includes(cur)?'settings':cur==='member'?'members':cur==='request'?'requests':cur;
+  $('#tabs').innerHTML=tabs.map(([id,t,c])=>`<a class="tab ${id===top?'on':''}" href="#${id}">${t}${c?` <span class="count">${c}</span>`:''}</a>`).join('');
+  $('#crumb').innerHTML=role==='admin'?'/ <b>Admin</b>':'/ <b>Asha Verma</b>';$('#av').textContent=role==='admin'?'VY':'AV'}
+const side=cur=>`<nav class="side">${settingsNav.map(([g,items])=>`<h4>${g}</h4>${items.map(([id,t,c])=>`<a href="#${id}" class="${id===cur?'on':''}">${t}${c?` <span class="count">${c}</span>`:''}</a>`).join('')}`).join('')}</nav>`;
+const sp=(cur,body)=>`<div class="with-side">${side(cur)}<div style="min-width:0">${body}</div></div>`;
+const kpi=(k,v,d,trend,col)=>`<div class="stat"><div class="k">${k}</div><div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px"><div><div class="v">${v}</div><div class="d">${d}</div></div>${trend?spark(trend,col):''}</div></div>`;
+const tot=k=>daily.reduce((s,d)=>s+d[k],0);
+/* ---------- pages ---------- */
+const P={
+overview:()=>`${annot('Inbox first, then the headline numbers (each with a 30-day sparkline), the daily route chart and account gauges. Every visual links to its detail page.')}
+<div class="titlebar"><div><h1>Good evening, Vimal</h1><p class="sub">${L('✓ 15/15 checks healthy','good')} · 5 accounts serving · updated 1 min ago</p></div></div>
+<div class="stats">${kpi('Requests · 30 days',fmt(tot('claude')+tot('codex')+tot('paid')),'<span class="up">▲ 12%</span> vs previous',daily.map(d=>d.claude+d.codex+d.paid))}
+${kpi('On subscriptions','96.1%','of all requests',daily.map(d=>(d.claude+d.codex)/(d.claude+d.codex+d.paid)*100),'var(--s-codex)')}
+${kpi('Paid API this week','$35.50','Default pot $31.40 / $100',[2,6,9,14,19,27,35.5],'var(--s-paid)')}
+${kpi('Active members today','9','of 13',[6,8,9,7,3,2,9],'var(--s-claude)')}</div>
+<div class="grid2"><div>
+<div class="box"><div class="box-h"><b>Needs your attention</b><span class="count">3</span></div>
+ <div class="row"><span class="status-ic">${L('▲','warn')}</span><div class="main"><div class="t">2 access requests waiting</div><div class="m">Riya Sharma · Kabir Singh</div></div><a class="btn sm" href="#requests-access">Review</a></div>
+ <div class="row"><span class="status-ic">${L('▲','warn')}</span><div class="main"><div class="t">1 virtual key request</div><div class="m">"embeddings for search"</div></div><a class="btn sm" href="#vkeys">Review</a></div>
+ <div class="row"><span class="status-ic">${L('✕','crit')}</span><div class="main"><div class="t">Vimal Claude at 91% of its weekly limit</div><div class="m">Resets Mon 05:30 · Default keys will rotate to Codex</div></div><a class="btn sm" href="#accounts-routing">Details</a></div></div>
+<div class="box"><div class="box-h"><b>Requests per day</b><span class="m">by route · last 30 days</span><span class="sp"></span><a href="#usage">Usage →</a></div><div class="box-b">${legend(['claude','codex','paid'])}${stackedBars(daily,['claude','codex','paid'])}</div></div>
+</div><div>
+<div class="box"><div class="box-h"><b>Account limits</b><span class="sp"></span><a href="#accounts-routing">All</a></div><div class="box-b" style="display:grid;gap:14px">
+${gauge(91,'Vimal Claude','weekly · resets Mon')}${gauge(55,'Vimal Codex','weekly · resets Tue')}${gauge(40,'claude-second','weekly · resets Sun')}${gauge(8,'Himanshu Claude','weekly · resets Thu')}</div></div>
+<div class="box"><div class="box-h"><b>Health · 24 h</b><span class="sp"></span><a href="#health">All checks</a></div><div class="box-b">${uptime([31])}<div class="m" style="margin-top:6px">1 brief warning (disk, 8 h ago) · now healthy</div></div></div>
+</div></div>`,
+requests:()=>`${annot('Volume + outcome chart above the list; the brush-style time chart doubles as the time filter. Search uses filter tokens.')}
+<div class="titlebar"><div><h1>Requests</h1><p class="sub">Every request through the gateway</p></div><span class="sp"></span><button class="btn">Recent gateway access</button></div>
+<div style="display:flex;gap:8px;margin-bottom:16px"><button class="btn">Filters ▾</button><input class="input" value="member:kabir window:24h"><button class="btn">Clear</button></div>
+<div class="box"><div class="box-h"><b>Outcomes · last 24 h</b><span class="sp"></span></div><div class="box-b">${lines([{n:'Complete',c:'var(--good)',v:Array.from({length:24},()=>40+Math.round(rnd()*50)),l:Array.from({length:24},(_,i)=>i+':00')},{n:'Failed',c:'var(--crit)',v:Array.from({length:24},()=>Math.round(rnd()*6))}],150)}</div></div>
+<div class="box"><div class="box-h"><b>132 requests</b><span class="sp"></span><span class="m">newest first</span></div>
+${[['req_8f2a…','claude-sonnet','429 · stopped: profile limit','0.1s','crit'],['req_77c1…','claude-opus','upstream_error 529','31s','crit'],['req_5b90…','claude-sonnet','complete','2m 4s','good']].map(r=>`<div class="row"><div class="main"><div class="t"><a href="#request">${r[0]}</a> · Kabir Singh</div><div class="m mono">${r[1]} · ${r[3]}</div></div>${L((r[4]==='good'?'✓ ':'✕ ')+r[2],r[4])}<a class="btn sm" href="#request">Inspect</a></div>`).join('')}</div>`,
+request:()=>`<p><a href="#requests">← Requests</a></p><div class="titlebar"><div><h1 class="mono" style="font-size:20px">req_77c1e4a0-…</h1><p class="sub">Kabir Singh · Work laptop (Default) · claude-opus → Vimal Claude</p></div><span class="sp"></span>${L('✕ upstream_error 529','crit')}<button class="btn">Download JSON</button></div>
+<div class="grid2"><div><div class="box"><div class="box-h"><b>Timeline</b><span class="m">31 s total</span></div><div class="box-b">${waterfall()}</div></div>
+<div class="seg" style="margin-bottom:12px"><a class="on">Summary</a><a>Input</a><a>Output</a><a>Events</a><a>Headers</a><a>Usage & category</a></div></div>
+<div><div class="box"><div class="box-h"><b>Tokens</b></div><div class="box-b">${hbars([{n:'Input',v:182000},{n:'Cache read',v:140000,c:'#9887ef'},{n:'Cache write',v:2100,c:'#9887ef'},{n:'Output',v:0}])}</div></div></div></div>`,
+usage:()=>`${annot('Sub-tabs keep one topic per screen. Route split = one 100% bar with direct labels; trend = stacked daily bars; activity heatmap shows when the team works.')}
+<div class="titlebar"><div><h1>Usage</h1><p class="sub">Requests and tokens across all routes</p></div><span class="sp"></span><div class="seg"><a>7d</a><a class="on">30d</a><a>All time</a></div></div>
+<div class="seg" style="margin-bottom:16px"><a class="on">By route</a><a>Leaderboard</a><a>Plan allowance</a><a>Value & categories</a><a>Sessions</a><a>Metrics</a></div>
+<div class="box"><div class="box-h"><b>Route split</b><span class="m">requests</span></div><div class="box-b">${share([{k:'claude',n:'Claude',v:tot('claude')},{k:'codex',n:'Codex',v:tot('codex')},{k:'paid',n:'Paid',v:tot('paid')}])}</div></div>
+<div class="box"><div class="box-h"><b>Daily requests</b></div><div class="box-b">${legend(['claude','codex','paid'])}${stackedBars(daily,['claude','codex','paid'],220)}</div></div>
+<div class="grid2e"><div class="box"><div class="box-h"><b>When the team works</b><span class="m">avg requests per hour</span></div><div class="box-b">${heatmap()}</div></div>
+<div class="box"><div class="box-h"><b>Work categories</b></div><div class="box-b">${hbars([{n:'Implementation',v:9800},{n:'Debugging',v:6100},{n:'Refactoring',v:3300},{n:'Testing',v:2900},{n:'Review',v:1800},{n:'Docs',v:900}],'var(--s-claude)')}</div></div></div>`,
+members:()=>`${annot('Directory with a usage sparkline per member; click through to the member page.')}
+<div class="titlebar"><div><h1>Members</h1><p class="sub">13 members · 2 pending requests</p></div><span class="sp"></span><a class="btn" href="#requests-access">Access requests <span class="count">2</span></a><button class="btn primary">New member</button></div>
+<div style="display:flex;gap:8px;margin-bottom:16px"><input class="input" placeholder="Find a member…"><button class="btn">Status ▾</button><button class="btn">Profile ▾</button></div>
+<div class="box">${[['Vimal Kumar Yadav','@vimalyad','Admin',3,1],['Asha Verma','@asha','Default',2,0],['Kabir Singh','@kabir','Default',1,0],['Coder-Task-Gen-Pipeline','@task-gen','Admin',1,1],['Riya Sharma','@riya','Default',1,0]].map(m=>`<div class="row"><span class="avatar">${m[0][0]}</span><div class="main"><div class="t"><a href="#member">${m[0]}</a> <span class="m">${m[1]}</span></div><div class="m">${m[3]} key${m[3]>1?'s':''} · ${L(m[2],m[2]==='Admin'?'purple':'blue')}</div></div>${spark(Array.from({length:14},()=>rnd()*100))}${m[4]?L('Managed by Admin','purple'):L('✓ Active','good')}</div>`).join('')}</div>`,
+member:()=>`<p><a href="#members">← Members</a></p>
+<div class="titlebar"><span class="avatar" style="width:48px;height:48px;font-size:18px">A</span><div><h1>Asha Verma</h1><p class="sub">@asha · member since 4 Nov · ${L('✓ Active','good')}</p></div></div>
+<div class="stats">${kpi('Requests · 30 d','8.4K','<span class="up">▲ 8%</span>',Array.from({length:30},()=>200+rnd()*200))}${kpi('Tokens · 30 d','390M','',Array.from({length:30},()=>rnd()),'var(--s-codex)')}${kpi('Limit hits','2','this week')}${kpi('Paid API','$3.10','from Default pot')}</div>
+<div class="grid2"><div>
+<div class="box"><div class="box-h"><b>Gateway keys</b><span class="count">2 of 5</span><span class="sp"></span><button class="btn sm">Apply profile to selected</button><button class="btn sm primary">New key</button></div>
+${[['Work laptop','cu_7Hq…','Default'],['Personal laptop','cu_2Bc…','Default']].map(k=>`<div class="row"><input type="checkbox"><div class="main"><div class="t">${k[0]} <span class="m mono">${k[1]}</span></div><div class="m">last used 2 min ago</div></div>${spark(Array.from({length:14},()=>rnd()*100))}<select class="input" style="width:140px"><option>${k[2]}</option><option>Admin</option></select><button class="btn sm">Rotate</button><button class="btn sm danger">Revoke</button></div>`).join('')}</div>
+<div class="box"><div class="box-h"><b>Where Asha's requests went</b></div><div class="box-b">${share([{k:'claude',n:'Claude',v:6100},{k:'codex',n:'Codex',v:2200},{k:'paid',n:'Paid',v:140}])}</div></div>
+</div><div>
+<div class="box"><div class="box-h"><b>Portal login</b></div><div class="row"><div class="main">2 active sessions</div><button class="btn sm">Sessions</button></div></div>
+<div class="danger-zone"><div class="dz-h">Danger zone</div>
+<div class="row"><div class="main"><div class="t">Manage under Admin</div><div class="m">Move keys under you; optionally disable login</div></div><button class="btn sm danger">Manage</button></div>
+<div class="row"><div class="main"><div class="t">Revoke access</div><div class="m">All keys stop. History is kept.</div></div><button class="btn sm danger">Revoke</button></div></div>
+</div></div>`,
+keys:()=>`${annot('Flow diagram answers "where does each key’s traffic go?" at a glance: keys → profiles → accounts. Below it, every key in one bulk-editable list.')}
+<div class="titlebar"><div><h1>Keys</h1><p class="sub">15 active keys across 13 members</p></div><span class="sp"></span><a class="btn" href="#profiles">Manage profiles</a></div>
+<div class="box"><div class="box-h"><b>Traffic flow this week</b><span class="m">keys → profiles → accounts (K requests)</span></div><div class="box-b">${flow()}</div></div>
+<div class="box"><div class="box-h"><input type="checkbox"><b>3 selected</b><span class="sp"></span><input class="input" placeholder="Filter keys…" style="width:200px"><button class="btn sm">Apply profile… ▾</button></div>
+${[['Work laptop','Asha Verma','Default'],['Main','Vimal Kumar Yadav','Admin'],['Pipeline','Coder-Task-Gen-Pipeline','Admin'],['Default','Kabir Singh','Default']].map(k=>`<div class="row"><input type="checkbox" ${k[2]==='Default'?'checked':''}><div class="main"><div class="t">${k[0]} <span class="m">· ${k[1]}</span></div></div>${spark(Array.from({length:14},()=>rnd()*100),k[2]==='Admin'?'#9887ef':'var(--s-claude)')}${L(k[2],k[2]==='Admin'?'purple':'blue')}</div>`).join('')}</div>`,
+settings:()=>P.profiles(),
+profiles:()=>sp('profiles',`${annot('Each profile card shows its pot as a progress bar with a projected-by-Monday marker, and its accounts as colored chips.')}
+<div class="titlebar"><div><h2>Profiles</h2><p class="sub">A profile sets a key's limits, accounts and paid budget.</p></div><span class="sp"></span><button class="btn primary">New profile</button></div>
+${[['Default','120/min · 10 at a time','Rotate',[['Vimal Claude','claude'],['Vimal Codex','codex']],10,31.4,100,63],['Admin','No limits','Rotate',[['Vimal Claude','claude'],['claude-second','claude'],['Himanshu Claude','claude'],['Vimal Codex','codex'],['Himanshu Codex','codex']],4,4.1,0,0]].map(p=>`<div class="box"><div class="box-h"><b><a href="#profile-edit">${p[0]}</a></b><span class="count">${p[4]} keys</span><span class="sp"></span><a class="btn sm" href="#profile-edit">Edit</a><button class="btn sm">Duplicate</button></div><div class="box-b">
+<div class="m" style="margin-bottom:8px">${p[1]} · ${p[2]}</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${p[3].map(a=>`<span class="label"><i style="width:8px;height:8px;border-radius:2px;background:${C[a[1]]}"></i>${a[0]}</span>`).join('')}<span class="label"><i style="width:8px;height:8px;border-radius:2px;background:var(--s-paid)"></i>Paid API</span></div>
+${p[6]?pot(p[5],p[6],p[7]):`<div class="m">Paid API: $${p[5]} this week · no cap</div>`}</div></div>`).join('')}`),
+'profile-edit':()=>sp('profiles',`<p><a href="#profiles">← Profiles</a></p><div class="titlebar"><div><h2>Default</h2><p class="sub">Used by 10 keys · new keys start here</p></div></div>
+<div class="grid2"><div class="form"><div class="field"><label>Name</label><input class="input" value="Default"></div>
+<div class="field"><label>Request limits <span class="m">per key</span></label><div class="inline"><input class="input" value="120"><span class="m">per minute</span><input class="input" value="10"><span class="m">at once</span></div><label class="check"><input type="checkbox"> No limit</label></div>
+<div class="field"><label>Subscription accounts</label><div class="hint" style="margin:0 0 8px">Keys only ever use these. Drag to order.</div>
+<div class="order"><div>⋮⋮ <i style="width:8px;height:8px;border-radius:2px;background:var(--s-claude)"></i>Vimal Claude <span class="sp" style="flex:1"></span>${spark([40,55,70,80,91],'var(--crit)',60,18)} 91%</div><div>⋮⋮ <i style="width:8px;height:8px;border-radius:2px;background:var(--s-codex)"></i>Vimal Codex <span style="flex:1"></span>${spark([30,40,44,50,55],'var(--warn)',60,18)} 55%</div></div><button class="btn sm" style="margin-top:8px">+ Add account</button></div>
+<div class="field"><label>How keys use them</label><label class="check"><input type="radio" name="m"><span><b>In order</b><br><span class="m">First until it runs out, then the next</span></span></label><label class="check"><input type="radio" name="m" checked><span><b>Rotate</b><br><span class="m">Spread sessions by quota left and load</span></span></label></div>
+<div class="field"><label>Paid fallback (BetterRate)</label><label class="check"><input type="checkbox" checked> Use paid API when all accounts are out</label><div class="inline"><span class="m">Weekly pot $</span><input class="input" value="100"></div><div class="hint">Shared by every key on this profile. When it's spent, keys stop until Monday.</div></div>
+<button class="btn primary">Save changes</button></div>
+<div><div class="box"><div class="box-h"><b>This week</b></div><div class="box-b">${pot(31.4,100,63)}<div style="margin-top:12px">${hbars([{n:'Asha Verma',v:3.1,c:'var(--s-paid)'},{n:'Kabir Singh',v:9.8,c:'var(--s-paid)'},{n:'Riya Sharma',v:6.2,c:'var(--s-paid)'}],'',' $')}</div></div></div>
+<div class="box"><div class="box-h"><b>Stops this week</b></div><div class="box-b">${lines([{n:'Stops',c:'var(--serious)',v:[0,1,0,3,2,0,1],l:days}],120)}</div></div></div></div>
+<div class="danger-zone"><div class="dz-h">Danger zone</div><div class="row"><div class="main"><div class="t">Archive profile</div><div class="m">Default can't be archived</div></div><button class="btn sm danger" disabled>Archive</button></div></div>`),
+'accounts-routing':()=>sp('accounts-routing',`<div class="titlebar"><div><h2>Subscription accounts</h2><p class="sub">Claude and Codex logins. Profiles choose which keys use them.</p></div><span class="sp"></span><button class="btn primary">Add account</button></div>
+<div class="box"><div class="box-h"><b>Weekly limit used</b><span class="m">last 7 days</span></div><div class="box-b">${lines([{n:'Vimal Claude',c:'var(--s-claude)',v:[22,35,48,61,74,85,91],l:days},{n:'Vimal Codex',c:'var(--s-codex)',v:[10,18,25,33,41,49,55]},{n:'claude-second',c:'#9887ef',v:[5,9,15,22,30,36,40]}],170,'%')}</div></div>
+<div class="box">${[['Vimal Claude','Claude',91,'good','Serving','Default, Admin',1.2],['claude-second','Claude Ultra',40,'good','Serving','Admin',2.1],['Himanshu Claude','Claude Ultra',8,'good','Serving','Admin',1.4],['Vimal Codex','Codex',55,'good','Serving','Default, Admin',3.2],['Himanshu Codex','Codex',12,'warn','Cooling down 2 m','Admin',2.8]].map(a=>`<div class="row">${gauge(a[2],a[0],a[1]+' · used by '+a[5])}<span style="flex:1"></span><div class="m" style="text-align:right">first byte ${a[6]}s<br>${a[4]}</div>${a[3]==='good'?L('✓ Serving','good'):L('▲ '+a[4],'warn')}<button class="btn sm">Edit</button></div>`).join('')}</div>`),
+paid:()=>sp('paid',`<div class="titlebar"><div><h2>Budget & spend</h2><p class="sub">Paid API (BetterRate) after subscriptions run out</p></div></div>
+<div class="stats" style="grid-template-columns:repeat(3,1fr)">${kpi('Spent this week','$35.50','of $100 global cap',[2,6,9,14,19,27,35.5],'var(--s-paid)')}${kpi('Calls','1.9K','<span class="down">31 failed</span>')}${kpi('Upstream','BetterRate','✓ healthy')}</div>
+<div class="box"><div class="box-h"><b>Spend per day</b></div><div class="box-b">${lines([{n:'Default',c:'var(--s-paid)',v:[2,4,3,5,5,8,4.4],l:days},{n:'Admin',c:'#9887ef',v:[0,.2,1,.4,.9,1.1,.5]}],150,'$')}</div></div>
+<div class="box"><div class="box-h"><b>Pots by profile</b></div><div class="box-b"><div class="m">Default</div>${pot(31.4,100,63)}<div class="m" style="margin-top:8px">Admin · $4.10 · no cap</div></div></div>`),
+connectors:()=>sp('connectors',`<div class="titlebar"><div><h2>Connectors</h2><p class="sub">MCP connectors members can set up with their own accounts.</p></div></div>
+<div class="box"><div class="box-h"><b>Most picked</b></div><div class="box-b">${hbars([{n:'Notion',v:7},{n:'Sentry',v:5},{n:'Gmail',v:4},{n:'Datadog',v:2}],'var(--s-claude)',' members')}</div></div>
+<div class="box">${[['Notion','Work tools','GA'],['Gmail','Google Workspace','Beta'],['Sentry','Monitoring','GA']].map(c=>`<div class="row"><div class="main"><div class="t">${c[0]}</div><div class="m">${c[1]}</div></div>${c[2]==='Beta'?L('Beta','warn'):L('GA')}<label class="check"><input type="checkbox" checked> Enabled</label></div>`).join('')}</div>`),
+health:()=>sp('health',`<div class="titlebar"><div><h2>Health</h2><p class="sub">Updates every minute · last 20 s ago</p></div><span class="sp"></span><button class="btn">Refresh</button></div>
+<div class="box">${[['Gateway',[]],['Audit worker',[]],['Disk',[31]],['Backups',[]],['Off-site backup',[]],['Off-site archive',[]],['Upstream auth',[]]].map(c=>`<div class="row"><div class="main" style="flex:0 0 160px"><div class="t">${c[0]}</div></div><div style="flex:1">${uptime(c[1])}</div>${st('good')}</div>`).join('')}</div>`),
+'m-overview':()=>`${annot('Member home: profile and limits up top, usage with sparklines, where their requests went, and a setup checklist.')}
+<div class="titlebar"><div><h1>Hi Asha</h1><p class="sub">Profile ${L('Default','blue')} · 120 requests/min · 10 at once per key</p></div></div>
+<div class="stats">${kpi('Requests · 30 d','8.4K','<span class="up">▲ 8%</span>',Array.from({length:30},()=>200+rnd()*200))}${kpi('Tokens · 30 d','390M','',Array.from({length:30},()=>rnd()),'var(--s-codex)')}${kpi('Leaderboard','#2','of 13')}${kpi('Limit hits','2','this week')}</div>
+<div class="grid2"><div><div class="box"><div class="box-h"><b>Your requests per day</b></div><div class="box-b">${legend(['claude','codex','paid'])}${stackedBars(daily.map(d=>({d:d.d,claude:Math.round(d.claude/9),codex:Math.round(d.codex/9),paid:Math.round(d.paid/9)})),['claude','codex','paid'],180)}</div></div></div>
+<div><div class="box"><div class="box-h"><b>Get set up</b></div><div class="row">${L('✓','good')}<div class="main">Key created</div></div><div class="row">${L('✓','good')}<div class="main">Claude Code connected</div></div><div class="row">${L('○')}<div class="main"><a href="#m-connectors">Add connectors</a> <span class="m">optional</span></div></div></div>
+<div class="box"><div class="box-h"><b>Where your requests went</b></div><div class="box-b">${share([{k:'claude',n:'Claude',v:6100},{k:'codex',n:'Codex',v:2200},{k:'paid',n:'Paid',v:140}])}</div></div></div></div>`,
+'m-keys':()=>`<div class="titlebar"><div><h1>Keys</h1><p class="sub">A separate key per device · 2 of 5 used</p></div><span class="sp"></span><button class="btn primary">New key</button></div>
+<div class="secret"><b>New key "Work laptop"</b> — copy it now, it won't be shown again.<pre class="cmd mono">cu_7HqP…(shown once)</pre><button class="btn sm">Copy</button> <button class="btn sm">Done</button></div>
+<div class="box">${[['Work laptop','cu_7Hq…'],['Personal laptop','cu_2Bc…']].map(k=>`<div class="row"><div class="main"><div class="t">${k[0]} <span class="m mono">${k[1]}</span></div><div class="m">Profile Default · 120/min · 10 at once · set by Admin</div></div>${spark(Array.from({length:14},()=>rnd()*100))}<button class="btn sm">Rename</button><button class="btn sm">Rotate</button><button class="btn sm danger">Revoke</button></div>`).join('')}</div>`,
+'m-setup':()=>`<div class="titlebar"><div><h1>Setup</h1><p class="sub">Connect Claude Code on this computer</p></div></div>
+<div class="seg" style="margin-bottom:16px"><a class="on">macOS / Linux / WSL</a><a>Windows PowerShell</a></div>
+<div class="box"><div class="row"><b>1</b><div class="main">Copy and run<pre class="cmd mono">curl -fsSL https://…/setup | python3 - --url https://…</pre></div><button class="btn sm">Copy</button></div><div class="row"><b>2</b><div class="main">Paste your key when asked</div></div><div class="row"><b>3</b><div class="main">Run <span class="mono">claude</span>, then <span class="mono">/status</span></div></div></div>`,
+'m-connectors':()=>`<div class="titlebar"><div><h1>Connectors</h1><p class="sub">Run on your computer; you sign in with your own accounts.</p></div></div>
+<div class="grid2"><div class="box"><div class="box-h"><label class="check" style="margin:0"><input type="checkbox"> Select all</label></div>${['Notion','Sentry','Gmail (beta)'].map(c=>`<div class="row"><input type="checkbox" checked><div class="main">${c}</div></div>`).join('')}</div>
+<div><b>Claude Code</b><pre class="cmd mono">claude mcp add --scope user --transport http notion 'https://mcp.notion.com/mcp'</pre><button class="btn sm">Copy</button></div></div>`,
+'m-leader':()=>`<div class="titlebar"><div><h1>Leaderboard</h1><p class="sub">Activity, not productivity</p></div><span class="sp"></span><div class="seg"><a class="on">Requests</a><a>Tokens</a></div></div>
+<div class="box"><div class="box-b">${hbars([{n:'Admin',v:21000,c:'#9887ef'},{n:'Asha Verma (you)',v:8400,c:'var(--s-claude)'},{n:'Kabir Singh',v:5000,c:'#6e7681'},{n:'Riya Sharma',v:4100,c:'#6e7681'},{n:'Arjun Rao',v:2600,c:'#6e7681'}])}</div></div>`,
+'m-api':()=>`<div class="titlebar"><div><h1>Developer API</h1><p class="sub">Direct OpenAI-compatible access, if your admin approves</p></div></div>
+<div class="box"><div class="row"><div class="main"><div class="t">Status: Not requested</div><div class="m">Tell us what you'll use it for</div></div><button class="btn primary">Request access</button></div></div>`};
+function render(){const h=location.hash.slice(1)||(role==='admin'?'overview':'m-overview');shell(h);
+  const p=P[h]||(()=>sp(h,`<div class="titlebar"><div><h2>${(settingsNav.flatMap(g=>g[1]).find(x=>x[0]===h)||[,'Page'])[1]}</h2><p class="sub">Same controls as today, laid out as a settings page with charts where data exists.</p></div></div><div class="box"><div class="row"><div class="main m">Placeholder in the mock-up.</div></div></div>`));
+  $('#app').innerHTML=p();window.scrollTo(0,0)}
+$('#asAdmin').onclick=()=>{role='admin';location.hash='overview'};$('#asMember').onclick=()=>{role='member';location.hash='m-overview'};
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);role=h.startsWith('m-')?'member':'admin';render()});render();
+// tooltip + crosshair
+const tip=$('#tip');document.addEventListener('mousemove',e=>{const t=e.target.closest('[data-tip]');document.querySelectorAll('.cross').forEach(c=>c.style.display='none');
+  if(!t){tip.style.display='none';return}tip.innerHTML=t.dataset.tip.replace(/<i class="sw sw-(\w+)"><\/i>/g,'<i style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;background:var(--s-$1)"></i>');
+  tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=(e.clientY+14)+'px';
+  if(t.dataset.cross){const c=t.ownerSVGElement.querySelector('.cross');c.setAttribute('x1',t.dataset.cross);c.setAttribute('x2',t.dataset.cross);c.style.display=''}});
+</script>
+</body>
+</html>

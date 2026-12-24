@@ -5,12 +5,12 @@ This guide explains how to operate the deployed platform, investigate requests, 
 ## Quick start
 
 1. Open the platform's current Cloudflare HTTPS origin. Sign in with an administrator account. The admin console is `/manage`.
-2. Open **Operations**. Check the report time, gateway readiness, audit worker readiness, projection lag and disk headroom. An old green report is not evidence of current health.
-3. Open **Members & keys → Access requests** to review pending users. Approve only the intended person. New keys start on the Default profile.
+2. Open **Settings → Health**. Check the report time, gateway readiness, audit worker readiness, projection lag and disk headroom. An old green report is not evidence of current health.
+3. Open **Settings → Access requests** to review pending users. Approve only the intended person. New keys start on the Default profile.
 4. Have the member claim their own token from the member portal. Send them the platform URL, not the upstream subscription credential.
-5. Open **Connection** and use its Claude Code settings. The public model base URL ends in `/gateway`.
-6. After a member sends a request, open **Request explorer**. Confirm their member ID, provider, response status, usage coverage and capture state.
-7. Open **Usage & value → Plan allowance**. Read account usage and member gateway shares separately. Note when the provider reading was observed and when its reset occurs.
+5. Open **Settings → Claude Code setup** and use its Claude Code settings. The public model base URL ends in `/gateway`.
+6. After a member sends a request, open **Requests**. Confirm their member ID, provider, response status, usage coverage and capture state.
+7. Open **Usage → Plan allowance**. Read account usage and member gateway shares separately. Note when the provider reading was observed and when its reset occurs.
 8. Read **MCP setup** in the guide selector before connecting an AI client. Admin actions are supported, but captured prompt/response access is separately enabled.
 
 For routine checks, no inference request is necessary. Dashboard refreshes, the operations streaming probe and MCP reporting tools do not call Claude for generation.
@@ -40,7 +40,7 @@ Sign in at the root URL. Administrators can open `/manage`; signed-out users are
 
 Browser logins use host-only Secure, HttpOnly, SameSite=Strict access and refresh cookies. The access token lasts 15 minutes; the dashboard silently renews it when needed. The refresh login has no server-side idle or absolute timeout. Its browser cookie lasts up to 400 days and is renewed on rotation, so ordinary inactivity or closing and reopening the browser does not sign you out. Sign in once after this upgrade to obtain a refresh cookie; existing legacy logins keep their earlier expiry until then.
 
-Signing out invalidates that browser's entire login family, including its refresh token. **Accounts & sessions** shows these logins as **Until signed out**; revoking one or all sessions stops their access and refresh tokens. Clearing cookies, moving to a new tunnel hostname, administrator revocation or detected refresh-token reuse can require sign-in again. A temporary network/server error leaves the login intact and shows a retryable error. Private MCP/script logins retain their 12-hour absolute and one-hour idle limits.
+Signing out invalidates that browser's entire login family, including its refresh token. **Settings → Portal accounts & sessions** shows these logins as **Until signed out**; revoking one or all sessions stops their access and refresh tokens. Clearing cookies, moving to a new tunnel hostname, administrator revocation or detected refresh-token reuse can require sign-in again. A temporary network/server error leaves the login intact and shows a retryable error. Private MCP/script logins retain their 12-hour absolute and one-hour idle limits.
 
 Authenticated mutations also require CSRF verification. The dashboard supplies this automatically. The MCP bridge obtains the CSRF token internally before an action; do not paste cookie or CSRF values into chat or terminal command arguments.
 
@@ -60,24 +60,30 @@ If the dashboard redirects unexpectedly, sign in again and reload it. A 403 usua
 
 ## Dashboard navigation
 
-| Page | Use it for | First checks |
-| --- | --- | --- |
-| Metrics | Traffic, errors, tokens, timing distributions and top contributors | Window, mode, sample counts and usage coverage |
-| Request explorer | Finding a request and examining metadata, capture and events | Time range, filters, request ID, capture state |
-| Usage & value | Account quota observations, member shares, categories, value and expenses | Which denominator and time window each panel uses |
-| Profiles | Subscription accounts, per-key limits and shared paid budgets | Assigned keys and spend this week |
-| Members & keys | Operator-managed keys, profile assignments and revocation | Correct member ID, active state and key prefix |
-| Members & keys → Access requests | Portal approval, rejection and revocation | Intended account and current request state |
-| Accounts & sessions | Account search, session sign-out and admin action log | Account ID versus member ID |
-| Operations | Health, projection, storage, backups and streaming diagnostics | Report age before interpreting status |
-| Connection | Member terminal settings and gateway capture/credential status | Current hostname and `/gateway` suffix |
-| Admin guide & MCP | Searchable operating instructions, setup and tool reference | Choose the relevant guide and section |
+Use the six tabs across the top of the admin console. Type a page name in **Jump to…** and press Enter to open the first match. The account menu contains **Member portal** and **Sign out**.
 
-The sidebar groups related views: **Overview** (Sessions and Metrics), **Usage & value** (Leaderboard), **Members & keys** (Access requests, Virtual key requests, and Accounts & sessions), **Routing & API** (OpenAI API), and **Operations & setup** (Connection and Admin guide & MCP). Request explorer stays a direct link. Existing view links open the corresponding subview. Long tables offer 10, 25, or 50 rows per page within their loaded results; Request explorer keeps its server-side cursor pagination. Metrics separates Overview, Performance and Errors & capture. Usage & value separates Member usage and Plan allowance. Operations opens on Health; Capacity, Recovery and Stream diagnostics load when selected. Request detail fetches retained input/output only when you open that section. Search and status filters narrow member and access-request lists, while key creation and secondary metadata expand on demand.
+| Tab | What you can do |
+| --- | --- |
+| Overview | Check team activity by route and refresh Codex limits. |
+| Requests | Search requests, inspect captures and events, download JSON, and correct work categories. |
+| Usage | Choose **By route**, **Leaderboard**, **Plan allowance**, **Value & categories**, **Sessions**, or **Metrics**. Select a member or category in a report to inspect matching requests. |
+| Members | Create member keys, assign profiles, take over key management, and revoke access. |
+| Keys | Create, edit, rotate, or revoke keys for members you manage. |
+| Settings | Choose a section in the sidebar or open **Settings section** on smaller screens. |
 
-Loading sections display **Loading…** instead of sample charts or empty-state placeholders; report refreshes preserve their previous height to reduce jumps. Empty states appear only after a successful response confirms there is no matching data.
+| Settings group | Pages |
+| --- | --- |
+| Access | Access requests, Portal accounts & sessions, Audit log |
+| Keys & policy | Profiles, Virtual keys (including direct API requests) |
+| Routing | Subscription accounts, Routing rules, Model mapping |
+| Paid API | Budget & spend (including recent calls), Model prices, Session summaries |
+| Integrations | Connectors, Claude Code setup |
+| System | Health, Backups & recovery, Diagnostics, Gateway status |
+| Help | Admin guide & MCP |
 
-Charts have tabular alternatives. App dropdowns support keyboard selection. Wide tables scroll horizontally on small screens. If a deployment happened while your tab was open, reload once to obtain the new frontend; an existing tab can continue using its earlier release assets.
+Bookmark a page such as `/manage#/usage/leaderboard` or `/manage#/settings/profiles`. Earlier `#view/` links still open their corresponding pages. Request filters and the selected guide chapter stay in the URL.
+
+On phones, swipe the tab row to reach more pages. Tables stack into cards. Long lists offer 10, 25, or 50 rows per page. Requests uses Previous and Next to load results from the server and fetches retained input and output when opened. Use the arrow keys to inspect chart intervals, or expand **View data**.
 
 ## Onboard and approve members
 
@@ -85,10 +91,10 @@ A normal onboarding sequence is:
 
 1. The person registers a portal account and signs in.
 2. They submit **Request access** with a reason.
-3. You find the pending item under **Members & keys → Access requests**, and verify the username and display name.
+3. You find the pending item under **Settings → Access requests**, and verify the username and display name.
 4. Choose **Approve** or **Reject**. Only pending requests can be decided; a conflict means the state changed and should be refreshed.
 5. An approved member uses **Get my auth token** in their own portal. The full platform token stays visible in their portal while it is active, and administrators can view any active member's key again with **Show key** under Members & keys. Each reveal is recorded as `member.key.reveal` in the admin action log. The gateway authenticates with a SHA-256 hash; a separate AES-GCM copy, keyed from the administrator secret, lets the portal show it again. Tokens issued before this change must be replaced once to become viewable, and changing the administrator secret has the same effect.
-6. They set their terminal variables using **Connection** and keep their token private.
+6. They set their terminal variables using **Settings → Claude Code setup** and keep their token private.
 
 Typical states are `none`, `pending`, `approved`, `active`, `rejected` and `revoked`. Approved means the member may claim a token; active means a token has been issued. A rejected or revoked member can submit a new request. Approval is not a transfer of the upstream credential.
 
@@ -102,7 +108,7 @@ Do not assume the account ID, access-request ID and member ID are interchangeabl
 
 The gateway counts each key’s admissions across all instances. RPM counts requests admitted in a rolling 60-second window. Concurrency counts requests still in progress. Reaching either limit returns HTTP 429. Either limit can be unlimited. The gateway still records admissions, and infrastructure capacity checks still apply.
 
-Open **Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Members & keys** or **My keys**, choose a profile beside a key or check multiple keys and choose **Apply profile to selected keys**. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
+Open **Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Members** or **Keys**, choose a profile beside a key or check multiple keys and choose **Apply profile to selected keys**. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
 
 New keys start on **Default**, initially 120 RPM and 10 concurrent requests per key. V028 assigns **Admin** to existing keys of managed members, initially with both limits unlimited. Admin is a key profile and grants no portal privileges. Before archiving a profile, reassign all keys, including revoked keys. Default cannot be archived. Look for `profile.create`, `profile.update`, `profile.duplicate`, `profile.archive` and `member.key.profile.assign` in the action log.
 
@@ -180,7 +186,7 @@ Recent member usage and recent gateway access are collapsed initially and load o
 
 ## One-time terminal setup
 
-Use **Connection → Set up once** (or the member portal's **Connect your terminal** card). Copy the setup command into a terminal, then enter the member's platform key at the hidden prompt. It downloads the versioned installer over HTTPS into a temporary directory and removes that copy when finished. No key is embedded in the command or shell history. Choose the operating system of the terminal you are configuring. macOS/Linux/WSL requires Python 3, curl and an installed `claude` command. Native Windows requires Claude Code, Python 3 with the `py` launcher, and Windows PowerShell 5.1 or later. The PowerShell command downloads a temporary Python file; it does not change execution policy or require an administrator terminal. Setup checks file permissions before asking for a key. Files owned by the Windows Administrators group from a previous elevated setup are normalized to the current user when existing permissions allow; setup files remain readable only by that user and SYSTEM. Files owned by another account or redirected through a junction are still rejected. If permission repair is denied, the error identifies the exact path; use your own Windows profile rather than changing permissions across an entire home directory. WSL uses its own Linux home and installation. You can also inspect and download the installer before running it.
+Use **Settings → Claude Code setup** (or the member portal's **Setup** tab). Copy the setup command into a terminal, then enter the member's platform key at the hidden prompt. It downloads the versioned installer over HTTPS into a temporary directory and removes that copy when finished. No key is embedded in the command or shell history. Choose the operating system of the terminal you are configuring. macOS/Linux/WSL requires Python 3, curl and an installed `claude` command. Native Windows requires Claude Code, Python 3 with the `py` launcher, and Windows PowerShell 5.1 or later. The PowerShell command downloads a temporary Python file; it does not change execution policy or require an administrator terminal. Setup checks file permissions before asking for a key. Files owned by the Windows Administrators group from a previous elevated setup are normalized to the current user when existing permissions allow; setup files remain readable only by that user and SYSTEM. Files owned by another account or redirected through a junction are still rejected. If permission repair is denied, the error identifies the exact path; use your own Windows profile rather than changing permissions across an entire home directory. WSL uses its own Linux home and installation. You can also inspect and download the installer before running it.
 
 When a member retrieves or rotates a token, the portal displays it beside access controls and focuses **Save your new token**. Copy it before leaving the page; the platform cannot show it again. Setup instructions appear after token issuance.
 
@@ -254,7 +260,7 @@ Creation is not an idempotent upsert. If an expense submission times out, inspec
 
 ## Member connectors
 
-Open **Members & keys → Connectors** to show or hide each service in the member portal. All connectors start enabled. Changes take effect when a member next loads or refreshes the catalog. Each change records the administrator, connector ID and enabled state in the action log. Hiding a service leaves local installations and OAuth grants intact.
+Open **Settings → Connectors** to show or hide each service in the member portal. All connectors start enabled. Changes take effect when a member next loads or refreshes the catalog. Each change records the administrator, connector ID and enabled state in the action log. Hiding a service leaves local installations and OAuth grants intact.
 
 Members open **Connectors**, select services and regions, and copy the commands for their CLI. Each member signs in locally with their own accounts. The gateway never receives or stores connector credentials. Tool results included in model requests still follow the usual request capture policy.
 
@@ -350,7 +356,7 @@ CONTROL_USAGE_DOCKER_SUDO=1 python3 scripts/backup_database.py --verify-latest
 
 The summarizer reads the newest main-conversation request already recorded for the session. It sends OpenAI only the member's prompts, short assistant replies, the names and targets of tools used, and the project folder name. System prompts, tool outputs and file contents are not sent. Requests are made with `store: false`. The member portal tells members about this.
 
-**OpenAI API** (under Manage) shows this week's spending against the weekly cap, which defaults to $100. It also holds the summary model and its prices. Weeks run Monday 00:00 to Monday 00:00 UTC. Each call reserves an estimated cost under a database lock before it is sent, then settles based on reported usage and configured prices. Once the cap is reached, no new calls are made until the cap is raised or the week resets. Calls with an unknown outcome, such as a timeout, keep counting their reservation. Changes are recorded in the admin action log. Set a budget limit on the key in OpenAI's dashboard as a second safeguard.
+**Settings → Budget & spend** shows this week's spending against the weekly cap, which defaults to $100. Choose the summary model and its prices in **Settings → Session summaries**. Weeks run Monday 00:00 to Monday 00:00 UTC. Each call reserves an estimated cost under a database lock before it is sent, then settles based on reported usage and configured prices. Once the cap is reached, no new calls are made until the cap is raised or the week resets. Calls with an unknown outcome, such as a timeout, keep counting their reservation. Changes are recorded in the admin action log. Set a budget limit on the key in OpenAI's dashboard as a second safeguard.
 
 The gateway calls OpenAI through the key broker (below) using a **virtual key** read from `secrets/openai-virtual-key` (`/run/secrets/openai-virtual-key` in each app slot). The file is re-read on every use, so no restart is needed. An empty file disables summaries. The summaries limit on this page is an inner limit for summaries only. The broker's weekly cap covers all OpenAI spending.
 
@@ -364,7 +370,7 @@ The broker (`openai-broker`) is a separate container and the only one given the 
 4. Forwards the call with the real key, passes the response (including streamed events) back unchanged, and settles the actual cost from the reported usage. Calls whose usage is unknown keep their reservation.
 5. Records every call in `broker_calls`, including denied ones: key, purpose, member, model, tokens, cost, status, duration and OpenAI request ID.
 
-Manage it under **OpenAI API** in `/manage`. There you can set the global weekly cap (default $100, Monday 00:00 UTC), create, edit and revoke virtual keys (with weekly budget, RPM, allowed models, output-token ceiling, expiry and an optional member), edit model prices, and view recent calls. Administrators can view any virtual key again with **Show key**. The broker keeps an AES-GCM sealed copy keyed from `secrets/broker-admin-token`, while authentication uses only the SHA-256 hash. Each reveal is recorded as `broker.key.reveal`. If that token is ever replaced, older keys can no longer be shown and need a replacement key. Changes and reveals are recorded in both the broker's admin log and the gateway's admin action log. The gateway reaches the broker's admin API with `secrets/broker-admin-token`. The broker is not published on any host port.
+Manage it in **Settings** under **Budget & spend**, **Virtual keys**, and **Model prices**. There you can set the global weekly cap (default $100, Monday 00:00 UTC), create, edit and revoke virtual keys (with weekly budget, RPM, allowed models, output-token ceiling, expiry and an optional member), edit model prices, and view recent calls. Administrators can view any virtual key again with **Show key**. The broker keeps an AES-GCM sealed copy keyed from `secrets/broker-admin-token`, while authentication uses only the SHA-256 hash. Each reveal is recorded as `broker.key.reveal`. If that token is ever replaced, older keys can no longer be shown and need a replacement key. Changes and reveals are recorded in both the broker's admin log and the gateway's admin action log. The gateway reaches the broker's admin API with `secrets/broker-admin-token`. The broker is not published on any host port.
 
 **What this isolation does and does not cover:** a compromised gateway can use or exhaust only the virtual keys and budgets it has; it cannot read the real key. Anyone with root on the host can still read any container's secrets. The broker shares the application's database login, so broker tables (key hashes, ledger) are readable with that login, but the real key is never stored in the database.
 
@@ -437,17 +443,17 @@ To dedicate an account to particular keys, include it only in profiles assigned 
 
 Members and administrators see all-time gateway usage for Claude subscription, Codex subscription, and paid API fallback separately. They can rank the leaderboard by requests or observed tokens. Counts reflect recorded Claude Code requests, including unsuccessful requests; tokens are observed usage, not remaining quota or a bill. Background summaries are not included. The leaderboard shows display names to signed-in members with active workspace access and to administrators. Unlinked keys use a numbered label. **You** identifies the signed-in member’s row. It shows activity, not productivity.
 
-Members can request direct OpenAI-compatible access from **Virtual key**. Administrators review these under **Virtual key requests**. Choose **Provision key** for pending or previously approved requests. The member needs active workspace access. Set a weekly budget, RPM, and at least one priced model. Members reveal or copy their own key in the portal; admins can revoke it from the review queue.
+Members can request direct OpenAI-compatible access from **Developer API**. Administrators review these under **Settings → Virtual keys**. Choose **Provision key** for pending or previously approved requests. The member needs active workspace access. Set a weekly budget, RPM, and at least one priced model. Members reveal or copy their own key in the portal; admins can revoke it from the review queue.
 
 Use the portal's base URL (`/gateway/api/v1` on the public edge) with the issued virtual key as `OPENAI_API_KEY`. `GET /models`, `POST /responses`, and `POST /embeddings` are supported. Responses requests accept stateless text input, optional instructions, and streaming; Chat Completions, hosted tools, and stored conversations are not supported. Direct requests are paid immediately and use the broker's per-key limits and shared weekly cap. They do not use Claude or Codex subscription quota. Internal keys and broker admin endpoints are not exposed by this route.
 
-**Overview** shows Codex limits at a glance. **Usage & value → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows no five-hour card; refreshing does not poll Codex. Limits are grouped per account, with the deployment’s name. Every enabled Claude account is listed, even before its first observation. Because Anthropic reports limits only on responses, an enabled Claude account with no observation for an hour gets one minimal request (one output token on the smallest model) to read them; that is the only time the meter contacts a provider on its own. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
+**Overview** shows Codex limits at a glance. **Usage → Plan allowance** shows detailed breakdowns for Codex’s five-hour and weekly windows when reported in trusted response headers. Unreported windows stay **Unknown**, except that a plan whose recent reports carry only a weekly window shows no five-hour card; refreshing does not poll Codex. Limits are grouped per account, with the deployment’s name. Every enabled Claude account is listed, even before its first observation. Because Anthropic reports limits only on responses, an enabled Claude account with no observation for an hour gets one minimal request (one output token on the smallest model) to read them; that is the only time the meter contacts a provider on its own. Once the OpenAI API key is used in the current budget week (Monday to Monday, UTC), Plan allowance also shows its spend against the weekly cap, broken down by key.
 
 
 ### Direct embeddings
 
 Send `POST /gateway/api/v1/embeddings` with an active, provisioned direct virtual key. The endpoint-specific model allowlist starts with `text-embedding-3-small`; no separate credential or change to the key’s Responses model list is needed. The private broker sends the request to the configured upstream’s `/v1/embeddings` route. Responses behavior is unchanged.
 
-Embeddings share the key’s requests-per-minute limit and both weekly budgets with Responses. Requests are limited to 8 MiB and 2,048 strings; the broker’s upstream deadline is 60 seconds. The current price used for reservations and settlement is $0.02 per million tokens. The **Virtual key** tab shows completed embeddings calls, item counts, and observed prompt and total tokens by model for the current key over the last 30 days. The gateway and broker do not persist input text or returned vectors. Upstream error text is replaced with a safe message.
+Embeddings share the key’s requests-per-minute limit and both weekly budgets with Responses. Requests are limited to 8 MiB and 2,048 strings; the broker’s upstream deadline is 60 seconds. The current price used for reservations and settlement is $0.02 per million tokens. The **Developer API** tab shows completed embeddings calls, item counts, and observed prompt and total tokens by model for the current key over the last 30 days. The gateway and broker do not persist input text or returned vectors. Upstream error text is replaced with a safe message.
 
 Deploy migration V016 and the app release, then explicitly update the shared broker to the same release using `scripts/deploy_broker.py`; normal blue-green releases do not replace it. Verify the configured provider supports embeddings before putting a member workload on the endpoint.

@@ -1,0 +1,105 @@
+.chart {
+  position: relative;
+  font-size: 12px;
+  max-width: 100%;
+}
+.chart svg {
+  display: block;
+  overflow: hidden;
+}
+.chart text {
+  font: 11px system-ui;
+  fill: var(--fg-muted);
+  pointer-events: none;
+}
+.chart .direct {
+  fill: var(--fg);
+}
+.chart .legend,
+.legend span {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.chart .legend {
+  margin: 6px 0;
+  gap: 12px;
+}
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.chart-tip:not(:empty) {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  bottom: calc(100% - 12px);
+  left: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px #01040980;
+}
+.chart-tip span {
+  display: block;
+}
+.chart-data {
+  overflow: auto;
+  max-height: 340px;
+}
+.chart details {
+  margin: 4px 0;
+}
+.chart {
+  min-width: 0;
+}
+.chart .legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  background: transparent;
+  border: 0;
+  color: var(--fg);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.chart .legend button[aria-pressed='false'] {
+  opacity: 0.5;
+}
+.chart .legend i {
+  flex-shrink: 0;
+}
+.chart-popup {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--fg);
+  padding: 8px 12px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  max-width: min(240px, 64vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.flow-scroll {
+  overflow-x: auto;
+}
+.flow-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px;
+}
+.flow-scroll text {
+  paint-order: stroke;
+  stroke: var(--bg-subtle);
+  stroke-width: 3px;
+}
+.flow-scroll .recharts-sankey-link:hover {
+  stroke-opacity: 0.65;
+}

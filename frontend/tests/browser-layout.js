@@ -1,55 +1,100 @@
-// Run through Playwright's page executor after an administrator signs in.
-// No credentials, production mutations, or payload contents are recorded here.
+// Run with an authenticated admin page. Only read reporting and configuration data.
 async (page) => {
+  const nav = page.getByRole('navigation', { name: 'Admin navigation' });
+  const link = (root, name) => root.getByRole('link', { name, exact: true });
+  await link(nav, 'Settings').waitFor();
+  await page.evaluate(() => {
+    location.hash = '#view/connection';
+  });
+  await page.getByRole('heading', { name: 'Claude Code setup', exact: true }).waitFor();
+  if (!page.url().endsWith('#/settings/claude-code')) throw new Error('Legacy redirect failed');
   const views = [
     ['Overview', '/admin/usage-overview'],
-    ['Overview', '/admin/metrics', 'Metrics'],
-    ['Overview', '/admin/sessions', 'Sessions'],
-    ['Request explorer', '/admin/request-search?'],
-    ['Usage & value', '/admin/accounting?'],
-    ['Usage & value', '/admin/usage-overview', 'Leaderboard'],
-    ['Members & keys', '/admin/members'],
-    ['Members & keys', '/admin/key-requests', 'Access requests'],
-    ['Members & keys', '/admin/accounts?', 'Accounts & sessions'],
-    ['Operations & setup', '/admin/operations'],
-    ['Operations & setup', '/admin/status', 'Connection'],
+    ['Requests', '/admin/request-search?'],
+    ['Usage', '/admin/usage-overview'],
+    ['Usage', '/admin/usage-overview', 'Leaderboard'],
+    ['Usage', '/admin/quota-usage?', 'Plan allowance'],
+    ['Usage', '/admin/accounting?', 'Value & categories'],
+    ['Usage', '/admin/sessions?', 'Sessions'],
+    ['Usage', '/admin/metrics?', 'Metrics'],
+    ['Members', '/admin/members'],
+    ['Keys', '/admin/api/managed-keys'],
+    ['Settings', '/admin/key-requests'],
+    ['Settings', '/admin/accounts?', 'Portal accounts & sessions'],
+    ['Settings', '/admin/action-log?', 'Audit log'],
+    ['Settings', '/admin/api/profiles', 'Profiles'],
+    ['Settings', '/admin/virtual-key-requests?', 'Virtual keys'],
+    ['Settings', '/admin/routing', 'Subscription accounts'],
+    ['Settings', '/admin/routing', 'Routing rules'],
+    ['Settings', '/admin/routing', 'Model mapping'],
+    ['Settings', '/admin/broker/state', 'Budget & spend'],
+    ['Settings', '/admin/broker/state', 'Model prices'],
+    ['Settings', '/admin/openai-api', 'Session summaries'],
+    ['Settings', '/admin/api/connectors', 'Connectors'],
+    ['Settings', '/admin/status', 'Claude Code setup'],
+    ['Settings', '/admin/operations', 'Health'],
+    ['Settings', '/admin/backup-capacity', 'Backups & recovery'],
+    ['Settings', null, 'Diagnostics'],
+    ['Settings', '/admin/status', 'Gateway status'],
   ];
-  await page.getByRole('navigation', { name: 'Admin navigation' }).getByRole('link', { name: 'Operations & setup', exact: true }).waitFor({ state: 'attached' });
-  await page.evaluate(() => { location.hash = '#view/connection'; });
-  await page.getByRole('heading', { name: 'Connection', exact: true }).waitFor();
   const results = [];
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const [view, path, subview] of views) {
-      const waitForView = () => page.waitForResponse(value => (new URL(value.url()).pathname + new URL(value.url()).search).startsWith(path) && value.request().method() === 'GET');
-      const menu = page.getByRole('button', { name: 'Menu', exact: true });
-      if (await menu.isVisible()) await menu.click();
-      const sidebarLink = page.getByRole('navigation', { name: 'Admin navigation' }).getByRole('link', { name: view, exact: true });
-      let response = subview === 'Leaderboard' ? undefined : waitForView();
-      await sidebarLink.click();
-      if (!response) response = waitForView();
-      if (subview) await page.getByRole('main').getByRole('link', { name: subview, exact: true }).click();
-      if ((await response).status() !== 200) throw new Error(`${view}: reporting API failed`);
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      const result = await page.evaluate(({ width, view }) => {
-        const header = document.querySelector('.cu-topbar').getBoundingClientRect();
-        const sidebar = document.querySelector('.cu-sidebar').getBoundingClientRect();
-        return {
-          width, view,
+    for (const [tab, path, section] of views) {
+      const settings = tab === 'Settings';
+      const root = !section
+        ? nav
+        : page.getByRole('navigation', { name: settings ? 'Settings sections' : 'Usage views' });
+      if (section && settings && width <= 900)
+        await page.getByRole('button', { name: /^Settings section/ }).click();
+      const response =
+        path &&
+        page.waitForResponse((r) => {
+          const url = new URL(r.url());
+          return (url.pathname + url.search).startsWith(path) && r.request().method() === 'GET';
+        });
+      await link(root, section || tab).click();
+      if (response) {
+        const result = await response;
+        if (result.status() !== 200) throw new Error((section || tab) + ' reporting API failed');
+        await result.finished();
+      } else await page.getByRole('heading', { name: 'Diagnostics', exact: true }).waitFor();
+      await page.locator('main .cu-loading').first().waitFor({ state: 'hidden' });
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      const result = await page.evaluate(
+        ({ width, view }) => ({
+          width,
+          view,
           overflow: document.documentElement.scrollWidth > innerWidth,
           bodyMargin: getComputedStyle(document.body).margin,
-          aligned: width <= 760 || Math.abs(header.bottom - sidebar.top) < 1,
-          clippedLabels: [...document.querySelectorAll('.cu-chart svg text')].filter(text => {
-            const box = text.getBBox(), svg = text.ownerSVGElement.viewBox.baseVal;
-            return box.x < 0 || box.x + box.width > svg.width + 1;
+          routeFailed: !!document.querySelector('#route-error-heading'),
+          clippedLabels: [...document.querySelectorAll('.chart svg text')].filter((text) => {
+            const box = text.getBBox(),
+              svg = text.ownerSVGElement.viewBox.baseVal;
+            return box.x < -1 || box.x + box.width > svg.width + 1;
           }).length,
           nativeSelects: document.querySelectorAll('main select:not(.workspace-pagination select)').length,
-        };
-      }, { width, view });
-      if (result.overflow || result.bodyMargin !== '0px' || !result.aligned || result.clippedLabels || result.nativeSelects)
+          unstacked:
+            width <= 760 &&
+            [...document.querySelectorAll('main tbody tr')].some(
+              (row) => getComputedStyle(row).display === 'table-row',
+            ),
+        }),
+        { width, view: section || tab },
+      );
+      if (
+        result.overflow ||
+        result.bodyMargin !== '0px' ||
+        result.routeFailed ||
+        result.clippedLabels ||
+        result.nativeSelects ||
+        result.unstacked
+      )
         throw new Error('Layout regression: ' + JSON.stringify(result));
       results.push(result);
     }
   }
   return { checked: results.length, results };
-}
+};
