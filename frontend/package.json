@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "preview:mock": "npm run build && node tests/fixtures/mock-server.mjs",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build && node scripts/package.mjs",
     "test": "node --test tests/*.test.mjs"
@@ -16,6 +17,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
+    "recharts": "^3.11.3",
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {

@@ -1,4 +1,3 @@
-import './pagination.css';
 import { useState } from 'react';
 import { pageSizes, pageWindow, type PageSize } from './pageWindow';
 

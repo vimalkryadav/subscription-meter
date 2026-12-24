@@ -1,3 +1,4 @@
+import { whileIssuingKey } from '../shared/keyNavigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
 
@@ -82,7 +83,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
         setStatus('Gateway key updated.');
       } else {
         let value: IssuedKey;
-        try { value = await api<IssuedKey>(endpoint, { method: 'POST', body }); }
+        try { value = await whileIssuingKey(() => api<IssuedKey>(endpoint, { method: 'POST', body })); }
         catch (cause) {
           if (cause instanceof ApiError && cause.status === 409) setError('Couldn’t create a key. Refresh; you may already have five active keys.');
           else throw cause;
@@ -100,7 +101,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
     const { key, action } = confirm;
     void run(async () => {
       if (action === 'rotate') {
-        const value = await api<IssuedKey>(`${keyPath(key)}/rotate`, { method: 'POST' });
+        const value = await whileIssuingKey(() => api<IssuedKey>(`${keyPath(key)}/rotate`, { method: 'POST' }));
         replaceKey(value.gatewayKey);
         setIssued(value);
         if (key.legacy) { onLegacyTokenChange(value.key); setShowLegacy(false); }
@@ -144,7 +145,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
             <td role="cell" data-label="Request limits">{key.rpm == null ? 'No RPM limit' : key.rpm + ' RPM'} · {key.concurrency == null ? 'No concurrency limit' : key.concurrency + ' concurrent'}</td>
             <td role="cell" data-label="Profile">{key.profileName}</td>
             <td role="cell" data-label="Requests (30 days)">{(data.usage.find(row => row.gatewayKeyId === key.id)?.requests ?? 0).toLocaleString()}</td>
-            <td role="cell" className="gateway-key-actions">{key.active && <div className="actions">
+            <td role="cell" className="gateway-key-actions" data-label="Actions">{key.active && <div className="actions">
               <button type="button" className="secondary" aria-label={`Edit ${key.label}`} disabled={locked} onClick={() => setEdit({ key, label: key.label })}>Edit</button>
               <button type="button" className="secondary" aria-label={`Rotate ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'rotate' })}>Rotate</button>
               <button type="button" className="secondary" aria-label={`Revoke ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'revoke' })}>Revoke</button>

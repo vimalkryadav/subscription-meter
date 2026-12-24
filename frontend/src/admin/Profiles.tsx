@@ -32,7 +32,7 @@ export default function Profiles() {
     <Notice error>{profiles.error || mutation.error}</Notice>
     {edit && <Editor profile={edit === 'new' ? undefined : edit} close={() => setEdit(undefined)} saved={profiles.refresh} />}
     {profiles.loading && !profiles.data ? <Loading /> : <Panel title="Gateway key profiles">
-      <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#view/members">Members &amp; keys</a>.</p>
+      <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#/members">Members</a>.</p>
       <Table headings={['Profile', 'Keys', 'Per key', 'Accounts', 'Paid this week', 'Actions']}>
         {profiles.data?.map(p => <tr key={p.id}><td><strong>{p.name}</strong>{p.archivedAt && ' · Archived'}<br />{p.description}</td>
           <td>{p.keys.length}</td><td>{limits(p)}</td><td>{p.accountMode === 'rotate' ? 'Rotate' : 'In order'}<br />{p.allowedDeployments.join(' → ') || 'None'}</td>
@@ -119,13 +119,9 @@ export function useAssignments(refresh: () => void) {
     return <div className="cu-bar">
       <input type="checkbox" aria-label={'Select ' + key.label} checked={selected.some(matches)}
         onChange={e => setSelected(e.target.checked ? [...selected, ref] : selected.filter(r => !matches(r)))} />
-      {items.length ? <label>Profile for {key.label}
-        <select value={key.profileId} disabled={mutation.busy} onChange={e => void assign(e.target.value, ref)}>
-          {items.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select>
-      </label> : key.profileName}
-      <span className="cu-muted">{limits(key)}</span>
+      {items.length ? <Select label={"Profile for "+key.label} value={key.profileId} items={items} disabled={mutation.busy} onChange={id=>void assign(id,ref)}/> : key.profileName}
+      <span className="cu-muted">{limits(key)} · <a href="#/settings/profiles">Edit profile limits</a></span>
     </div>;
   }
-  return { toolbar, control };
+  return { toolbar, control, profiles: profiles.data };
 }

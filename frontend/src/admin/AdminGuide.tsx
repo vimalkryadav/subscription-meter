@@ -1,3 +1,4 @@
+import {ResponsiveTable} from '../shared/design'
 import { useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -36,7 +37,7 @@ export default function AdminGuide() {
         {selected ? <><p className="cu-eyebrow">{current.title} · {current.sections.findIndex(section => section.id === selected.id) + 1} / {current.sections.length}</p>
           <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
             a: ({ children, href }) => <a href={href} target={href?.startsWith('https://') ? '_blank' : undefined} rel="noreferrer">{children}</a>,
-            table: ({ children }) => <div className="cu-table-scroll" tabIndex={0} role="region" aria-label="Guide reference table"><table>{children}</table></div>,
+            table: ({ children }) => <div className="cu-table-scroll" tabIndex={0} role="region" aria-label="Guide reference table"><ResponsiveTable>{children}</ResponsiveTable></div>,
           }}>{selected.body}</Markdown>
           <div className="cu-bar cu-guide-next">{visible.indexOf(selected) > 0 && <button onClick={() => navigate(book, visible[visible.indexOf(selected) - 1].id)}>Previous section</button>}{visible.indexOf(selected) < visible.length - 1 && <button onClick={() => navigate(book, visible[visible.indexOf(selected) + 1].id)}>Next section</button>}</div>
         </> : <Notice>No sections match this search. Try fewer words or choose the other guide.</Notice>}

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { date, Heading, Loading, Notice, Panel, Segments, useResource } from './ui';
+import {ResponsiveTable} from '../shared/design'
+import { useEffect } from 'react';
+import { date, Heading, Loading, Notice, Panel, useResource } from './ui';
 import StreamProbe from './StreamProbe';
-import './operations.css';
+import {StatusLabel} from '../shared/design'
 interface Check { id: string; label: string; state: 'ok' | 'failed' | 'unknown'; value: number | null; unit: string; consecutiveFailures: number; alerting: boolean }
 interface Report { generatedAt: string | null; status: string; stale: boolean; checks: Check[] }
 const explanations: Record<string, string> = {
@@ -21,12 +22,10 @@ const explanations: Record<string, string> = {
   growth_runway: 'Projected days until the database reaches the backup budget or the root disk drops below 10 GiB, from up to a week of hourly samples. Alerts under 14 days.',
   offsite_backup: 'Newest encrypted copy of a backup in Google Drive, read back and checked against its SHA-256, must be under 36 hours old; a failed upload or verification needs attention.',
 };
-type View = 'health' | 'capacity' | 'recovery' | 'stream';
-export default function Operations() {
-  const [view, setView] = useState<View>('health');
-  return <><Heading title="Operations" subtitle="Service health and the tools to investigate an issue." /><div className="cu-toolbar"><Segments label="Operations view" value={view} onChange={setView} values={[{ value: 'health', label: 'Health' }, { value: 'capacity', label: 'Backup capacity' }, { value: 'recovery', label: 'Recovery' }, { value: 'stream', label: 'Stream diagnostics' }]} /></div>
-    {view === 'health' && <Health />}{view === 'capacity' && <Capacity />}{view === 'recovery' && <Recovery />}{view === 'stream' && <StreamProbe />}
-  </>;
+export default function Operations({view}:{view:'health'|'backups'|'stream'}) {
+ return <><Heading title={{health:'Health',backups:'Backups & recovery',stream:'Diagnostics'}[view]}/>
+ {view==='health'?<Health/>:view==='stream'?<StreamProbe/>:<><Capacity/><Recovery/></>}
+ </>
 }
 function Health() {
   const resource = useResource<Report>('/admin/operations');
@@ -38,7 +37,7 @@ function Health() {
     {!data && resource.loading ? <Loading /> : data && <>
       <Notice error={stale || data.status !== 'ok'}>{stale ? 'Monitoring report is missing or stale. Current health is unknown.' : data.status === 'ok' ? 'All monitored checks are healthy.' : data.status === 'alert' ? 'A sustained operational issue needs attention.' : 'One or more checks need attention; sustained checks will raise an alert.'}</Notice>
       <div className="cu-operations-grid">{checks.map(check => <section className="cu-operation" key={check.id} aria-label={check.label}>
-        <div className="cu-operation-heading"><h2>{check.label}</h2><span className={'cu-operation-state ' + (stale ? 'unknown' : check.state)}>{stale ? 'Stale' : check.state === 'ok' ? 'Healthy' : check.state === 'unknown' ? 'Unknown' : check.alerting ? 'Alert' : 'Needs attention'}</span></div>
+        <div className="cu-operation-heading"><h2>{check.label}</h2><StatusLabel status={stale||check.state==='unknown'?'warn':check.state==='ok'?'good':check.alerting?'crit':'serious'}>{stale ? 'Stale' : check.state === 'ok' ? 'Healthy' : check.state === 'unknown' ? 'Unknown' : check.alerting ? 'Alert' : 'Needs attention'}</StatusLabel></div>
         {check.unit && <strong>{check.value === null ? 'Unavailable' : check.value.toLocaleString()} <small>{check.unit}</small></strong>}
         {check.consecutiveFailures > 0 && <p className="cu-muted">{check.consecutiveFailures} consecutive unsuccessful {check.consecutiveFailures === 1 ? 'check' : 'checks'}</p>}
         <details><summary>Check details</summary><p>{explanations[check.id]}</p></details>
@@ -54,7 +53,7 @@ function Capacity() {
   return <><div className="cu-bar cu-view-actions"><p className="cu-muted">Storage budgets for backup and restore.</p><button onClick={capacity.refresh} disabled={capacity.loading}>Refresh capacity</button></div><Notice error>{capacity.error}</Notice>{capacity.loading ? <Loading /> : data && <Panel title="Backup and restore capacity">
     <Notice error={stale || data.status !== 'ok'}>{stale ? 'Capacity observations unavailable or stale.' : data.status === 'ok' ? 'Current observations have budget headroom.' : 'Capacity needs attention before the next backup or restore.'}</Notice>
     <p className="cu-muted">Collected {date(data.generatedAt)} · Last archive observed {date(data.archiveObservedAt)}</p>
-    <div className="cu-table-scroll" role="region" aria-label="Backup capacity table" tabIndex={0}><table className="cu-capacity-table"><thead><tr><th>Budget</th><th>Observed / required</th><th>Ceiling / available</th><th>Archive reserve</th><th>Remaining</th><th>State</th></tr></thead><tbody>{data.rows.map(row => <tr key={row.id}><td>{({archive:'Last archive',database:'Source database',store:'Backup store',backup_free:'Backup filesystem restore space',docker_free:'Docker filesystem restore space'} as Record<string,string>)[row.id] || row.id}</td><td>{(row.usedBytes/1048576).toFixed(1)} MiB</td><td>{(row.limitBytes/1048576).toFixed(1)} MiB</td><td>{(row.reserveBytes/1048576).toFixed(1)} MiB</td><td>{(row.remainingBytes/1048576).toFixed(1)} MiB</td><td>{row.state.replaceAll('_', ' ')}</td></tr>)}</tbody></table></div>
+    <div className="cu-table-scroll" role="region" aria-label="Backup capacity table" tabIndex={0}><ResponsiveTable className="cu-capacity-table"><thead><tr><th>Budget</th><th>Observed / required</th><th>Ceiling / available</th><th>Archive reserve</th><th>Remaining</th><th>State</th></tr></thead><tbody>{data.rows.map(row => <tr key={row.id}><td>{({archive:'Last archive',database:'Source database',store:'Backup store',backup_free:'Backup filesystem restore space',docker_free:'Docker filesystem restore space'} as Record<string,string>)[row.id] || row.id}</td><td>{(row.usedBytes/1048576).toFixed(1)} MiB</td><td>{(row.limitBytes/1048576).toFixed(1)} MiB</td><td>{(row.reserveBytes/1048576).toFixed(1)} MiB</td><td>{(row.remainingBytes/1048576).toFixed(1)} MiB</td><td>{row.state.replaceAll('_', ' ')}</td></tr>)}</tbody></ResponsiveTable></div>
     <details><summary>How capacity is measured</summary><p className="cu-muted">Archive size is from the last completed backup, not a prediction of the next dump. Filesystem rows compare required restore reserve with available free space. Warnings use the configured policy threshold. Retention remains seven completed archives plus the protected verified copy.</p></details>
   </Panel>}</>;
 }
