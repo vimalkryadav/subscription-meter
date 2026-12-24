@@ -95,7 +95,7 @@ function Editor({ profile, close, saved }: { profile?: Profile; close: () => voi
   </Panel>;
 }
 
-export interface ProfileKey extends Limits { id: string; label: string; profileId: string; profileName: string }
+export interface ProfileKey extends Limits { id: string; label: string; profileId: string; profileName: string; active?: boolean }
 export function useAssignments(refresh: () => void) {
   const profiles = useResource<Profile[]>(path), mutation = useMutation();
   const [selected, setSelected] = useState<KeyRef[]>([]), [target, setTarget] = useState('');
@@ -108,19 +108,27 @@ export function useAssignments(refresh: () => void) {
       refresh();
     } catch { /* error in toolbar */ }
   }
-  const toolbar = <><Notice error>{profiles.error || mutation.error}</Notice><div className="cu-bar">
-    <Select label="Profile" value={target} items={[{ value: '', label: 'Choose profile' }, ...items]} onChange={setTarget} />
-    <button disabled={!target || !selected.length || mutation.busy} onClick={() => void assign(target)}>Apply profile to selected keys ({selected.length})</button>
-    {!!selected.length && <button onClick={() => setSelected([])}>Clear selection</button>}
-  </div></>;
+  // Bulk changes live in one bar above the keys; it only offers actions once keys are ticked.
+  const count = selected.length;
+  const toolbar = <><Notice error>{profiles.error || mutation.error}</Notice>
+    <div className={'cu-bulk-bar' + (count ? ' is-active' : '')} role="region" aria-label="Change profile for selected keys">
+      {count ? <>
+        <strong>{count} {count === 1 ? 'key' : 'keys'} selected</strong>
+        <Select label="Apply profile" value={target} items={[{ value: '', label: 'Choose profile' }, ...items]} onChange={setTarget} />
+        <button className="cu-primary" disabled={!target || mutation.busy} onClick={() => void assign(target)}>{mutation.busy ? 'Applying…' : 'Apply to ' + count}</button>
+        <button onClick={() => setSelected([])}>Clear</button>
+      </> : <span className="cu-muted">Tick keys to change their profile together.</span>}
+    </div></>;
   function control(memberId: string, key: ProfileKey) {
+    // Revoked keys keep their history but cannot be reassigned.
+    if (key.active === false) return <span className="cu-muted">{key.profileName} · {limits(key)}</span>;
     const matches = (r: KeyRef) => r.memberId === memberId && r.keyId === key.id;
     const ref = { memberId, keyId: key.id };
-    return <div className="cu-bar">
+    return <div className="cu-key-profile">
       <input type="checkbox" aria-label={'Select ' + key.label} checked={selected.some(matches)}
         onChange={e => setSelected(e.target.checked ? [...selected, ref] : selected.filter(r => !matches(r)))} />
-      {items.length ? <Select label={"Profile for "+key.label} value={key.profileId} items={items} disabled={mutation.busy} onChange={id=>void assign(id,ref)}/> : key.profileName}
-      <span className="cu-muted">{limits(key)} · <a href="#/settings/profiles">Edit profile limits</a></span>
+      {items.length ? <Select label={"Profile for "+key.label} value={key.profileId} items={items} disabled={mutation.busy} onChange={id=>void assign(id,ref)}/> : <span>{key.profileName}</span>}
+      <span className="cu-muted">{limits(key)} · <a href="#/settings/profiles">Edit profile</a></span>
     </div>;
   }
   return { toolbar, control, profiles: profiles.data };

@@ -399,10 +399,6 @@ label,
   gap: 8px;
   padding: 10px 0;
 }
-td .cu-select-menu {
-  position: static;
-  min-width: 145px;
-}
 .cu-filter-grid,
 .cu-grid,
 .ux-tiers,
@@ -911,4 +907,115 @@ footer {
     align-items: center;
     min-height: 40px;
   }
+}
+/* Overview: one row per subscription account, linking to its Plan allowance. */
+.cu-account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cu-account-list li + li {
+  border-top: 1px solid var(--border-muted);
+}
+.cu-account-list a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px 52px 12px;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px;
+  color: var(--fg);
+  border-radius: var(--radius);
+}
+.cu-account-list a:hover,
+.cu-account-list a:focus-visible {
+  background: var(--bg-subtle);
+  text-decoration: none;
+}
+.cu-account-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cu-account-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cu-account-meter {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--grid);
+  overflow: hidden;
+}
+.cu-account-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--good);
+}
+.cu-account-meter.warn > span {
+  background: var(--warn);
+}
+.cu-account-meter.crit > span {
+  background: var(--crit);
+}
+.cu-account-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.cu-account-go {
+  color: var(--fg-muted);
+}
+.cu-account-focus {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+@media (max-width: 760px) {
+  .cu-account-list a {
+    grid-template-columns: minmax(0, 1fr) 72px 44px 10px;
+    gap: 8px;
+  }
+}
+/* One bulk-action bar above the keys, GitHub style: a hint until keys are ticked. */
+.cu-bulk-bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+.cu-bulk-bar.is-active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.cu-bulk-bar strong {
+  align-self: center;
+}
+.cu-bulk-bar .cu-select-field {
+  min-width: 180px;
+}
+.cu-key-profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.cu-key-profile .cu-select-field {
+  min-width: 150px;
+}
+.cu-key-profile .cu-select-field > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

@@ -12,6 +12,7 @@ const Broker = lazy(() => import('./Broker'));
 const VirtualKeyReviews = lazy(() => import('./VirtualKeyReviews'));
 const UsageWorkspace = lazy(() => import('../shared/UsageWorkspace'));
 const QuotaUsage = lazy(() => import('./QuotaUsage'));
+const AccountSummary = lazy(() => import('./QuotaUsage').then((module) => ({ default: module.AccountSummary })));
 const Metrics = lazy(() => import('./Metrics'));
 const RequestExplorer = lazy(() => import('./RequestExplorer'));
 const Accounting = lazy(() => import('./Accounting'));
@@ -35,7 +36,7 @@ function Overview() {
       <div className="cu-bar">
         <button onClick={() => setRevision((value) => value + 1)}>Refresh account limits</button>
       </div>
-      <QuotaUsage provider="" revision={revision} compact />
+      <AccountSummary revision={revision} />
     </>
   );
 }
@@ -179,6 +180,11 @@ export default function AdminApp() {
     const navigate = () => {
       if (keepKeysMounted()) return;
       const next = resolvePage(location.hash);
+      if (next !== 'usage/plan-allowance' && new URLSearchParams(location.search).has('account')) {
+        const url = new URL(location.href);
+        url.searchParams.delete('account');
+        history.replaceState(history.state, '', url);
+      }
       if (location.hash && location.hash !== '#/' + next) history.replaceState(history.state, '', '#/' + next);
       setPage(next);
     };

@@ -32,12 +32,58 @@ function byAccount(report: Report) {
   }
   return [...groups.values()].filter(g => g.windows.length);
 }
+/** Every routed account, including ones with no observation yet. */
+function allAccounts(report: Report) {
+  const groups = new Map<string, { info: Account; windows: Window[] }>();
+  for (const a of report.accounts ?? []) groups.set(accountKey(a.provider, a.account), { info: a, windows: [] });
+  for (const g of byAccount(report)) groups.set(accountKey(g.info.provider, g.info.account), g);
+  return [...groups.values()];
+}
+export const accountKey = (provider: string, account: string) => provider + '/' + account;
+const windowLabel = (w: Window) => w.provider === 'openai' && w.bucket === 'seven_day' ? 'Weekly' : quotaLabel(w.bucket);
+/** The window closest to its limit; observed percentages only. */
+function tightest(windows: Window[]) {
+  return windows.filter(w => w.usedPercent !== null).sort((a, b) => b.usedPercent! - a.usedPercent!)[0];
+}
+export function openAccount(key: string) {
+  const url = new URL(location.href);
+  url.searchParams.set('account', key);
+  url.hash = '/usage/plan-allowance';
+  history.pushState(null, '', url);
+  dispatchEvent(new PopStateEvent('popstate'));
+}
+/** Overview: one line per account. Details live on Plan allowance. */
+export function AccountSummary({ revision }: { revision: number }) {
+  const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider: '', refresh: String(revision) }));
+  const groups = resource.data ? allAccounts(resource.data) : [];
+  return <Panel title="Account limits">
+    <Notice error>{resource.error}</Notice>
+    <InvestigationRegion loading={resource.loading}>{resource.data && (groups.length === 0 ? <Notice>No subscription accounts are routed yet.</Notice> :
+      <ul className="cu-account-list">{groups.map(group => {
+        const key = accountKey(group.info.provider, group.info.account), top = tightest(group.windows);
+        const used = top?.usedPercent ?? null, state = used === null ? 'none' : used >= 90 ? 'crit' : used >= 70 ? 'warn' : 'good';
+        return <li key={key}><a href={'?' + new URLSearchParams({ account: key }) + '#/usage/plan-allowance'}
+          onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); openAccount(key); }}
+          aria-label={group.info.name + ': ' + (used === null ? 'no limit observed yet' : windowLabel(top!) + ' ' + percent(used) + ' used') + '. Open account usage'}>
+          <span className="cu-account-name"><strong>{group.info.name}</strong><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'}{top ? ' · ' + windowLabel(top) : ''}</span></span>
+          <span className={'cu-account-meter ' + state} aria-hidden="true"><span style={{ width: (used ?? 0) + '%' }} /></span>
+          <span className="cu-account-value">{used === null ? '—' : percent(used)}</span>
+          <span className="cu-account-go" aria-hidden="true">›</span>
+        </a></li>;
+      })}</ul>)}
+    </InvestigationRegion>
+  </Panel>;
+}
 const purposes: Record<string, string> = { member_fallback: 'Fallback for member traffic', member_direct: 'Direct API access', session_summary: 'Session summaries' };
 const percent = (value: number | null) => value == null ? 'Unknown' : count(value) + '%';
 
 export default function QuotaUsage({ provider, revision, compact = false }: { provider: string; revision: number; compact?: boolean }) {
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider, refresh: String(revision) }));
   const [search, setSearch] = useState('');
+  const [focus, setFocus] = useState(() => compact ? '' : new URLSearchParams(location.search).get('account') ?? '');
+  const shown = resource.data ? byAccount(resource.data).filter(g => !focus || accountKey(g.info.provider, g.info.account) === focus) : [];
+  const focused = focus && resource.data ? (resource.data.accounts ?? []).find(a => accountKey(a.provider, a.account) === focus)?.name ?? focus : '';
+  const showAll = () => { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(history.state, '', url); setFocus(''); };
   return <Panel title={compact ? "Account limits" : "Session & weekly limits"}>
     {compact ? <p className="cu-muted">Latest stored observations, not a live balance. Claude and Codex accounts in routing order. A Codex plan with only a weekly limit shows no five-hour card.</p> : <>
     <p className="cu-muted">Provider-reported account usage and member activity in the corresponding reset windows. These windows are independent of the filters in Value & categories.</p>
@@ -47,8 +93,10 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
     </>}
     <Notice error>{resource.error}</Notice>
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
+      {focused && <div className="cu-bar cu-account-focus"><span>Showing <strong>{focused}</strong> only</span><button className="sm" onClick={showAll}>Show all accounts</button></div>}
+      {focused && !shown.length && <Notice>No trusted quota observations for this account yet. Usage and resets are unknown.</Notice>}
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
-      {byAccount(resource.data).map(group => <section key={group.info.provider + '/' + group.info.account}>
+      {shown.map(group => <section key={group.info.provider + '/' + group.info.account}>
         <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor&&<span className="cu-badge">Legacy reservation · {group.info.reservedFor}{group.info.reservedExclusive?' only':' first, others when spare'}</span>}</div>
         <div className={compact?"cu-grid cu-quota-windows":"quota-list"}>{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
       </section>)}

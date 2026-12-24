@@ -17,7 +17,7 @@ interface Issued { gatewayKey: { label: string }; key: string }
 export default function MyKeys() {
   const resource = useResource<Member[]>('/admin/api/managed-keys');
   const assignments = useAssignments(resource.refresh);
-  return <><Heading title="Keys" subtitle="Gateway keys and seven-day usage for members you manage.">
+  return <><Heading title="Profiles" subtitle="The profile on each gateway key you manage, with seven-day usage.">
     <button disabled={resource.loading} onClick={resource.refresh}>Refresh</button></Heading>
     <Notice error>{resource.error}</Notice>
     {resource.loading && !resource.data && <Loading />}
@@ -89,6 +89,8 @@ function MemberKeys({ member, refresh, loading, control }: { control: ReturnType
 }
 
 function KeyRoutes({ members, profiles }: { members: Member[]; profiles: NonNullable<ReturnType<typeof useAssignments>['profiles']> }) {
+  const routing = useResource<{ deployments: { id: string; name: string }[] }>('/admin/routing');
+  const names = new Map((routing.data?.deployments ?? []).map(d => [d.id, d.name]));
   const keys = members.flatMap(member => member.keys.filter(k => k.active).map(k => ({
     id: 'key:' + member.id + ':' + k.id, name: member.name + ' · ' + k.label, profileId: k.profileId,
   })));
@@ -100,7 +102,7 @@ function KeyRoutes({ members, profiles }: { members: Member[]; profiles: NonNull
     <FlowDiagram title="Subscription assignments" columns={[
       { name: 'Keys', nodes: keys.filter(k => assigned.some(p => p.id === k.profileId)) },
       { name: 'Profiles', nodes: assigned.map(p => ({ id: 'profile:' + p.id, name: p.name })) },
-      ...(accounts.length ? [{ name: 'Accounts', nodes: accounts.map(name => ({ id: 'account:' + name, name })) }] : []),
+      ...(accounts.length ? [{ name: 'Accounts', nodes: accounts.map(id => ({ id: 'account:' + id, name: names.get(id) ?? id })) }] : []),
     ]} links={[
       ...keys.map(k => ({ from: k.id, to: 'profile:' + k.profileId, label: 'Assigned' })),
       ...assigned.flatMap(p => p.allowedDeployments.map(id => ({ from: 'profile:' + p.id, to: 'account:' + id, label: 'Allowed' }))),

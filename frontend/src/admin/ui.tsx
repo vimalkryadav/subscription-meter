@@ -3,8 +3,8 @@ import {Box,BoxHeader,ResponsiveTable,EmptyState} from '../shared/design'
 export {Stat,Segmented as Segments} from '../shared/design'
 import { Children } from 'react';
 import { Pagination, usePagination } from '../shared/Pagination';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { ReactNode, KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode, KeyboardEvent } from 'react';
 import { api } from '../shared/api';
 import { startResource } from './resource';
 
@@ -14,6 +14,27 @@ export const count = (value: unknown) => value == null ? '—' : new Intl.Number
 export { date } from './format';
 export const duration = (value: unknown) => value == null ? '—' : Number(value) >= 1000 ? (Number(value) / 1000).toFixed(2) + ' s' : Number(value).toFixed(0) + ' ms';
 export const money = (value: unknown, currency = 'USD') => value == null ? 'Unpriced' : new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: 4 }).format(Number(value));
+const PREVIEW_CHARS = 100_000, PARSE_LIMIT = 2_000_000;
+const characters = new Intl.NumberFormat();
+/** Formats off the click that opened it and previews big captures, so large requests never freeze the page. */
+export function Code({ value, text: given }: { value?: unknown; text?: string }) {
+  const [formatted, setFormatted] = useState<string | null>(null), [full, setFull] = useState(false);
+  useEffect(() => {
+    setFormatted(null); setFull(false);
+    const timer = setTimeout(() => setFormatted(given ?? (typeof value === 'string' && value.length > PARSE_LIMIT ? value : pretty(value))), 0);
+    return () => clearTimeout(timer);
+  }, [value, given]);
+  if (formatted === null) return <p className="cu-muted" role="status">Formatting…</p>;
+  const long = formatted.length > PREVIEW_CHARS;
+  return <><pre>{long && !full ? formatted.slice(0, PREVIEW_CHARS) : formatted}</pre>
+    {long && <div className="cu-bar"><span className="cu-muted">{full ? 'Showing all ' + characters.format(formatted.length) + ' characters.' : 'Showing the first ' + characters.format(PREVIEW_CHARS) + ' of ' + characters.format(formatted.length) + ' characters.'}</span>
+      <button className="sm" onClick={() => setFull(!full)}>{full ? 'Show less' : 'Show all'}</button></div>}</>;
+}
+/** A disclosure whose content is only built once it is opened. */
+export function LazyDetails({ summary, children }: { summary: ReactNode; children: () => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>{summary}</summary>{open && children()}</details>;
+}
 export const pretty = (value: unknown): string => {
   if (value == null) return 'Not captured';
   if (typeof value === 'string') { try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; } }
@@ -106,9 +127,25 @@ export function Select({ label, value, onChange, items, disabled = false }: { la
   const [open, setOpen] = useState(false), [focused, setFocused] = useState(0);
   const buffer = useRef({ value: '', at: 0 });
   const selected = Math.max(0, items.findIndex(item => item.value === value));
+  const [place, setPlace] = useState<CSSProperties>();
+  // The menu floats over the page, so opening it never resizes a row, card or table cell.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const update = () => {
+      const box = root.current?.getBoundingClientRect();
+      if (!box) return;
+      const width = Math.max(box.width, 160), below = innerHeight - box.bottom, up = below < 220 && box.top > below;
+      setPlace({ position: 'fixed', right: 'auto', minWidth: width, left: Math.max(8, Math.min(box.left, innerWidth - width - 8)),
+        maxHeight: Math.max(140, (up ? box.top : below) - 16), overflowY: 'auto',
+        ...(up ? { top: 'auto', bottom: innerHeight - box.top + 4 } : { top: box.bottom + 4, bottom: 'auto' }) });
+    };
+    update();
+    addEventListener('resize', update); addEventListener('scroll', update, true);
+    return () => { removeEventListener('resize', update); removeEventListener('scroll', update, true); };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    root.current?.querySelector<HTMLButtonElement>(`[data-option="${focused}"]`)?.focus();
+    root.current?.querySelector<HTMLButtonElement>(`[data-option="${focused}"]`)?.focus({ preventScroll: true });
   }, [open, focused]);
   useEffect(() => {
     const close = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
@@ -131,7 +168,7 @@ export function Select({ label, value, onChange, items, disabled = false }: { la
   }
   return <div className="cu-select-field"><span id={id + '-label'}>{label}</span><div className="cu-select" ref={root} onKeyDown={key} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <button type="button" ref={trigger} disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-controls={id} aria-labelledby={id + '-label ' + id + '-value'} onClick={() => { setFocused(selected); setOpen(!open); }}><span id={id + '-value'}>{items[selected]?.label || 'Choose'}</span><span aria-hidden="true">⌄</span></button>
-    {open && <div id={id} role="listbox" aria-labelledby={id + '-label'} className="cu-select-menu">{items.map((item, index) => <button type="button" role="option" key={item.value} data-option={index} aria-selected={item.value === value} tabIndex={index === focused ? 0 : -1} onClick={() => choose(index)}>{item.label}</button>)}</div>}
+    {open && <div id={id} role="listbox" aria-labelledby={id + '-label'} className="cu-select-menu" style={place}>{items.map((item, index) => <button type="button" role="option" key={item.value} data-option={index} aria-selected={item.value === value} tabIndex={index === focused ? 0 : -1} onClick={() => choose(index)}>{item.label}</button>)}</div>}
   </div></div>;
 }
 
