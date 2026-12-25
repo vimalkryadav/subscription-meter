@@ -22,3 +22,17 @@ test('weekly quota labels remain distinct and Fable drilldowns preserve family s
  const filters=readFilters('?rq_modelFamily=fable&rq_memberId=alice');assert.equal(filters.modelFamily,'fable');
  assert.equal(searchParams(filters,{from:'2026-11-01T00:00:00Z',to:'2026-11-08T00:00:00Z'}).get('modelFamily'),'fable');
 });
+
+
+test('Overview uses only a future all-models weekly reset', async () => {
+ const quota = await readFile(new URL('../src/admin/quota.ts', import.meta.url), 'utf8');
+ const {weeklyReset} = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(quota)).toString('base64'));
+ const now = Date.parse('2026-12-01T12:00:00Z');
+ const resetsAt = '2026-12-02T12:00:00Z';
+ const others = [{bucket: 'five_hour', resetsAt}, {bucket: 'seven_day_fable', resetsAt}];
+ assert.equal(weeklyReset(others, now), null);
+ assert.equal(weeklyReset([...others, {bucket: 'seven_day', resetsAt}], now), resetsAt);
+ for (const invalid of [null, 'invalid', '2026-12-01T12:00:00Z', '2026-11-30T12:00:00Z']) {
+  assert.equal(weeklyReset([...others, {bucket: 'seven_day', resetsAt: invalid}], now), null);
+ }
+});
