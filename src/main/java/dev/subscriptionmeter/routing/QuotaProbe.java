@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Keeps every Claude account's limits visible. Anthropic reports an account's five-hour and weekly usage only
+ * Keeps every subscription account's limits visible. Claude and Codex report an account's usage only
  * in response headers, so an account that served nothing recently (typically a reserved overflow account)
  * would show no current limits. When an enabled account has no observation for an hour, one minimal request
  * (a few tokens on the smallest model) reads them. Its headers are stored like any other observation.
@@ -40,16 +40,22 @@ public class QuotaProbe {
     public void run() {
         Instant now = Instant.now();
         for (var d : registry.all()) {
-            if (!d.enabled() || !d.anthropic()) continue;
-            try { if (stale(d.account(), now)) probe(d, now); }
+            if (!d.enabled() || d.broker()) continue;
+            try {
+                if (!stale(d.provider(), d.account(), now)) continue;
+                if (d.anthropic()) probe(d, now);
+                else if (clients.openai(d) instanceof CodexTarget codex && codex.available() && !codex.probeLimits())
+                    LOG.info("Quota probe for {} got no limit headers", d.id());
+            }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
             catch (Exception e) { LOG.warn("Quota probe for {} failed: {}", d.id(), e.getClass().getSimpleName()); }
         }
     }
 
-    boolean stale(String account, Instant now) {
+    boolean stale(String provider, String account, Instant now) {
         Timestamp last = jdbc.queryForObject("""
-            SELECT MAX(observed_at) FROM provider_quota_snapshots WHERE provider='anthropic' AND upstream_account=? AND trusted=TRUE AND bucket IN ('five_hour','seven_day')
-            """, Timestamp.class, account);
+            SELECT MAX(observed_at) FROM provider_quota_snapshots WHERE provider=? AND upstream_account=? AND trusted=TRUE AND bucket IN ('five_hour','seven_day')
+            """, Timestamp.class, provider, account);
         return last == null || last.toInstant().plus(STALE).isBefore(now);
     }
 
