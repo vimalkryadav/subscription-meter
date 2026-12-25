@@ -8,3 +8,55 @@
 @media (max-width: 560px) {
   #subscription-expense-form .cu-filter-grid, .cu-primary-filters, .cu-advanced-filters .cu-filter-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* Requests */
+.rq-lookup { display: flex; gap: 8px; margin-left: auto; }
+.rq-lookup input { width: 220px; }
+.rq-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; margin: 16px 0; }
+.rq-chips, .rq-outcomes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.rq-chips > button:not(.cu-link) { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+.rq-outcomes button span { margin-left: 4px; opacity: .75; }
+.rq-activity .chart { margin-top: 0; }
+.rq-activity { padding-bottom: 8px; }
+.rq-activity .rq-outcomes { margin-bottom: 4px; }
+.rq-list .cu-table-hint { display: none; }
+.rq-stats { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
+.rq-stats dt { color: var(--fg-muted); font-size: 12px; }
+.rq-stats dd { margin: 0; font-size: 24px; font-weight: 600; }
+.rq-list tbody tr { cursor: pointer; }
+.rq-list tbody tr.rq-open { background: rgb(56 139 253 / 15%); box-shadow: inset 3px 0 var(--accent); }
+.rq-list td:first-child .cu-muted { font-size: 12px; }
+.rq-list .rq-name { display: block; padding-inline: 0; text-align: left; font-weight: 600; }
+.rq-list .cu-badge { margin-left: 6px; }
+.rq-meter { display: block; height: 4px; width: 100%; max-width: 140px; margin-top: 6px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.rq-meter i { display: block; height: 100%; background: var(--accent); }
+.rq-drawer { position: fixed; z-index: 6; inset: 0 0 0 auto; width: min(680px, 100vw); display: flex; flex-direction: column; background: var(--bg); border-left: 1px solid var(--border); box-shadow: -16px 0 40px rgb(0 0 0 / 50%); outline: 0; }
+.rq-drawer header { padding: 16px 20px 12px; border-bottom: 1px solid var(--border); background: var(--bg-subtle); }
+.rq-drawer header h2 { margin: 0 auto 0 0; font-size: 16px; }
+.rq-drawer header p { margin: 6px 0; }
+.rq-drawer header .cu-segments { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+.rq-drawer header .cu-segments button { white-space: nowrap; flex: none; }
+.rq-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 32px; }
+.rq-block { margin-bottom: 24px; }
+.rq-block h3 { display: flex; justify-content: space-between; margin: 0 0 8px; }
+.rq-split { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.rq-split i { flex: 0 1 0; }
+.rq-legend { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 10px 0 0; }
+.rq-legend dt { color: var(--fg-muted); font-size: 12px; }
+.rq-legend dt i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; }
+.rq-legend dd { margin: 0; font-weight: 600; }
+.rq-t0 { background: #388bfd; } .rq-t1 { background: #3fb950; } .rq-t2 { background: #d29922; } .rq-t3 { background: #db61a2; }
+.rq-message { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
+.rq-message h4 { margin: 0 0 6px; font-size: 12px; color: var(--fg-muted); text-transform: capitalize; }
+.rq-message.user { border-left: 3px solid #388bfd; } .rq-message.assistant { border-left: 3px solid #3fb950; } .rq-message.error { border-left: 3px solid #f85149; }
+.rq-text { white-space: pre-wrap; overflow-wrap: anywhere; } .rq-text + .rq-text, .rq-message details { margin-top: 8px; }
+.rq-message pre { max-height: 400px; overflow: auto; }
+@media (max-width: 760px) {
+  .rq-filters { grid-template-columns: 1fr 1fr; }
+  .rq-lookup { width: 100%; margin: 0; } .rq-lookup input { flex: 1; width: auto; }
+  .rq-drawer { border: 0; }
+  .rq-drawer header h2 { display: none; }
+  .rq-drawer header .cu-bar { flex-wrap: nowrap; gap: 6px; margin-top: 0; }
+  .rq-drawer header .cu-bar button { padding-inline: 8px; }
+  .rq-close { margin-left: auto; }
+  .rq-drawer header, .rq-body { padding-inline: 14px; }
+}

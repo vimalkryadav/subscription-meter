@@ -48,17 +48,8 @@ public class RequestSearchController {
         }
         if(to==null||to.isAfter(asOf))to=asOf;
         if(from==null)from=to.minus(1,ChronoUnit.DAYS);
-        if(!from.isBefore(to)||Duration.between(from,to).compareTo(Duration.ofDays(365))>0||limit<1||limit>100)
-            throw bad("Invalid time window or page size");
-        for(String value:List.of(memberId,model,requestId,upstreamRequestId,state,captureState,provider,upstreamAccount,clientFamily,keyPrefix,category))
-            if(value.length()>200||value.chars().anyMatch(c->Character.isISOControl(c)))throw bad("Invalid filter");
-        if(status!=null&&(status<100||status>599))throw bad("Invalid HTTP status");
-        if(minDurationMs!=null&&minDurationMs<0||maxDurationMs!=null&&maxDurationMs<0
-                ||minDurationMs!=null&&maxDurationMs!=null&&minDurationMs>maxDurationMs)throw bad("Invalid duration");
-        if(!Set.of("","pending","available","incomplete","truncated","error","expired","unavailable").contains(captureState))throw bad("Invalid capture state");
-        if(!Set.of("","anthropic","openai").contains(provider))throw bad("Invalid provider");
-        if(!Set.of("","fable").contains(modelFamily))throw bad("Invalid model family");
-        Filter filter=new Filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
+        if(limit<1||limit>100)throw bad("Invalid page size");
+        Filter filter=filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
         String fingerprint=fingerprint(filter);
         if(parts!=null&&(!parts[5].equals(fingerprint)||position.startedAt().isBefore(from)
                 ||!position.startedAt().isBefore(to)||position.id().length()>36))throw bad("Cursor does not match filters");
@@ -68,6 +59,62 @@ public class RequestSearchController {
             next=Base64.getUrlEncoder().withoutPadding().encodeToString(("1|"+asOf+"|"+instant(last.get("started_at"))
                     +"|"+last.get("id")+"|"+from+"|"+fingerprint).getBytes(StandardCharsets.UTF_8));}
         return new Page(rows,next,asOf,from,to,now);
+    }
+
+    private static Filter filter(Instant from,Instant to,String memberId,String model,String requestId,String upstreamRequestId,String state,Integer status,
+            String captureState,Long minDurationMs,Long maxDurationMs,Boolean usageSeen,String provider,String upstreamAccount,String clientFamily,
+            String keyPrefix,String category,String modelFamily){
+        if(!from.isBefore(to)||Duration.between(from,to).compareTo(Duration.ofDays(365))>0)
+            throw bad("Invalid time window");
+        for(String value:List.of(memberId,model,requestId,upstreamRequestId,state,captureState,provider,upstreamAccount,clientFamily,keyPrefix,category))
+            if(value.length()>200||value.chars().anyMatch(c->Character.isISOControl(c)))throw bad("Invalid filter");
+        if(status!=null&&(status<100||status>599))throw bad("Invalid HTTP status");
+        if(minDurationMs!=null&&minDurationMs<0||maxDurationMs!=null&&maxDurationMs<0
+                ||minDurationMs!=null&&maxDurationMs!=null&&minDurationMs>maxDurationMs)throw bad("Invalid duration");
+        if(!Set.of("","pending","available","incomplete","truncated","error","expired","unavailable").contains(captureState))throw bad("Invalid capture state");
+        if(!Set.of("","anthropic","openai").contains(provider))throw bad("Invalid provider");
+        if(!Set.of("","fable").contains(modelFamily))throw bad("Invalid model family");
+        return new Filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
+    }
+
+    public record Point(Instant time,long completed,long failed,long pending) {}
+    public record Facet(String value,long requests) {}
+    /** {@code states} ignores the outcome filter and {@code models} the model filter, so each still offers the other choices. */
+    public record Activity(Instant from,Instant to,int stepSeconds,long requests,long failed,long pending,long tokens,
+                           Long averageDurationMs,List<Point> points,List<Facet> states,List<Facet> models) {}
+
+    @GetMapping("/request-search/activity") public Activity activity(
+            @RequestParam Instant from,@RequestParam Instant to,
+            @RequestParam(defaultValue="") String memberId,@RequestParam(defaultValue="") String model,
+            @RequestParam(defaultValue="") String requestId,@RequestParam(defaultValue="") String upstreamRequestId,
+            @RequestParam(defaultValue="") String state,@RequestParam(required=false) Integer status,
+            @RequestParam(defaultValue="") String captureState,@RequestParam(required=false) Long minDurationMs,
+            @RequestParam(required=false) Long maxDurationMs,@RequestParam(required=false) Boolean usageSeen,
+            @RequestParam(defaultValue="") String provider,@RequestParam(defaultValue="") String upstreamAccount,
+            @RequestParam(defaultValue="") String clientFamily,@RequestParam(defaultValue="") String keyPrefix,
+            @RequestParam(defaultValue="") String category,@RequestParam(defaultValue="") String modelFamily,HttpServletResponse response) {
+        response.setHeader("Cache-Control","no-store");
+        var filter=filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
+        long seconds=Duration.between(from,to).toSeconds();
+        int step=java.util.stream.IntStream.of(60,300,900,3600,14400,86400).filter(size->seconds/size<=100).findFirst().orElse(604800);
+        var states=new HashMap<String,Long>();var models=new HashMap<String,Long>();var points=new TreeMap<Long,long[]>();
+        long tokens=0,duration=0,timed=0;long[] total=new long[3];
+        for(var cell:query.activity(filter,step)){
+            boolean sameState=state.isEmpty()||state.equals(cell.state()),sameModel=model.isEmpty()||model.equals(cell.model());
+            if(sameModel)states.merge(cell.state(),cell.requests(),Long::sum);
+            if(sameState&&cell.model()!=null)models.merge(cell.model(),cell.requests(),Long::sum);
+            if(!sameState||!sameModel)continue;
+            int kind=switch(cell.state()){case "complete"->0;case "pending"->2;default->1;};
+            points.computeIfAbsent(cell.bucket(),key->new long[3])[kind]+=cell.requests();total[kind]+=cell.requests();
+            tokens+=cell.tokens();duration+=cell.durationMs();timed+=cell.timed();
+        }
+        return new Activity(from,to,step,total[0]+total[1]+total[2],total[1],total[2],tokens,timed==0?null:duration/timed,
+            points.entrySet().stream().map(p->new Point(Instant.ofEpochSecond(p.getKey()),p.getValue()[0],p.getValue()[1],p.getValue()[2])).toList(),
+            facets(states),facets(models));
+    }
+    private static List<Facet> facets(Map<String,Long> counts){
+        return counts.entrySet().stream().map(e->new Facet(e.getKey(),e.getValue()))
+            .sorted(Comparator.comparingLong(Facet::requests).reversed().thenComparing(Facet::value)).toList();
     }
 
     @GetMapping("/request-search/{id}") public Map<String,Object> detail(@PathVariable String id,HttpServletResponse response){

@@ -42,7 +42,7 @@ async (page) => {
   ];
   const titles = {
     Overview: 'Team usage by route',
-    Requests: 'Request explorer',
+    Requests: 'Requests',
     Usage: 'Usage leaderboard',
     Leaderboard: 'Usage leaderboard',
     Settings: 'Access requests',
