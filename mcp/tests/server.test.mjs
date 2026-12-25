@@ -16,7 +16,7 @@ const call=(client,name,args={})=>client.callTool({name,arguments:args});
 
 test('read-only registry excludes actions, content, generic execution and credential tools',async()=>{
  const f=await fixture({writes:false,content:false});try{
-  const list=await f.client.listTools();assert.equal(list.tools.length,15);
+  const list=await f.client.listTools();assert.equal(list.tools.length,31);
   assert.ok(list.tools.every(t=>t.annotations.readOnlyHint));
   assert.ok(!list.tools.some(t=>/revoke|decide|classify|capture|events|shell|execute|credential|token$/.test(t.name)));
   await call(f.client,'get_quota_usage');assert.deepEqual(f.calls,[['GET','/admin/quota-usage?provider=']]);
@@ -25,14 +25,14 @@ test('read-only registry excludes actions, content, generic execution and creden
 
 test('actions require explicit confirmation and enforce argument limits before sending writes',async()=>{
  const f=await fixture();try{
-  const args={memberId:'member-1',rpm:20,concurrency:2,expectedRpm:60,expectedConcurrency:4};
-  assert.equal((await call(f.client,'update_member_limits',args)).isError,true);
-  assert.equal((await call(f.client,'update_member_limits',{...args,rpm:601,confirm:true})).isError,true);
-  assert.equal((await call(f.client,'update_member_limits',{...args,confirm:true,url:'https://evil.invalid'})).isError,true);
+  const args={keyRequestId:'req',approve:true,rpm:20,concurrency:2};
+  assert.ok(!(await f.client.listTools()).tools.some(t=>t.name==='update_member_limits'));
+  for(const input of [args,{...args,rpm:601,confirm:true},{...args,confirm:true,url:'https://evil.invalid'}])
+    assert.equal((await call(f.client,'decide_key_request',input)).isError,true);
   assert.equal(f.calls.length,0);
-  assert.equal((await call(f.client,'update_member_limits',{...args,confirm:true})).isError,undefined);
-  assert.deepEqual(f.calls,[['PATCH','/admin/members/member-1/limits',{rpm:20,concurrency:2,expectedRpm:60,expectedConcurrency:4}]]);
-  const actions=(await f.client.listTools()).tools.filter(t=>!t.annotations.readOnlyHint);assert.equal(actions.length,7);
+  assert.equal((await call(f.client,'decide_key_request',{...args,confirm:true})).isError,undefined);
+  assert.deepEqual(f.calls,[['POST','/admin/key-requests/req/decision',{approve:true,rpm:20,concurrency:2}]]);
+  const actions=(await f.client.listTools()).tools.filter(t=>!t.annotations.readOnlyHint);assert.equal(actions.length,6);
   assert.ok(actions.every(t=>t.annotations.destructiveHint&&!t.annotations.idempotentHint));
  }finally{await f.close();}
 });
@@ -99,8 +99,72 @@ test('real stdio client negotiates protocol and reads docs; absent session fails
  const client=new Client({name:'stdio-test',version:'1.0.0'});
  const transport=new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../dist/index.js',import.meta.url))],stderr:'pipe',env:{CONTROL_USAGE_URL:'https://example.invalid',CONTROL_USAGE_MCP_SESSION_FILE:'/nonexistent/control-usage-test-session'}});
  try{
-  await client.connect(transport);assert.equal((await client.listTools()).tools.length,15);
+  await client.connect(transport);assert.equal((await client.listTools()).tools.length,31);
   const result=await call(client,'get_status');assert.equal(result.isError,true);assert.match(result.content[0].text,/Private MCP session/);
   const guide=await client.readResource({uri:'control-usage://mcp-guide'});assert.match(guide.contents[0].text,/## Configure the MCP client/);
  }finally{await client.close();}
+});
+
+test('report tools use fixed GET routes and project nested key, broker and account metadata',async()=>{
+ const unsafe={key:'PRIVATE',token:'PRIVATE',credentialFile:'PRIVATE',secret:'PRIVATE',key_sealed:'PRIVATE',extra:{value:'PRIVATE'}};
+ const row={...unsafe,id:'k',keyPrefix:'prefix',requests:4,active:true};
+ const profile={...unsafe,id:'p',allowedDeployments:['d'],keys:[{...unsafe,keyId:'k',memberId:'m'}]};
+ const keyId='a'.repeat(36);
+ const from='2026-12-01T00:00:00Z',to='2026-12-02T00:00:00Z';
+ const cases=[
+  ['list_profiles',{},'/api/profiles',[profile],'allowedDeployments'],
+  ['get_profile',{profileId:'p'},'/api/profiles/p',profile,'keyId'],
+  ['list_profile_keys',{profileId:'p'},'/api/profiles/p/keys',[row],'requests'],
+  ['list_member_keys',{memberId:'m'},'/api/members/m/keys',[row],'keyPrefix'],
+  ['get_member_key_activity',{},'/api/member-keys',{m:[row]},'requests'],
+  ['list_managed_keys',{},'/api/managed-keys',[{...row,keys:[row],accounts:[{...unsafe,disabled:false}]}],'disabled'],
+  ['get_routing',{},'/routing',{...unsafe,deployments:[{...row,inFlight:2,lastError:'PRIVATE'}],state:unsafe,servedLast24h:[row]},'inFlight'],
+  ['get_usage_overview',{},'/usage-overview',{...unsafe,own:[row],leaderboard:[{...unsafe,daily:[row]}]},'daily'],
+  ['get_request_activity',{from,to,state:'failed'},'/request-search/activity?from=2026-12-01T00%3A00%3A00Z&to=2026-12-02T00%3A00%3A00Z&state=failed&provider=',{...unsafe,requests:4,points:[unsafe],states:[row],models:[row]},'requests'],
+  ['list_sessions',{memberId:'m'},'/sessions?days=7&memberId=m',[{...unsafe,status:'ready',summary:'PRIVATE',lastError:'PRIVATE'}],'status'],
+  ['get_summary_budget',{},'/openai-api',{...unsafe,summariesEnabled:true},'summariesEnabled'],
+  ['get_broker_budget',{},'/broker/state',{...unsafe,keys:[{...row,spentUsd:2,prefix:'PRIVATE'}]},'spentUsd'],
+  ['list_broker_calls',{keyId},'/broker/calls?keyId='+keyId+'&limit=100',[{...unsafe,costUsd:1}],'costUsd'],
+  ['get_backup_capacity',{},'/backup-capacity',{...unsafe,rows:[row]},'rows'],
+  ['get_recovery_report',{},'/recovery',{...unsafe,failedChecks:[]},'failedChecks'],
+  ['list_connectors',{},'/api/connectors',[{...unsafe,enabled:true,url:'PRIVATE'}],'enabled'],
+ ];
+ let response;
+ const f=await fixture({writes:false,content:false},()=>response);
+ try{
+  for(const [name,args,path,data,field] of cases){
+   response=data;
+   const result=await call(f.client,name,args);
+   assert.deepEqual(f.calls.at(-1),['GET','/admin'+path],name);
+   assert.equal(result.isError,undefined,name);
+   assert.ok(JSON.stringify(result.structuredContent.data).includes(field),name);
+   assert.doesNotMatch(JSON.stringify(result),/PRIVATE/,name);
+  }
+  for(const [name,args] of [['list_sessions',{days:31}],['get_profile',{profileId:'../secret'}],
+   ['list_broker_calls',{limit:501}],['list_broker_calls',{keyId:'bad'}],['get_request_activity',{from,to:from}],
+   ['get_request_activity',{from,to,cursor:'x'}],['get_request_activity',{from,to,minDurationMs:2,maxDurationMs:1}]])
+    assert.equal((await call(f.client,name,args)).isError,true);
+  assert.equal(f.calls.length,cases.length);
+ }finally{await f.close();}
+});
+
+test('summary text requires content access and never exposes raw error fields',async()=>{
+ const f=await fixture({writes:false,content:true},()=>[{summary:'work',lastError:'PRIVATE',secret:'PRIVATE'}]);
+ try{
+  assert.equal((await f.client.listTools()).tools.length,33);
+  const result=await call(f.client,'list_sessions');
+  assert.deepEqual(result.structuredContent.data,[{summary:'work'}]);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+ }finally{await f.close();}
+});
+
+test('the guide tables match the full reporting and action registries',async()=>{
+ const f=await fixture({writes:true,content:true});
+ try{
+  const {tools}=await f.client.listTools();
+  assert.equal(tools.length,39);
+  const guide=(await f.client.readResource({uri:'control-usage://mcp-guide'})).contents[0].text;
+  const documented=[...guide.matchAll(/^\| `([a-z_]+)` \|/gm)].map(match=>match[1]);
+  assert.deepEqual(documented.sort(),tools.map(t=>t.name).filter(n=>!n.startsWith('read_request_')).sort());
+ }finally{await f.close();}
 });

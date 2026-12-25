@@ -28,9 +28,9 @@ export default function AdminGuide() {
     const link = document.createElement('a'); link.href = url; link.download = book + '-guide.md'; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  return <><Heading title="Admin guide & MCP" subtitle="Operating procedures, troubleshooting and AI-client setup."><button onClick={download}>Download this guide</button></Heading>
+  return <><Heading title="Admin guide & MCP" subtitle="Key profiles, routing, recovery and MCP tools."><button onClick={download}>Download this guide</button></Heading>
     <div className="cu-toolbar"><Select label="Guide" value={book} onChange={value => { setQuery(''); navigate(value as Book, 'introduction'); }} items={[{ value: 'admin', label: books.admin.title }, { value: 'mcp', label: books.mcp.title }]} />
-      <label>Search guide<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Quota, approvals, MCP, backups…" /></label>
+      <label>Search guide<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Profiles, Codex, backups, MCP…" /></label>
       <span className="cu-muted" aria-live="polite">{visible.length} of {current.sections.length} sections</span>{query && <button onClick={() => setQuery('')}>Clear search</button>}</div>
     <div className="cu-guide-layout"><nav aria-label="Guide sections" className="cu-guide-toc">{visible.map(section => <button key={section.id} aria-current={selected?.id === section.id ? 'page' : undefined} onClick={() => { navigate(book, section.id); requestAnimationFrame(() => document.getElementById('guide-article')?.focus()); }}>{section.title}</button>)}</nav>
       <article className="cu-panel cu-guide-prose" id="guide-article" tabIndex={-1} aria-label={selected?.title || 'Guide search results'}>
