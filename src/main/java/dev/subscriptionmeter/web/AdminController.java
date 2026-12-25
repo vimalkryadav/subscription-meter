@@ -67,6 +67,11 @@ public class AdminController {
         members.find(id);members.revoke(id);actionAudit.record(request,"member.revoke",id,Map.of());
         return Map.of("revoked", id, "note", "New requests blocked; in-flight requests may finish.");
     }
+    @Transactional
+    @PostMapping("/members/{id}/restore") public Map<String, String> restore(@PathVariable String id,HttpServletRequest request) {
+        members.restore(id);actionAudit.record(request,"member.restore",id,Map.of());
+        return Map.of("restored", id);
+    }
     @GetMapping("/analytics") public Map<String, Object> analytics(@RequestParam(defaultValue="7") int days) {
         if (days < 1 || days > 90) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return Map.of("mode", mode, "rows", analytics.summarize(Instant.now().minus(days, ChronoUnit.DAYS)),

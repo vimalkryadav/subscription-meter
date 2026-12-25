@@ -53,6 +53,14 @@ public class JdbcMemberRepository implements MemberRepository {
             return true;
         });
     }
+    public boolean restore(String id) {
+        return locked(id, false, () -> {
+            // Only the original key returns. Additional keys stay revoked; each may have been revoked for its own reason.
+            if (jdbc.update("UPDATE members SET active=TRUE WHERE id=? AND active=FALSE AND gateway_key_active=TRUE", id) != 1) return false;
+            jdbc.update("UPDATE portal_key_requests SET state='active' WHERE member_id=? AND state='revoked'", id);
+            return true;
+        });
+    }
     public Optional<Member> findById(String id) {
         return jdbc.query(DEFAULT_KEY_MEMBER + "WHERE m.id=?", this::map, id).stream().findFirst();
     }

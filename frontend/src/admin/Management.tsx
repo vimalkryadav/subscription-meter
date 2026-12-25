@@ -76,7 +76,7 @@ export function Members({ item }: { item: string }) {
   const [open, setOpen] = useState(item), chosen = members.data?.find(member => member.id === open);
   function close() { setOpen(''); setShown(null); setRevealNote(''); setClaiming(false); if (item) location.hash = link('settings/members'); }
   const [issued, setIssued] = useState(''), [copyMessage, setCopyMessage] = useState('');
-  const [revoking, setRevoking] = useState<Member | null>(null);
+  const [revoking, setRevoking] = useState<Member | null>(null), [restoring, setRestoring] = useState<Member | null>(null);
   const manage = useMutation(), [claiming, setClaiming] = useState(false), [disableLogin, setDisableLogin] = useState(true);
   async function changeOwner(member: Member) {
     try {
@@ -96,7 +96,7 @@ export function Members({ item }: { item: string }) {
     try { const result = await create.run<{ key: string }>('/admin/members', 'POST', { name: name.trim(), ...defaults.values }); if (result) { setIssued(result.key); setName(''); refresh(); } } catch { /* hook renders error */ }
   }
   const copy = async (key: string, say: (message: string) => void) => { try { await navigator.clipboard.writeText(key); say('Key copied.'); } catch { say('Clipboard unavailable. Select and copy the key directly.'); } };
-  return <><Heading title="Members & keys" subtitle="Give keys a profile here. Open a member to show, manage or revoke access."><div className="cu-heading-actions"><button onClick={refresh} disabled={members.loading || activity.loading}>Refresh</button><button className="cu-primary" onClick={() => setShowCreate(true)}>Create member key</button></div></Heading>
+  return <><Heading title="Members & keys" subtitle="Give keys a profile here. Open a member to show, manage, revoke or restore access."><div className="cu-heading-actions"><button onClick={refresh} disabled={members.loading || activity.loading}>Refresh</button><button className="cu-primary" onClick={() => setShowCreate(true)}>Create member key</button></div></Heading>
     <Notice error>{members.error || activity.error}</Notice>
     <MemberFilters {...{ search, setSearch, state, setState }} />{assignments.toolbar}
     {!members.data || !activity.data ? (members.loading || activity.loading) && <Loading /> : <div className="rq-list"><Table label="Members and keys" headings={['Member', 'Keys and profiles', 'Requests (7d)', '']} empty={!visibleMembers?.length}>{visibleMembers?.map(member => { const keys = keysOf(member.id).filter(key => key.active);
@@ -117,7 +117,9 @@ export function Members({ item }: { item: string }) {
       {chosen.managedByMe ? <button disabled={manage.busy} onClick={() => void changeOwner(chosen)}>Stop managing</button> : !chosen.managed && (claiming ? <form className="cu-form" onSubmit={event => { event.preventDefault(); void changeOwner(chosen); }}>
         <label className="cu-check"><input autoFocus type="checkbox" checked={disableLogin} onChange={event => setDisableLogin(event.target.checked)} />Disable this member’s portal login</label><div className="cu-bar"><button className="cu-primary" disabled={manage.busy}>Manage under Admin</button><button type="button" disabled={manage.busy} onClick={() => setClaiming(false)}>Cancel</button></div></form>
         : <button disabled={manage.busy} onClick={() => { setClaiming(true); setDisableLogin(true); }}>Manage under Admin</button>)}
-      {chosen.active && <section className="danger-zone"><h3>Revoke access</h3><p>New requests from this member are blocked straight away.</p><button className="cu-danger" onClick={() => setRevoking(chosen)}>Revoke</button></section>}</Drawer>}
+      {chosen.active && <section className="danger-zone"><h3>Revoke access</h3><p>New requests from this member are blocked straight away.</p><button className="cu-danger" onClick={() => setRevoking(chosen)}>Revoke</button></section>}
+      {!chosen.active && <section><h3>Restore access</h3><p className="cu-muted">The original key works again with the same profile, so the member has nothing to set up. Additional keys stay revoked.</p><button className="cu-primary" disabled={revoke.busy} onClick={() => setRestoring(chosen)}>Restore access</button></section>}</Drawer>}
+    {restoring && <Confirm title={'Restore access for ' + restoring.name + '?'} description="Their original key can send requests again straight away." busy={revoke.busy} onClose={() => setRestoring(null)} onConfirm={async () => { try { await revoke.run('/admin/members/' + encodeURIComponent(restoring.id) + '/restore', 'POST'); refresh(); } catch { /* shown in the panel */ } setRestoring(null); }} />}
     {revoking && <Confirm title={'Revoke access for ' + revoking.name + '?'} description="New gateway requests will be blocked. In-flight requests may finish." busy={revoke.busy} onClose={() => setRevoking(null)} onConfirm={async () => { try { await revoke.run('/admin/members/' + encodeURIComponent(revoking.id), 'DELETE'); refresh(); } catch { /* shown in the panel */ } setRevoking(null); }} />}
   </>;
 }
