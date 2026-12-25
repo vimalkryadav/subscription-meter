@@ -59,6 +59,21 @@ class ContinuousBackupTest(unittest.TestCase):
         self.broken = False
         self.assertEqual(3, c.ship(ID))
 
+    def test_large_files_are_split_into_parts_that_join_back(self):
+        path = self.store / 'base.tar.gz'
+        path.write_bytes(bytes(range(256)) * 10)
+        with patch.object(c, 'PART_BYTES', 1000):
+            c.split(path)
+            c.split(self.store / 'base.tar.gz.part002')
+        parts = sorted(self.store.glob('base.tar.gz*'))
+        self.assertEqual(['base.tar.gz.part000', 'base.tar.gz.part001', 'base.tar.gz.part002'], [p.name for p in parts])
+        self.assertEqual(bytes(range(256)) * 10, b''.join(p.read_bytes() for p in parts))
+
+    def test_only_a_finished_base_is_restored_from(self):
+        listing = 'base-20261225T000000Z/backup_manifest\nbase-20261226T000000Z/base.tar.gz.part000\n'
+        with patch.object(c.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, listing)):
+            self.assertEqual('base-20261225T000000Z', c.newest_base(ID))
+
 
 class MonitorChecksTest(unittest.TestCase):
     NOW = 1800000000
