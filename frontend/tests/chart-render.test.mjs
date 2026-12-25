@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 
-test('charts expose a data alternative before responsive measurement', async (t) => {
+async function renderModule(t, entry) {
   // Compile TSX with the same JSX transform as the apps, without opening a dev server.
   const outDir = await mkdtemp(join(import.meta.dirname, '.chart-render-'));
   t.after(() => rm(outDir, { recursive: true, force: true }));
@@ -15,9 +15,26 @@ test('charts expose a data alternative before responsive measurement', async (t)
     configFile: false,
     logLevel: 'error',
     root: join(import.meta.dirname, '..'),
-    build: { ssr: 'src/shared/charts/index.tsx', outDir },
+    build: { ssr: entry, outDir },
   });
-  const charts = await import(pathToFileURL(join(outDir, bundle.output.find((chunk) => chunk.isEntry).fileName)));
+  return import(pathToFileURL(join(outDir, bundle.output.find((chunk) => chunk.isEntry).fileName)));
+}
+
+test('Figure abbreviates counts and exposes the exact value without another tab stop', async (t) => {
+  const { Figure } = await renderModule(t, 'src/shared/Figure.tsx');
+  const render = value => renderToStaticMarkup(createElement(Figure, { value }));
+  assert.equal(render(999), '<span>999</span>');
+  for (const [value, label] of [[1234, '1.2K'], [3700000, '3.7M'], [1100000000, '1.1B'], [1e12, '1000B']]) {
+    const html = render(value);
+    assert.ok(html.includes('title="' + value.toLocaleString() + '"'));
+    assert.ok(html.includes('aria-hidden="true">' + label + '<'));
+    assert.ok(html.includes('class="sr-only">' + value.toLocaleString() + '<'));
+    assert.doesNotMatch(html, /tabindex/);
+  }
+});
+
+test('charts expose a data alternative before responsive measurement', async (t) => {
+  const charts = await renderModule(t, 'src/shared/charts/index.tsx');
   const items = [
     { name: 'Claude', value: 4 },
     { name: 'Codex', value: 8 },

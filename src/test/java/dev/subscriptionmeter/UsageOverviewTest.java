@@ -185,12 +185,22 @@ class UsageOverviewTest {
         assertThat(revoked.path("own")).isEqualTo(portal.path("own"));
     }
 
+    @Test void dailyBucketsChangeAtIndiaMidnight() {
+        String sql = dev.subscriptionmeter.persistence.ChartBucket.startSql(86400);
+        Instant midnight = Instant.parse("2025-01-15T18:30:00Z");
+        for (Instant time : List.of(midnight.minusMillis(1), midnight)) {
+            Long bucket = jdbc.queryForObject("SELECT " + sql + " FROM (SELECT CAST(? AS TIMESTAMP WITH TIME ZONE) AS started_at) r",
+                    Long.class, Timestamp.from(time));
+            assertThat(bucket).isEqualTo((time.equals(midnight) ? midnight : midnight.minusSeconds(86400)).getEpochSecond());
+        }
+    }
+
     /** Daily history must add up to the totals it explains. */
     private static tools.jackson.databind.JsonNode withoutDaily(tools.jackson.databind.JsonNode report) {
         for (var entry : report.path("leaderboard")) {
             long requests = 0, tokens = 0, previous = Long.MIN_VALUE;
             for (var day : entry.path("daily")) {
-                assertThat(day.path("day").asLong() % 86_400_000L).isZero();
+                assertThat((day.path("day").asLong() + 19_800_000L) % 86_400_000L).isZero();
                 assertThat(day.path("day").asLong()).isGreaterThan(previous);
                 previous = day.path("day").asLong();
                 requests += day.path("requests").asLong(); tokens += day.path("tokens").asLong();

@@ -1,7 +1,7 @@
 import { reservationFields, supportsReservation } from './reservation';
 import { StatusLabel } from '../shared/design';
 import { useEffect, useState } from 'react';
-import { count, date, Confirm, Heading, Loading, money, Notice, Panel, Select, Table, text, useMutation, useResource } from './ui';
+import { figure, exact, date, Confirm, Heading, Loading, money, Notice, Panel, Select, Table, text, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
 import { Drawer, Meter, Strip, usageTone } from './parts';
 import './investigation.css';
@@ -58,21 +58,21 @@ export default function Routing({view,item=''}:{view:'accounts'|'mapping'|'rules
     <Notice error>{status.error || broker.error || (editing || adding ? '' : save.error)}</Notice><Notice>{message}</Notice>
     {status.loading && !data ? <Loading /> : data && values && <>
       {view==='accounts'?<><section className="cu-panel"><Strip items={[
-        ['Healthy', count(data.deployments.filter(d => healthLabel(d) === 'Serving').length) + ' of ' + count(data.deployments.length)],
-        ['Active sessions', count(data.state.sessionsOnClaude + data.state.sessionsOnCodex + data.state.sessionsOnBroker), count(data.state.sessionsOnClaude) + ' Claude · ' + count(data.state.sessionsOnCodex) + ' Codex · ' + count(data.state.sessionsOnBroker) + ' API key'],
-        ['Requests (24 h)', count(servedTotal)], ['Member API keys', count(data.memberKeys), money(data.memberWeeklyBudgetUsd) + ' / week without a profile']]} /></section>
+        ['Healthy', <>{figure(data.deployments.filter(d => healthLabel(d) === 'Serving').length)} of {figure(data.deployments.length)}</>],
+        ['Active sessions', figure(data.state.sessionsOnClaude + data.state.sessionsOnCodex + data.state.sessionsOnBroker), <>{figure(data.state.sessionsOnClaude)} Claude · {figure(data.state.sessionsOnCodex)} Codex · {figure(data.state.sessionsOnBroker)} API key</>],
+        ['Requests (24 h)', figure(servedTotal)], ['Member API keys', figure(data.memberKeys), money(data.memberWeeklyBudgetUsd) + ' / week without a profile']]} /></section>
       <p className="cu-muted"><a href="#/settings/profiles">Profiles</a> choose which accounts each key can use. New accounts start outside all profiles.</p>
       <div className="cu-cards">{data.deployments.map(d => { const health = healthLabel(d), served = data.servedLast24h.find(row => row.account === d.account)?.requests ?? 0; return <article className="cu-item" key={d.id} aria-label={d.name}>
         <div className="cu-split"><h2>{d.name}</h2><StatusLabel status={health==='Serving'?'good':'warn'}>{health}</StatusLabel></div>
         <p className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</p>
         {d.kind === 'broker' ? <p>Capped by <a href="#/settings/budget">Budget & spend</a></p> : <div className="pa-window"><span>Highest limit used</span><strong>{pct(d.usedPercent)}</strong><Meter percent={d.usedPercent} tone={usageTone(d.usedPercent)} /></div>}
-        <dl className="cu-facts"><div><dt>Requests (24 h)</dt><dd>{count(served)}{servedTotal > 0 && ' · ' + Math.round(100 * served / servedTotal) + '%'}</dd></div><div><dt>Sessions / in flight</dt><dd>{count(d.sessions)} / {count(d.inFlight)}</dd></div>
+        <dl className="cu-facts"><div><dt>Requests (24 h)</dt><dd>{figure(served)}{servedTotal > 0 && ' · ' + Math.round(100 * served / servedTotal) + '%'}</dd></div><div><dt>Sessions / in flight</dt><dd>{figure(d.sessions)} / {figure(d.inFlight)}</dd></div>
           <div><dt>Response headers</dt><dd>{d.firstByteMs == null ? '—' : (d.firstByteMs / 1000).toFixed(1) + ' s'}</dd></div><div><dt>Errors</dt><dd>{Math.round(d.errorRate * 100)}%</dd></div></dl>
-        <p className="cu-muted">Priority {d.priority} · weight {d.weight}{d.maxConcurrency ? ' · cap ' + d.maxConcurrency : ''}{d.contextWindowTokens ? ' · up to ' + count(d.contextWindowTokens) + ' tokens' : ''}</p>
+        <p className="cu-muted">Priority {d.priority} · weight {d.weight}{d.maxConcurrency ? ' · cap ' + d.maxConcurrency : ''}{d.contextWindowTokens ? ' · up to ' + exact(d.contextWindowTokens) + ' tokens' : ''}</p>
         {supportsReservation(d) && d.reservedFor && <p className="cu-muted">Legacy reservation · {d.reservedFor} · {d.reservedExclusive?'exclusive':'others below '+d.spareBelowPercent+'%'}</p>}
         {d.lastError && <p className="cu-muted">Last error: {d.lastError}</p>}
         <div className="cu-bar"><button className="sm" onClick={() => { setEditing(d); setAdding(false); }} aria-label={'Edit ' + d.name}>Edit</button>{!d.seeded && <button className="sm" aria-label={'Remove ' + d.name} onClick={() => setRemoving(d)}>Remove</button>}</div></article>; })}</div>
-      {unlisted.length > 0 && <Panel title="Also served in the last 24 hours"><Table headings={['Served by', 'Requests']}>{unlisted.map(row => <tr key={row.provider + row.account}><td>{row.provider} · {row.account}</td><td>{count(row.requests)}</td></tr>)}</Table></Panel>}
+      {unlisted.length > 0 && <Panel title="Also served in the last 24 hours"><Table headings={['Served by', 'Requests']}>{unlisted.map(row => <tr key={row.provider + row.account}><td>{row.provider} · {row.account}</td><td>{figure(row.requests)}</td></tr>)}</Table></Panel>}
       {editing && <DeploymentForm key={editing.id} existing={editing} busy={save.busy} error={save.error} onCancel={closeEditor} onSave={(id, body) => saveDeployment(id, body, false)} />}
       {adding && <DeploymentForm busy={save.busy} error={save.error} onCancel={closeEditor} onSave={(id, body) => saveDeployment(id, body, true)} />}
       {removing && <Confirm title={'Remove ' + removing.name + '?'} description="Requests stop using this account within a few seconds. Its credential file stays on the server." busy={save.busy} onClose={() => setRemoving(null)} onConfirm={async () => { try { await save.run('/admin/routing/deployments/' + encodeURIComponent(removing.id), 'DELETE'); status.refresh(); } catch { /* shown above */ } setRemoving(null); }} />}

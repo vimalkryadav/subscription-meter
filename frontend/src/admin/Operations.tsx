@@ -1,5 +1,6 @@
+import { Figure } from '../shared/Figure';
 import { useEffect } from 'react';
-import { date, Heading, Loading, Notice, Panel, Table, useResource } from './ui';
+import { date, exact, Heading, Loading, Notice, Panel, Table, useResource } from './ui';
 import { Meter } from './parts';
 import './investigation.css';
 import StreamProbe from './StreamProbe';
@@ -40,8 +41,8 @@ function Health() {
     {!data && resource.loading ? <Loading /> : data && <>
       <Notice error={stale || data.status !== 'ok'}>{stale ? 'Monitoring report is missing or stale. Current health is unknown.' : data.status === 'ok' ? 'All monitored checks are healthy.' : data.status === 'alert' ? 'A sustained operational issue needs attention.' : 'One or more checks need attention; sustained checks will raise an alert.'}</Notice>
       <ul className="cu-checks">{checks.map(check => <li key={check.id} aria-label={check.label}><StatusLabel status={stale||check.state==='unknown'?'warn':check.state==='ok'?'good':check.alerting?'crit':'serious'}>{stale ? 'Stale' : check.state === 'ok' ? 'Healthy' : check.state === 'unknown' ? 'Unknown' : check.alerting ? 'Alert' : 'Needs attention'}</StatusLabel>
-        <div><h2>{check.label}</h2><p className="cu-muted">{explanations[check.id]}</p>{check.consecutiveFailures > 0 && <p>{check.consecutiveFailures} consecutive unsuccessful {check.consecutiveFailures === 1 ? 'check' : 'checks'}</p>}</div>
-        {check.unit && <strong>{check.value === null ? 'Unavailable' : check.value.toLocaleString()} <small>{check.unit}</small></strong>}</li>)}</ul>
+        <div><h2>{check.label}</h2><p className="cu-muted">{explanations[check.id]}</p>{check.consecutiveFailures > 0 && <p><Figure value={check.consecutiveFailures} /> consecutive unsuccessful {check.consecutiveFailures === 1 ? 'check' : 'checks'}</p>}</div>
+        {check.unit && <strong>{check.value === null ? 'Unavailable' : ['worker_lag', 'worker_backlog', 'upstream_auth', 'body_integrity'].includes(check.id) ? <Figure value={check.value} /> : exact(check.value)} <small>{check.unit}</small></strong>}</li>)}</ul>
       <details className="cu-operation-scope"><summary>Monitoring scope and alerts</summary><p className="cu-muted">These checks run on the Coder workspace. They do not prove public tunnel reachability or upstream subscription compatibility. A host outage can also stop monitoring; an old report is shown as stale. Alerts appear here and in the host journal after three consecutive checks; they do not send email or messages.</p></details>
     </>}
   </>;

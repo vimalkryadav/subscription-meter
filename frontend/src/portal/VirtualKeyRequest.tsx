@@ -1,3 +1,4 @@
+import { Figure } from '../shared/Figure';
 import {ResponsiveTable} from '../shared/design'
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -149,6 +150,6 @@ function EmbeddingUsage({ revision }: { revision: number }) {
   }, [revision]);
   return <section><h3>Embeddings usage · last 30 days</h3>
     {result.error ? <p role="alert">Could not load embeddings usage.</p> : !result.rows ? <p role="status">Loading embeddings usage…</p> : !result.rows.length ? <p>No completed embeddings requests for this key.</p> :
-      <div className="scroll" tabIndex={0} role="region" aria-label="Embeddings usage"><ResponsiveTable><thead><tr>{['Model', 'Requests', 'Items', 'Prompt tokens', 'Total tokens'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{result.rows.map(row => <tr key={row.model}><th scope="row">{row.model}</th>{[row.requests, row.items, row.promptTokens, row.totalTokens].map((number, i) => <td key={i}>{number.toLocaleString()}</td>)}</tr>)}</tbody></ResponsiveTable></div>}
+      <div className="scroll" tabIndex={0} role="region" aria-label="Embeddings usage"><ResponsiveTable><thead><tr>{['Model', 'Requests', 'Items', 'Prompt tokens', 'Total tokens'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{result.rows.map(row => <tr key={row.model}><th scope="row">{row.model}</th>{[row.requests, row.items, row.promptTokens, row.totalTokens].map((number, i) => <td key={i}>{<Figure value={number} />}</td>)}</tr>)}</tbody></ResponsiveTable></div>}
   </section>;
 }

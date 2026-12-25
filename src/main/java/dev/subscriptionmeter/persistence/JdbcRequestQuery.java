@@ -76,13 +76,13 @@ public class JdbcRequestQuery implements RequestQuery {
         var args=new ArrayList<Object>(List.of(Timestamp.from(f.from()),Timestamp.from(f.to())));
         // Captures are large in number, so they are joined only when the filter asks about them.
         boolean capture=f.captureState()!=null&&!f.captureState().isBlank(),category=f.category()!=null&&!f.category().isBlank();
-        var sql=new StringBuilder("SELECT CAST(FLOOR(EXTRACT(EPOCH FROM r.started_at)/"+stepSeconds+") AS BIGINT) AS bucket,r.state,r.model,COUNT(*) AS requests,"
+        var sql=new StringBuilder("SELECT "+ChartBucket.startSql(stepSeconds)+" AS bucket,r.state,r.model,COUNT(*) AS requests,"
                 +"SUM(r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens) AS tokens,"
                 +"SUM(r.duration_ms) AS duration_ms,COUNT(r.duration_ms) AS timed"
                 +(capture||category?JOIN:" FROM requests r ")+"WHERE r.started_at>=? AND r.started_at<?");
         narrow(sql,args,f);
         sql.append(" GROUP BY 1,r.state,r.model");
-        return jdbc.query(sql.toString(),(rs,row)->new Cell(rs.getLong("bucket")*stepSeconds,rs.getString("state"),rs.getString("model"),
+        return jdbc.query(sql.toString(),(rs,row)->new Cell(rs.getLong("bucket"),rs.getString("state"),rs.getString("model"),
                 rs.getLong("requests"),rs.getLong("tokens"),rs.getLong("duration_ms"),rs.getLong("timed")),args.toArray());
     }
     private static void equal(StringBuilder sql,List<Object> args,String column,Object value){

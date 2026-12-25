@@ -1,5 +1,6 @@
+import { bucketStart } from '../shared/format.ts';
 import { useState } from 'react';
-import { count, date, Heading, money, Notice, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
+import { figure, date, Heading, money, Notice, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
 import type { Row } from './ui';
 import { Meter, Strip } from './parts';
 import { Chart } from './Charts';
@@ -25,14 +26,14 @@ export default function Accounting() {
   const ranked = (rows: Row[]) => [...rows].sort((a, b) => number(b) - number(a));
   function lines({ from, to, stepSeconds, timeline }: Report) {
     const step = stepSeconds * 1000, times: number[] = [], found = new Map(timeline.map(row => [text(row.category) + '/' + Number(row.bucket) * 1000, number(row)]));
-    for (let time = Math.floor(Date.parse(from) / step) * step; time < Date.parse(to); time += step) times.push(time);
+    for (let time = bucketStart(Date.parse(from), step); time < Date.parse(to); time += step) times.push(time);
     return topFive([...new Set(timeline.map(row => text(row.category)))].map(name => ({ name, points: times.map(time => ({ time, value: found.get(name + '/' + time) ?? 0 })) })));
   }
   function table(title: string, rows: Row[], name: (row: Row) => string, open: (row: Row) => void, note: string) {
     const total = rows.reduce((sum, row) => sum + number(row), 0);
     return <Panel title={title}><Table label={title} headings={[title === 'By member' ? 'Member' : 'Category', 'Share', measures.find(m => m.value === measure)!.label, 'Requests']} empty={!rows.length}>{ranked(rows).map(row => {
       const share = total ? 100 * number(row) / total : 0;
-      return <tr key={name(row)}><td><button className="cu-link" onClick={() => open(row)}>{name(row)}</button></td><td><span className="cu-share"><Meter percent={share} />{share.toFixed(1)}%</span></td><td>{show(number(row))}</td><td>{count(row.requests)}</td></tr>;
+      return <tr key={name(row)}><td><button className="cu-link" onClick={() => open(row)}>{name(row)}</button></td><td><span className="cu-share"><Meter percent={share} />{share.toFixed(1)}%</span></td><td>{show(number(row))}</td><td>{figure(row.requests)}</td></tr>;
     })}</Table><p className="cu-muted">{note}</p></Panel>;
   }
   return <><Heading title="Value & categories" subtitle="What this work would have cost at API prices, and what kind of work it was."><button disabled={resource.loading} onClick={resource.refresh}>Refresh</button></Heading>
@@ -41,10 +42,10 @@ export default function Accounting() {
       <Select label="Provider" value={provider} onChange={setProvider} items={providers} /></div>
     <Notice error>{resource.error}</Notice>
     <InvestigationRegion loading={resource.loading}>{report && summary && <>
-      <section className="cu-panel"><Strip items={[['Value at API prices', money(summary.knownValueUsd), 'Not your subscription bill'], ['Requests', <Figure value={Number(summary.requestCount)} />, count(summary.usageComplete) + ' with complete usage'],
-        ['Priced', count(summary.pricedRequests), count(summary.partiallyPricedRequests) + ' partly · ' + count(summary.unpricedRequests) + ' not priced'], ['Members', count(report.members.length)]]} /></section>
+      <section className="cu-panel"><Strip items={[['Value at API prices', money(summary.knownValueUsd), 'Not your subscription bill'], ['Requests', <Figure value={Number(summary.requestCount)} />, <>{figure(summary.usageComplete)} with complete usage</>],
+        ['Priced', figure(summary.pricedRequests), <>{figure(summary.partiallyPricedRequests)} partly · {figure(summary.unpricedRequests)} not priced</>], ['Members', figure(report.members.length)]]} /></section>
       <div className="cu-toolbar"><Segments label="Compare by" value={measure} onChange={setMeasure} values={[...measures]} /></div>
-      <Chart title={measures.find(m => m.value === measure)!.label + ' by category per UTC ' + (report.stepSeconds === 3600 ? 'hour' : 'day')} series={lines(report)} from={Date.parse(report.from)} to={Date.parse(report.to)} stepSeconds={report.stepSeconds} {...(measure === 'knownValueUsd' ? { format: dollars, axisFormat: dollars } : { format: count })} />
+      <Chart title={measures.find(m => m.value === measure)!.label + ' by category per ' + (report.stepSeconds === 3600 ? 'hour' : 'day')} series={lines(report)} from={Date.parse(report.from)} to={Date.parse(report.to)} stepSeconds={report.stepSeconds} {...(measure === 'knownValueUsd' ? { format: dollars, axisFormat: dollars } : {})} />
       <div className="cu-grid cu-halves">
         {table('By member', report.members, row => text(row.name), row => openRequestScope({ memberId: text(row.memberId), provider }, report.from, report.to), 'Shares compare the people shown. They are not percentages of a subscription limit.')}
         {table('By category', report.categories, row => text(row.category), row => openRequestScope({ category: text(row.category), provider, memberId: member }, report.from, report.to), 'A local rule suggests each category from the request; it does not measure productivity.')}

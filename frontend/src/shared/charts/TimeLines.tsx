@@ -1,3 +1,4 @@
+import { short } from '../Figure';
 import { useEffect, useRef, useState } from 'react';
 import {
   CartesianGrid,
@@ -25,7 +26,6 @@ type Props = {
   axisFormat?: (v: number) => string;
   format?: (v: number) => string;
 };
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 
 function EndLabels({ data, series, visible }: { data: LineRow[]; series: Series[]; visible: number[] }) {
   const plot = usePlotArea(),
@@ -129,7 +129,7 @@ function Plot({ height = 260, title, series, from, to, stepSeconds, axisFormat, 
             tickLine={false}
             axisLine={{ stroke: 'var(--axis)' }}
           />
-          <YAxis width={axisFormat ? 80 : 48} tickFormatter={axisFormat ?? compact.format} tickLine={false} axisLine={false} />
+          <YAxis width={axisFormat ? 80 : 48} tickFormatter={axisFormat ?? short} tickLine={false} axisLine={false} />
           <Tooltip
             {...mode}
             isAnimationActive={false}

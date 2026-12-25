@@ -39,7 +39,7 @@ export function persistFilters(filters: Filters, detail?: string, navigate = fal
   if (navigate) dispatchEvent(new HashChangeEvent('hashchange'));
 }
 export function openRequestScope(fields: Partial<Filters>, from: string, to: string) { persistFilters({ ...emptyFilters(), ...fields, from, to }, undefined, true); }
-export function localDateInput(iso: string) { if (!iso) return ''; const value = new Date(iso); return new Date(value.getTime() - value.getTimezoneOffset() * 60000).toISOString().slice(0, -1); }
+export { localDateInput, inputInstant } from '../shared/format.ts';
 export const captureMessages: Record<string, string> = {
   available: 'Retained capture available. Recognized credentials are filtered.',
   incomplete: 'The response ended incompletely or was interrupted. Retained inputs, outputs, and events may be partial; this is separate from capture storage failure.',

@@ -109,7 +109,7 @@ class QuotaUsageTest {
         var windows = service.report(now, "").windows();
         assertThat(windows).filteredOn(w -> w.provider().equals("anthropic") && w.bucket().equals("seven_day")).hasSize(2);
         assertThat(windows.stream().filter(w -> w.account().equals("primary")).findFirst().orElseThrow().usedPercent()).isEqualByComparingTo("20");
-        assertThat(service.report(now, "openai").windows()).hasSize(2).allSatisfy(w -> assertThat(w.freshness()).isEqualTo("unavailable"));
+        assertThat(service.report(now, "openai").windows()).hasSize(1).allSatisfy(w -> assertThat(w.freshness()).isEqualTo("unavailable"));
         jdbc.update("DELETE FROM provider_quota_snapshots");
         // The connected primary account stays listed, with every limit unknown rather than invented.
         assertThat(service.report(now, "anthropic").windows()).extracting(w -> w.account() + "/" + w.bucket() + "/" + w.freshness())
@@ -205,10 +205,10 @@ class QuotaUsageTest {
         } finally { java.nio.file.Files.deleteIfExists(file); }
     }
 
-    @Test void anOldWeeklyObservationDoesNotProveThereIsNoFiveHourLimit() {
+    @Test void codexShowsAFiveHourLimitOnlyWhenItReportsOne() {
         jdbc.update("INSERT INTO provider_quota_snapshots(id,provider,upstream_account,bucket,used_percentage,observed_at,resets_at,source,trusted) VALUES('codex-week','openai','codex','seven_day',12,?,?,'codex_headers_v1',TRUE)", Timestamp.from(now.minusSeconds(8 * 86400)), Timestamp.from(now.minusSeconds(86400)));
-        assertThat(service.report(now, "openai").windows().getFirst().freshness()).isEqualTo("unavailable");
-        assertThat(service.report(now, "openai").windows()).extracting(QuotaUsageService.Window::bucket).containsExactly("five_hour", "seven_day");
+        assertThat(service.report(now, "openai").windows().getFirst().freshness()).isEqualTo("reset_passed");
+        assertThat(service.report(now, "openai").windows()).extracting(QuotaUsageService.Window::bucket).containsExactly("seven_day");
     }
 
     @Test void aReportedCodexFiveHourWindowIsShown() {

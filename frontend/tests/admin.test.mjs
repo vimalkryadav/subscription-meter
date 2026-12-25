@@ -2,13 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
-async function load(name) {
-  const source = await readFile(new URL('../src/admin/' + name + '.ts', import.meta.url), 'utf8');
-  return import(`data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString('base64')}`);
-}
-const { startResource } = await load('resource');
-const { emptyFilters, presetWindow, readFilters, searchWindow, searchParams, captureMessages } = await load('search');
-const { date } = await load('format');
+import { startResource } from '../src/admin/resource.ts';
+import { emptyFilters, presetWindow, readFilters, searchWindow, searchParams, captureMessages } from '../src/admin/search.ts';
+import { date } from '../src/admin/format.ts';
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test('superseded search/detail resources abort and cannot reveal old payloads or errors', async () => {
@@ -61,7 +57,8 @@ test('capture incomplete/pending/expired are distinct and chart epochs render as
   assert.match(captureMessages.incomplete, /interrupted/); assert.match(captureMessages.pending, /pending/); assert.match(captureMessages.expired, /retention/);
   assert.notEqual(captureMessages.incomplete, captureMessages.available);
   const epoch = 1793793600000;
-  assert.equal(date(epoch), new Date(epoch).toLocaleString()); assert.equal(date(0), new Date(0).toLocaleString());
+  assert.equal(date(epoch), date(new Date(epoch).toISOString()));
+  assert.match(date(0), /1 Jan 1970.*5:30:00\s*am IST/i);
   assert.equal(date('not a date'), '—'); assert.equal(date(null), '—');
 });
 

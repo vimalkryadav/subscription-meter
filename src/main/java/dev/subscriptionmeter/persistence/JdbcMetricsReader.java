@@ -20,7 +20,7 @@ public class JdbcMetricsReader implements MetricsReader {
         WITH windowed AS (
           SELECT r.*,m.name,d.first_byte_ms,d.truncated,d.capture_state,
             r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens AS tokens,
-            FLOOR(EXTRACT(EPOCH FROM r.started_at)/CAST(? AS INTEGER))*CAST(? AS INTEGER) AS bucket
+            %s AS bucket
           FROM requests r JOIN members m ON m.id=r.member_id
           LEFT JOIN request_details d ON d.request_id=r.id
           WHERE r.started_at>=? AND r.started_at<? AND (?='all' OR d.upstream_mode=?)
@@ -40,8 +40,9 @@ public class JdbcMetricsReader implements MetricsReader {
 
     @Override @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Report read(Instant from, Instant to, int stepSeconds, String mode) {
-        Object[] args = {stepSeconds,stepSeconds,Timestamp.from(from),Timestamp.from(to),mode,mode};
-        Map<String,Object> summary = jdbc.queryForMap(WINDOW+"SELECT "+COUNTS+","+
+        String window = WINDOW.formatted(ChartBucket.startSql(stepSeconds));
+        Object[] args = {Timestamp.from(from),Timestamp.from(to),mode,mode};
+        Map<String,Object> summary = jdbc.queryForMap(window+"SELECT "+COUNTS+","+
             percentiles("duration_ms","duration_")+"""
             ,COALESCE(SUM(input_tokens),0) AS input_tokens,COALESCE(SUM(output_tokens),0) AS output_tokens,
             COALESCE(SUM(cache_creation_input_tokens),0) AS cache_write_tokens,
@@ -51,22 +52,22 @@ public class JdbcMetricsReader implements MetricsReader {
             COALESCE(SUM(CASE WHEN capture_state IS NULL THEN 1 ELSE 0 END),0) AS metadata_only
             FROM windowed
             """,args);
-        List<Map<String,Object>> traffic = jdbc.queryForList(WINDOW+"SELECT bucket,"+COUNTS+
+        List<Map<String,Object>> traffic = jdbc.queryForList(window+"SELECT bucket,"+COUNTS+
             " FROM windowed GROUP BY bucket ORDER BY bucket",args);
         // Percentiles are computed on request samples in the DB, never averaged across buckets.
-        List<Map<String,Object>> timings = jdbc.queryForList(WINDOW+"SELECT bucket,model,"+
+        List<Map<String,Object>> timings = jdbc.queryForList(window+"SELECT bucket,model,"+
             percentiles("duration_ms","duration_")+","+percentiles("first_byte_ms","first_byte_")+
             " FROM windowed GROUP BY bucket,model ORDER BY bucket,model",args);
-        List<Map<String,Object>> errors = jdbc.queryForList(WINDOW+"""
+        List<Map<String,Object>> errors = jdbc.queryForList(window+"""
             SELECT COALESCE(CAST(status_code AS VARCHAR),'No status') AS code,state,COUNT(*) AS requests
             FROM windowed WHERE status_code>=400 OR state NOT IN ('pending','complete')
             GROUP BY status_code,state ORDER BY requests DESC,code,state
             """,args);
-        List<Map<String,Object>> members = jdbc.queryForList(WINDOW+"""
+        List<Map<String,Object>> members = jdbc.queryForList(window+"""
             SELECT member_id AS id,name AS label,COUNT(*) AS requests,SUM(tokens) AS tokens
             FROM windowed GROUP BY member_id,name ORDER BY requests DESC,name,member_id LIMIT 10
             """,args);
-        List<Map<String,Object>> models = jdbc.queryForList(WINDOW+"""
+        List<Map<String,Object>> models = jdbc.queryForList(window+"""
             SELECT model AS label,COUNT(*) AS requests,SUM(tokens) AS tokens
             FROM windowed GROUP BY model ORDER BY requests DESC,model LIMIT 10
             """,args);

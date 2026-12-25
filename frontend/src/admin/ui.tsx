@@ -1,3 +1,4 @@
+import { Figure } from '../shared/Figure';
 import { whileIssuingKey } from '../shared/keyNavigation';
 import {Box,BoxHeader,ResponsiveTable,EmptyState} from '../shared/design'
 export {Stat,Segmented as Segments} from '../shared/design'
@@ -11,12 +12,13 @@ import { startResource } from './resource';
 
 export type Row = Record<string, unknown>;
 export const text = (value: unknown) => value == null ? '—' : String(value);
-export const count = (value: unknown) => value == null ? '—' : new Intl.NumberFormat().format(Number(value));
+const numbers = new Intl.NumberFormat();
+export const exact = (value: unknown) => value == null ? '—' : numbers.format(Number(value));
 export { date } from './format';
 export const duration = (value: unknown) => value == null ? '—' : Number(value) >= 1000 ? (Number(value) / 1000).toFixed(2) + ' s' : Number(value).toFixed(0) + ' ms';
 export const money = (value: unknown, currency = 'USD') => value == null ? 'Unpriced' : new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: Math.abs(Number(value)) >= 1 ? 2 : 4 }).format(Number(value));
+export const figure = (value: unknown) => value == null ? '—' : <Figure value={Number(value)} />;
 const PREVIEW_CHARS = 100_000, PARSE_LIMIT = 2_000_000;
-const characters = new Intl.NumberFormat();
 /** Formats off the click that opened it and previews big captures, so large requests never freeze the page. */
 export function Code({ value, text: given }: { value?: unknown; text?: string }) {
   const [formatted, setFormatted] = useState<string | null>(null), [full, setFull] = useState(false);
@@ -28,7 +30,7 @@ export function Code({ value, text: given }: { value?: unknown; text?: string })
   if (formatted === null) return <p className="cu-muted" role="status">Formatting…</p>;
   const long = formatted.length > PREVIEW_CHARS;
   return <><pre>{long && !full ? formatted.slice(0, PREVIEW_CHARS) : formatted}</pre>
-    {long && <div className="cu-bar"><span className="cu-muted">{full ? 'Showing all ' + characters.format(formatted.length) + ' characters.' : 'Showing the first ' + characters.format(PREVIEW_CHARS) + ' of ' + characters.format(formatted.length) + ' characters.'}</span>
+    {long && <div className="cu-bar"><span className="cu-muted">{full ? <>Showing all {figure(formatted.length)} characters.</> : <>Showing the first {figure(PREVIEW_CHARS)} of {figure(formatted.length)} characters.</>}</span>
       <button className="sm" onClick={() => setFull(!full)}>{full ? 'Show less' : 'Show all'}</button></div>}</>;
 }
 /** A disclosure whose content is only built once it is opened. */
@@ -108,7 +110,7 @@ export function MultiSelect({ label, values, onChange, items, emptyLabel = 'None
     document.addEventListener('pointerdown', close); return () => document.removeEventListener('pointerdown', close);
   }, []);
   const visible = items.filter(item => (item.label + ' ' + (item.note ?? '')).toLowerCase().includes(filter.toLowerCase()));
-  const summary = values.length === 0 ? emptyLabel : values.length <= 2 ? values.join(', ') : values.length + ' selected';
+  const summary = values.length === 0 ? emptyLabel : values.length <= 2 ? values.join(', ') : <>{figure(values.length)} selected</>;
   function toggle(value: string) { onChange(values.includes(value) ? values.filter(item => item !== value) : [...values, value]); }
   return <div className="cu-select-field"><span id={id + '-label'}>{label}</span><div className="cu-select" ref={root}
     onKeyDown={event => { if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); trigger.current?.focus(); } }}
@@ -116,7 +118,7 @@ export function MultiSelect({ label, values, onChange, items, emptyLabel = 'None
     <button type="button" ref={trigger} disabled={disabled} aria-haspopup="true" aria-expanded={open} aria-controls={id} aria-labelledby={id + '-label ' + id + '-value'} onClick={() => setOpen(!open)}><span id={id + '-value'}>{summary}</span><span aria-hidden="true">⌄</span></button>
     {open && <div id={id} role="group" aria-labelledby={id + '-label'} className="cu-select-menu cu-multi-menu">
       <input type="search" autoFocus aria-label={'Search ' + label} placeholder="Search" value={filter} onChange={event => setFilter(event.target.value)} />
-      <div className="cu-bar cu-multi-actions"><span className="cu-muted">{values.length} selected</span><button type="button" className="cu-link" disabled={!values.length} onClick={() => onChange([])}>Clear</button></div>
+      <div className="cu-bar cu-multi-actions"><span className="cu-muted">{figure(values.length)} selected</span><button type="button" className="cu-link" disabled={!values.length} onClick={() => onChange([])}>Clear</button></div>
       {visible.length ? visible.map(item => <label key={item.value} className="cu-multi-option"><input type="checkbox" checked={values.includes(item.value)} onChange={() => toggle(item.value)} /><span>{item.label}{item.note && <span className="cu-muted"> · {item.note}</span>}</span></label>) : <p className="cu-muted">No matching models.</p>}
     </div>}
   </div></div>;

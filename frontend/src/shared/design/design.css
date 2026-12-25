@@ -837,6 +837,16 @@ footer {
   }
 }
 
+:focus-visible .figure > [aria-hidden] {
+  display: none;
+}
+:focus-visible .figure > .sr-only {
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+}
 .sr-only {
   position: absolute;
   clip-path: inset(50%);
