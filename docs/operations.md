@@ -16,6 +16,35 @@ URL without making a model request. This complements local health checks and
 reports incremental, batched or buffered delivery. See [streaming diagnostics](streaming-diagnostics.md)
 for the measured protocol comparison and its limits.
 
+## After a workspace stop
+
+A stop wipes the system disk: packages, services, timers and `/usr/local/bin`. `/home/coder`, which holds
+Docker's data, every login and all backups, survives. One command puts the rest back and can be repeated safely:
+
+```bash
+bash /home/coder/control-usage-deploy/deploy/recover_workspace.sh
+```
+
+It prints the public address. A quick tunnel gets a new one after a stop, so members must update theirs.
+
+## Continuous backup
+
+`control-usage-wal-receive.service` streams every database change to `/home/coder/control-usage-wal` as it
+happens. `control-usage-wal-ship.timer` copies finished files to `archive:db-wal/` every two minutes, reads
+each one back and compares it. PostgreSQL closes a file at least every two minutes while there is activity, so
+losing the whole disk costs about five minutes of data. `control-usage-wal-base.timer` stores a full
+physical copy in `archive:db-base/` every week, and `control-usage-wal-verify.timer` then restores
+from the off-site copies alone, in a container without a network, and compares row counts with the live database.
+Nothing here deletes a local or off-site copy. If the receiver is down, PostgreSQL holds up to 20 GB
+of changes for it; past that, take a new base copy (`continuous_backup.py base`).
+
+## Alerts
+
+The monitor posts a message when a check has failed three times in a row, and again when it recovers. Put a
+Slack, Google Chat or Discord incoming-webhook address in `/home/coder/recovery/alert-webhook` (mode 600); without that file
+alerts appear only in Operations and the journal. Messages contain fixed wording, never captured data. A stopped
+workspace cannot send alerts about itself.
+
 ## Backups
 
 `control-usage-backup.timer` runs daily at 01:15 UTC, with up to five minutes of

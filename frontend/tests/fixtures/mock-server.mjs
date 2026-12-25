@@ -1312,6 +1312,8 @@ const checks = [
   ['growth_runway', 'Days until storage limits', 145, 'days'],
   ['offsite_backup', 'Latest off-site backup copy', 4, 'hours'],
   ['offsite_archive', 'Off-site archive of old days', 18, 'hours'],
+  ['wal_backup', 'Continuous backup', 1.4, 'minutes'],
+  ['codex_logins', 'Codex logins', 212, 'hours left'],
 ].map(([id, label, value = null, unit = '']) => ({
   id,
   label,

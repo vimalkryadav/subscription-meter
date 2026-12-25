@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly restore test using only the off-site copies
+
+[Timer]
+OnCalendar=Sun *-*-* 05:30:00 UTC
+Persistent=true
+Unit=control-usage-wal-verify.service
+
+[Install]
+WantedBy=timers.target
