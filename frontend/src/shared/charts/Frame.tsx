@@ -1,11 +1,7 @@
+import { palette } from './palette';
 import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from 'react';
 import './charts.css';
-export const palette = [
-  'var(--s-claude)',
-  'var(--s-codex)',
-  'var(--s-paid)',
-  ...[4, 5, 6, 7, 8].map((i) => 'var(--s-' + i + ')'),
-];
+export { palette } from './palette';
 export type Item = { name: string; color?: string };
 export function color(item: Item, i: number) {
   return item.color ?? palette[i % palette.length];

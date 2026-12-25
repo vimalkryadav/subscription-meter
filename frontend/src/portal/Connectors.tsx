@@ -1,3 +1,4 @@
+import { Select } from '../shared/Select';
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
 import { connectorCommands, type Connector } from '../shared/connectors';
@@ -55,10 +56,9 @@ export default function Connectors({ revision }: { revision: number }) {
             <span><strong>{entry.name}</strong> {entry.status === 'beta' && <span className="pill">beta</span>}
               <small className="muted">{entry.description}</small></span>
           </label>
-          {entry.regions && <select aria-label={entry.name + ' region'} value={regions[entry.id] ?? entry.regions.find(r => r.default)?.id}
-            onChange={event => setRegions({ ...regions, [entry.id]: event.target.value })}>
-            {entry.regions.map(region => <option key={region.id} value={region.id}>{region.label}</option>)}
-          </select>}
+          {entry.regions && <Select label={entry.name + ' region'} value={regions[entry.id] ?? entry.regions.find(r => r.default)?.id ?? ''}
+            onChange={region => setRegions({ ...regions, [entry.id]: region })}
+            items={entry.regions.map(region => ({ value: region.id, label: region.label }))} />}
         </div>)}
       </section>)}
       <h2>Setup commands</h2>

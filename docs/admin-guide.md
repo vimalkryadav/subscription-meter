@@ -60,7 +60,7 @@ If the dashboard redirects unexpectedly, sign in again and reload it. A 403 usua
 
 ## Dashboard navigation
 
-Use the six tabs across the top of the admin console. **Overview**, **Usage**, **Members** and **Profiles** only show information; every change is made in **Settings**. Links such as **Configure**, **Edit this profile** and **Change profile** open the exact item there. Type a page name in **Jump to…** and press Enter to open the first match. The account menu contains **Member portal** and **Sign out**.
+Use the six tabs across the top of the admin console. **Overview**, **Usage**, **Members** and **Profiles** only show information; every change is made in **Settings**. Links such as **Configure**, **Edit this profile** and **Change profile** open the exact item there. Type a page name in **Jump to…** and press Enter to open the first match. The account menu contains **Sign out**. Administrators have no member portal: signing in always opens the admin console.
 
 | Tab | What you can do |
 | --- | --- |
@@ -444,6 +444,10 @@ To dedicate an account to particular keys, include it only in profiles assigned 
 ### Workspace overview and leaderboard
 
 Members and administrators see all-time gateway usage for Claude subscription, Codex subscription, and paid API fallback separately. They can rank the leaderboard by requests or observed tokens. Counts reflect recorded Claude Code requests, including unsuccessful requests; tokens are observed usage, not remaining quota or a bill. Background summaries are not included. The leaderboard shows display names to signed-in members with active workspace access and to administrators. Unlinked keys use a numbered label. **You** identifies the signed-in member’s row. It shows activity, not productivity.
+
+The leaderboard opens with the top three, each person’s share and the gap to the next place. Administrators also see how places moved over the last seven days and can put up to six people on one chart, as a running total or per day (UTC). Members see totals only; day-by-day activity of colleagues is never sent to them.
+
+In **Plan allowance**, use **Account** to show one subscription account. The choice stays in the page link.
 
 Members can request direct OpenAI-compatible access from **Developer API**. Administrators review these under **Settings → Virtual keys**. Choose **Provision key** for pending or previously approved requests. The member needs active workspace access. Set a weekly budget, RPM, and at least one priced model. Members reveal or copy their own key in the portal; admins can revoke it from the review queue.
 

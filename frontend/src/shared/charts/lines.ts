@@ -1,4 +1,4 @@
-export type Series = { name: string; points: { time: number; value: number | null }[] };
+export type Series = { name: string; color?: string; points: { time: number; value: number | null }[] };
 
 // For additive counts only. Percentiles cannot be summed across models.
 export function topFive(series: Series[]): Series[] {

@@ -49,7 +49,7 @@ function EndLabels({ data, series, visible }: { data: LineRow[]; series: Series[
         const name = series[i].name;
         return (
           <g key={i}>
-            <line x1={cx} y1={cy} x2={right + 8} y2={previous} stroke={palette[i]} strokeDasharray="2 3" />
+            <line x1={cx} y1={cy} x2={right + 8} y2={previous} stroke={(series[i].color ?? palette[i])} strokeDasharray="2 3" />
             <text x={right + 11} y={previous + 4} className="direct">
               {name}
             </text>
@@ -167,11 +167,11 @@ function Plot({ title, series, from, to, stepSeconds, axisFormat, format }: Prop
               key={i}
               name={series[i].name}
               dataKey={'values[' + i + ']'}
-              stroke={palette[i]}
+              stroke={(series[i].color ?? palette[i])}
               strokeWidth={2}
               connectNulls={false}
               dot={({ cx, cy, index }) => isolated(data, index, i)
-                ? <circle key={index} cx={cx} cy={cy} r={3} fill={palette[i]} />
+                ? <circle key={index} cx={cx} cy={cy} r={3} fill={(series[i].color ?? palette[i])} />
                 : <g key={index} />}
               activeDot={{ r: 5, stroke: 'var(--bg-subtle)', strokeWidth: 2 }}
               isAnimationActive={false}
@@ -202,7 +202,7 @@ function SeriesLegend({
     <div className="legend">
       {series.map((s, i) => (
         <button key={i} type="button" aria-pressed={!hidden.includes(i)} onClick={() => onToggle(i)}>
-          <i style={{ background: palette[i] }} />
+          <i style={{ background: (series[i].color ?? palette[i]) }} />
           {s.name}
         </button>
       ))}

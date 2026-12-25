@@ -546,7 +546,9 @@ function overview(viewer) {
   const leaderboard = group(
     requests.filter((r) => !viewer || find(members, r.member_id).active),
     (r) => owner(r.member_id),
-    (id, items) => ({ label: find(members, id).name, ...totals(items), you: !!viewer && owner(viewer) === id }),
+    (id, items) => ({ label: find(members, id).name, ...totals(items), you: !!viewer && owner(viewer) === id,
+      // Only administrators receive the day-by-day history.
+      ...(!viewer && { daily: group(items, (r) => Math.floor(Date.parse(r.started_at) / 864e5) * 864e5, (day, rows) => ({ day: Number(day), ...totals(rows) })).sort((a, b) => a.day - b.day) }) }),
   ).sort((a, b) => b.tokens - a.tokens);
   return { own, leaderboard };
 }

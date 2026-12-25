@@ -85,14 +85,12 @@ export function Header({
   busy,
   logout,
   destinations,
-  adminMember,
   children,
 }: {
   username?: string;
   busy: boolean;
   logout: () => void;
   destinations?: readonly Destination[];
-  adminMember?: boolean;
   children?: ReactNode;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
@@ -118,7 +116,7 @@ export function Header({
       </a>
       <header className="hdr">
         <div className="hdr-top">
-          <a className="logo" href={destinations ? '/manage' : adminMember ? '/?workspace=member' : '/'}>
+          <a className="logo" href={destinations ? '/manage' : '/'}>
             <i />
             control-usage
           </a>
@@ -144,8 +142,6 @@ export function Header({
                 <summary aria-label={'Account @' + username}>{username.slice(0, 2).toUpperCase()}</summary>
                 <div className="popup">
                   <strong>@{username}</strong>
-                  {destinations && <a href="/?workspace=member#/overview">Member portal</a>}
-                  {adminMember && <a href="/manage">Admin console</a>}
                   <button disabled={busy} onClick={logout}>
                     Sign out
                   </button>

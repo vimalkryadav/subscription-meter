@@ -103,7 +103,7 @@ async (page) => {
                 svg = text.ownerSVGElement.viewBox.baseVal;
               return box.x < -1 || box.x + box.width > svg.width + 1;
             }).length,
-            nativeSelects: document.querySelectorAll('main select:not(.workspace-pagination select)').length,
+            nativeSelects: document.querySelectorAll('main select').length,
             unstacked:
               width <= 760 &&
               [...document.querySelectorAll('main tbody tr')].some(

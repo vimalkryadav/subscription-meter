@@ -215,6 +215,18 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             deploy.render_config(template.replace("method POST", "method GET"), "green", "a" * 40)
 
+    def test_release_assets_are_cached_once_and_pages_never(self):
+        deploy = load("blue_green")
+        template = (ROOT / "deploy/public-gateway.Caddyfile").read_text()
+        old = template.replace(deploy.CACHED_ASSETS, deploy.ASSETS)
+        self.assertNotIn("immutable", old)
+        render = deploy.render_config(deploy.render_config(old, "green", "a" * 40), "blue", "b" * 40)
+        self.assertEqual(render.count("immutable"), 1)
+        self.assertEqual(render.count('Cache-Control "no-store"'), 1)
+        self.assertEqual(render, deploy.render_config(template, "blue", "b" * 40))
+        with self.assertRaises(ValueError):
+            deploy.with_asset_caching(old.replace("handle /assets/*", "handle /static/*"))
+
     def test_browser_relay_route_is_added_once_before_the_catch_all(self):
         deploy = load("blue_green")
         template = (ROOT / "deploy/public-gateway.Caddyfile").read_text()

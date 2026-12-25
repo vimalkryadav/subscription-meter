@@ -38,18 +38,22 @@ public class QuotaUsageService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Report report(Instant now, String provider) {
         var snapshots = jdbc.queryForList("""
-            SELECT q.* FROM provider_quota_snapshots q
-            WHERE q.trusted=TRUE AND (?='' OR q.provider=?) AND q.observed_at<=?
-              AND ((q.provider='anthropic' AND q.bucket IN ('five_hour','seven_day','seven_day_fable'))
-                OR (q.provider='openai' AND q.source='codex_headers_v1' AND q.bucket IN ('five_hour','seven_day')))
-              AND NOT EXISTS (SELECT 1 FROM provider_quota_snapshots newer
-                WHERE newer.trusted=TRUE AND newer.provider=q.provider
-                  AND newer.upstream_account=q.upstream_account AND newer.bucket=q.bucket
-                  AND (q.provider<>'openai' OR newer.source='codex_headers_v1')
-                  AND newer.observed_at<=?
-                  AND (newer.observed_at>q.observed_at OR (newer.observed_at=q.observed_at AND newer.id>q.id)))
+            SELECT q.* FROM (
+              SELECT provider,upstream_account,bucket,MAX(observed_at) AS observed_at FROM provider_quota_snapshots
+              WHERE trusted=TRUE AND (?='' OR provider=?) AND observed_at<=?
+                AND ((provider='anthropic' AND bucket IN ('five_hour','seven_day','seven_day_fable'))
+                  OR (provider='openai' AND source='codex_headers_v1' AND bucket IN ('five_hour','seven_day')))
+              GROUP BY provider,upstream_account,bucket) latest
+            JOIN provider_quota_snapshots q ON q.provider=latest.provider AND q.upstream_account=latest.upstream_account
+              AND q.bucket=latest.bucket AND q.observed_at=latest.observed_at AND q.trusted=TRUE
+              AND (q.provider<>'openai' OR q.source='codex_headers_v1')
+            WHERE NOT EXISTS (SELECT 1 FROM provider_quota_snapshots tie
+                WHERE tie.trusted=TRUE AND tie.provider=q.provider
+                  AND tie.upstream_account=q.upstream_account AND tie.bucket=q.bucket
+                  AND (q.provider<>'openai' OR tie.source='codex_headers_v1')
+                  AND tie.observed_at=q.observed_at AND tie.id>q.id)
             ORDER BY q.upstream_account,q.bucket LIMIT 100
-            """, provider, provider, Timestamp.from(now), Timestamp.from(now));
+            """, provider, provider, Timestamp.from(now));
         var windows = new ArrayList<>(snapshots.stream().map(q -> {
             String bucket = q.get("bucket").toString();
             Instant observed = AccountingService.instant(q.get("observed_at"));
