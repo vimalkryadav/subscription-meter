@@ -154,6 +154,10 @@ An error rate is only as complete as the requests visible to the gateway. A brow
 
 ## Find requests and preserve an investigation
 
+**Source** defaults to **Gateway**. Choose **Direct API** for calls made with member virtual keys, or **All** to search both. The list, totals, chart and filter counts follow this selection. **Clear all** restores Gateway. Opening an ID or downloading its JSON works across sources.
+
+Direct rows show **Paid API** and a **Direct API** badge. Administrators can read the input, instructions and answer, including retained stream events. Embedding replies retain the vector count and usage. Summary shows the broker call ID and actual cost when available. An unavailable cost does not imply zero. Direct calls use the virtual key’s limits and stay outside gateway reports, quotas and work categories.
+
 The **Requests** page filters by time range, member, model, account and work category as soon as you choose a value. **More filters** adds provider, model family, request ID, upstream request ID, HTTP status, capture state, minimum/maximum duration, usage presence, client family, key prefix and custom dates. Active filters appear as chips; select one to remove it.
 
 The totals and chart above the list count every request the filters select, not only the page shown. Select an outcome, such as **upstream error**, to list only those requests.
@@ -449,4 +453,4 @@ Use the portal's base URL (`/gateway/api/v1` on the public edge) with the issued
 
 Send `POST /gateway/api/v1/embeddings` with an active, provisioned direct virtual key. The endpoint-specific model allowlist starts with `text-embedding-3-small`; no separate credential or change to the key’s Responses model list is needed. The private broker sends the request to the configured upstream’s `/v1/embeddings` route. Responses behavior is unchanged.
 
-Embeddings share the key’s requests-per-minute limit and both weekly budgets with Responses. Requests are limited to 8 MiB and 2,048 strings; the broker’s upstream deadline is 60 seconds. The current price used for reservations and settlement is $0.02 per million tokens. The **Developer API** tab shows completed embeddings calls, item counts, and observed prompt and total tokens by model for the current key over the last 30 days. The gateway and broker do not persist input text or returned vectors. Upstream error text is replaced with a safe message.
+Embeddings share the key’s requests-per-minute limit and both weekly budgets with Responses. Requests are limited to 8 MiB and 2,048 strings; the broker’s upstream deadline is 60 seconds. The current price used for reservations and settlement is $0.02 per million tokens. The **Developer API** tab shows completed embeddings calls, item counts, and observed prompt and total tokens by model for the current key over the last 30 days. Administrators can inspect recorded input text under **Requests → Source → Direct API**. The capture includes usage and the number of vectors. It omits vector values. Upstream error text is replaced with a safe message.

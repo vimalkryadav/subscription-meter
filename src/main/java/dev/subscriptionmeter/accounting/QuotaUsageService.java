@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.accounting;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
@@ -133,10 +134,10 @@ public class QuotaUsageService {
                 CAST(r.input_tokens AS NUMERIC)+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens
                 ELSE 0 END),0) AS tokens
             FROM requests r JOIN members m ON m.id=r.member_id
-            WHERE r.provider=? AND r.upstream_account=? AND r.started_at>=? AND r.started_at<?
-              AND (?=FALSE OR LOWER(r.model)='fable' OR LOWER(r.model) LIKE 'claude-fable-%')
+            WHERE r.%s AND r.provider=? AND r.upstream_account=? AND r.started_at>=? AND r.started_at<?
+              AND (?=FALSE OR LOWER(r.model)='fable' OR LOWER(r.model) LIKE 'claude-fable-%%')
             GROUP BY r.member_id,m.name ORDER BY tokens DESC,r.member_id
-            """, provider, account, Timestamp.from(from), Timestamp.from(to), fable);
+            """.formatted(GATEWAY), provider, account, Timestamp.from(from), Timestamp.from(to), fable);
         BigDecimal total = rows.stream().map(row -> new BigDecimal(row.get("tokens").toString())).reduce(BigDecimal.ZERO, BigDecimal::add);
         return rows.stream().map(row -> {
             BigDecimal tokens = new BigDecimal(row.get("tokens").toString());

@@ -87,6 +87,10 @@ class UsageOverviewTest {
                 UUID.randomUUID().toString(), peerAccount.id(), peer);
         jdbc.update("INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,updated_by) "
                 + "VALUES('codex-extra','Private Extra Deployment','codex','extra-account',1,100,FALSE,'test')");
+        message(mine, "/api/v1/responses", "openai", "broker", 1, 99999);
+        assertThat(new JdbcPortalRepository(jdbc).usage(viewer.id())).isEmpty();
+        assertThat(context.getBean(dev.subscriptionmeter.routing.RoutingController.class).status().get("servedLast24h").toString()).isEqualTo("[]");
+        assertThat(context.getBean(dev.subscriptionmeter.web.AdminController.class).status().get("latestGeneration")).isNull();
         message(mine, "/v1/messages", "anthropic", "primary", 1, 10);
         message(mine, "/v1/messages", "openai", "codex", 1, 0); // upstream failure still counts once
         message(mine, "/v1/messages", "openai", "extra-account", 1, 20);

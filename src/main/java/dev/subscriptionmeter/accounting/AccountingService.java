@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.accounting;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.persistence.ChartBucket;
 import java.math.*;
 import java.nio.charset.StandardCharsets;
@@ -48,7 +49,7 @@ public class AccountingService {
         return new Price(rows.getFirst().get("id").toString(),rates);
     }
     private Map<String,Object> request(String id) {
-        var rows=jdbc.queryForList("SELECT * FROM requests WHERE id=? ORDER BY started_at DESC LIMIT 1",id);
+        var rows=jdbc.queryForList("SELECT * FROM requests WHERE " + GATEWAY + " AND id=? ORDER BY started_at DESC LIMIT 1",id);
         if(rows.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
         return rows.getFirst();
     }
@@ -59,7 +60,7 @@ public class AccountingService {
     public void project(String id) {
         tx.executeWithoutResult(status->{
             // Lock the request to serialize workers; manual overrides lock the assessment separately.
-            var locked=jdbc.queryForList("SELECT * FROM requests WHERE id=? ORDER BY started_at DESC LIMIT 1 FOR UPDATE",id);
+            var locked=jdbc.queryForList("SELECT * FROM requests WHERE " + GATEWAY + " AND id=? ORDER BY started_at DESC LIMIT 1 FOR UPDATE",id);
             if(locked.isEmpty()) return;
             var r=locked.getFirst();if("pending".equals(r.get("state")))return;
             var old=jdbc.queryForList("SELECT * FROM request_assessments WHERE request_id=?",id);
@@ -174,7 +175,7 @@ public class AccountingService {
     }
     @org.springframework.transaction.annotation.Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> report(Instant from,Instant to,String member,String provider) {
-        String where="r.started_at>=? AND r.started_at<? AND (?='' OR r.member_id=?) AND (?='' OR r.provider=?)";
+        String where="r."+GATEWAY+" AND r.started_at>=? AND r.started_at<? AND (?='' OR r.member_id=?) AND (?='' OR r.provider=?)";
         Object[] args={Timestamp.from(from),Timestamp.from(to),member,member,provider,provider};
         // Hours for a day or two, otherwise India days.
         int step=Duration.between(from,to).toHours()<=48?3600:86400;

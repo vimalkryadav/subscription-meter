@@ -96,6 +96,7 @@ export function createServer(api: AdminApi, settings: Pick<Config, 'writes' | 'c
     () => report('/admin/api/connectors', reports.connectors));
 
   const filters = {
+    source: z.enum(['gateway', 'direct', 'all']).optional().describe('Gateway by default. Choose direct for paid virtual keys or all for both.'),
     memberId: id.optional(), model: short.optional(), modelFamily: z.enum(['','fable']).optional(), requestId: id.optional(),
     upstreamRequestId: short.optional(), state: short.optional(), status: z.number().int().min(100).max(599).optional(),
     captureState: z.enum(['pending','available','incomplete','truncated','error','expired','unavailable']).optional(),

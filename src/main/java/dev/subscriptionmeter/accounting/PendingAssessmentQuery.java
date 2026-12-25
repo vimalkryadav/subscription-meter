@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.accounting;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
@@ -61,11 +62,11 @@ public final class PendingAssessmentQuery {
     /** Requests within the given bounds that need (re)assessment, oldest first. */
     private List<Candidate> pending(String bounds,List<Object> args) {
         String sql="SELECT r.id,r.started_at FROM requests r LEFT JOIN request_assessments a ON a.request_id=r.id\n"+latest+"""
-            WHERE r.state<>'pending' AND %s AND (a.request_id IS NULL OR a.source_usage IS DISTINCT FROM r.usage_components
+            WHERE r.%s AND r.state<>'pending' AND %s AND (a.request_id IS NULL OR a.source_usage IS DISTINCT FROM r.usage_components
                 OR a.source_complete IS DISTINCT FROM r.usage_complete OR (d.request_id IS NOT NULL AND (a.classifier_version IS DISTINCT FROM ? OR a.source_capture_state IS DISTINCT FROM d.capture_state
                 OR a.source_event_count IS DISTINCT FROM d.event_count OR a.source_detail_started_at IS DISTINCT FROM d.started_at)))
             ORDER BY r.started_at,r.id LIMIT %d
-            """.formatted(bounds,LIMIT);
+            """.formatted(GATEWAY,bounds,LIMIT);
         var all=new ArrayList<>(args);all.add(WorkClassifier.VERSION);
         return jdbc.query(sql,(rs,n)->new Candidate(rs.getString(1),rs.getTimestamp(2)),all.toArray());
     }
@@ -82,7 +83,7 @@ public final class PendingAssessmentQuery {
         String after="TRUE";var afterArgs=new ArrayList<Object>();
         if(cursorTime!=null){after="r.started_at>=? AND (r.started_at>? OR r.id>?)";afterArgs.addAll(List.of(cursorTime,cursorTime,cursorId));}
         // The last request of this slice, or none when fewer than `span` remain before the end of history.
-        var ends=jdbc.query("SELECT r.started_at,r.id FROM requests r WHERE "+after+" ORDER BY r.started_at,r.id LIMIT 1 OFFSET "+(span-1),
+        var ends=jdbc.query("SELECT r.started_at,r.id FROM requests r WHERE r."+GATEWAY+" AND "+after+" ORDER BY r.started_at,r.id LIMIT 1 OFFSET "+(span-1),
                 (rs,n)->new Candidate(rs.getString(2),rs.getTimestamp(1)),afterArgs.toArray());
         String bounds=after;var args=new ArrayList<>(afterArgs);
         Candidate end=ends.isEmpty()?null:ends.getFirst();

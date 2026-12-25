@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.persistence;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.domain.MetricsReader;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -23,7 +24,7 @@ public class JdbcMetricsReader implements MetricsReader {
             %s AS bucket
           FROM requests r JOIN members m ON m.id=r.member_id
           LEFT JOIN request_details d ON d.request_id=r.id
-          WHERE r.started_at>=? AND r.started_at<? AND (?='all' OR d.upstream_mode=?)
+          WHERE r.%s AND r.started_at>=? AND r.started_at<? AND (?='all' OR d.upstream_mode=?)
         )
         """;
     private static final String COUNTS = """
@@ -40,7 +41,7 @@ public class JdbcMetricsReader implements MetricsReader {
 
     @Override @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Report read(Instant from, Instant to, int stepSeconds, String mode) {
-        String window = WINDOW.formatted(ChartBucket.startSql(stepSeconds));
+        String window = WINDOW.formatted(ChartBucket.startSql(stepSeconds),GATEWAY);
         Object[] args = {Timestamp.from(from),Timestamp.from(to),mode,mode};
         Map<String,Object> summary = jdbc.queryForMap(window+"SELECT "+COUNTS+","+
             percentiles("duration_ms","duration_")+"""

@@ -68,7 +68,7 @@ public class DirectVirtualKeys {
     }
 
     private static final String ELIGIBLE = """
-        SELECT b.id FROM virtual_key_requests r JOIN broker_keys b ON b.id=r.broker_key_id
+        FROM virtual_key_requests r JOIN broker_keys b ON b.id=r.broker_key_id
         JOIN portal_accounts a ON a.id=r.account_id JOIN portal_key_requests k ON k.account_id=a.id AND k.member_id=b.member_id
         JOIN members m ON m.id=k.member_id
         WHERE r.state='approved_awaiting_provisioning' AND a.role='member' AND k.state='active' AND m.active=TRUE AND b.active=TRUE
@@ -77,7 +77,7 @@ public class DirectVirtualKeys {
         """;
 
     public String reveal(String account) {
-        return jdbc.queryForList(ELIGIBLE + " AND r.account_id=?", String.class, account).stream().findFirst()
+        return jdbc.queryForList("SELECT b.id " + ELIGIBLE + " AND r.account_id=?", String.class, account).stream().findFirst()
             .flatMap(store::reveal).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No usable direct API key"));
     }
 
@@ -88,7 +88,7 @@ public class DirectVirtualKeys {
             SELECT c.model, COUNT(*) AS requests, SUM(c.item_count) AS items,
                    SUM(c.input_tokens) AS prompt_tokens, SUM(c.total_tokens) AS total_tokens
             FROM broker_calls c
-            WHERE c.key_id IN (""" + ELIGIBLE + " AND r.account_id=?)" + """
+            WHERE c.key_id IN (SELECT b.id\s""" + ELIGIBLE + " AND r.account_id=?)" + """
               AND c.operation='embeddings' AND c.state='settled' AND c.created_at>=?
             GROUP BY c.model ORDER BY c.model
             """, (rs, row) -> new EmbeddingUsage(rs.getString("model"), rs.getLong("requests"), rs.getLong("items"),
@@ -97,7 +97,12 @@ public class DirectVirtualKeys {
     }
 
     public boolean authorized(String token) {
-        return store.authenticate(token, Instant.now()).filter(key -> key.purpose().equals(PURPOSE))
-            .map(key -> !jdbc.queryForList(ELIGIBLE + " AND b.id=?", String.class, key.id()).isEmpty()).orElse(false);
+        return owner(token).isPresent();
+    }
+
+    public Optional<String> owner(String token) {
+        if (token == null || !token.matches("cuvk_[A-Za-z0-9_-]{43}")) return Optional.empty();
+        return jdbc.queryForList("SELECT b.member_id " + ELIGIBLE + " AND b.key_hash=?",
+                String.class, BrokerStore.hash(token)).stream().findFirst();
     }
 }

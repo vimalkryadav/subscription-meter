@@ -152,7 +152,9 @@ Login, refresh and CSRF credentials stay private. Key, routing, connector and br
 
 ## Request search and pagination
 
-`search_requests` accepts `from`, `to`, `memberId`, `model`, `modelFamily`, `requestId`, `upstreamRequestId`, `state`, `status`, `captureState`, `minDurationMs`, `maxDurationMs`, `usageSeen`, `provider`, `upstreamAccount`, `clientFamily`, `keyPrefix`, `category`, `limit` and `cursor`.
+`search_requests` and `get_request_activity` accept optional `source`. Use `gateway` (default), `direct` for member virtual keys, or `all` for both. Totals and facets use the same source. Keep it unchanged when paging. Direct requests are excluded from gateway accounting.
+
+`search_requests` accepts `source`, `from`, `to`, `memberId`, `model`, `modelFamily`, `requestId`, `upstreamRequestId`, `state`, `status`, `captureState`, `minDurationMs`, `maxDurationMs`, `usageSeen`, `provider`, `upstreamAccount`, `clientFamily`, `keyPrefix`, `category`, `limit` and `cursor`.
 
 Use `modelFamily: "fable"` for the same Fable-only scope as the quota card; an empty or omitted value includes all families. The filter recognizes Anthropic `fable` and `claude-fable-…` requested model IDs.
 

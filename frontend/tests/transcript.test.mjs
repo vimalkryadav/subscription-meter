@@ -30,3 +30,12 @@ test('reads complete answers and errors', () => {
   assert.equal(responseMessage({ type: 'error', error: { message: 'No' } }).parts[0].text, 'No');
   assert.equal(responseMessage('plain'), null);
 });
+
+test('direct Responses renders instructions, text and terminal events without repeating deltas', () => {
+  const input = requestMessages({ instructions: 'Be brief', input: 'Question' });
+  assert.deepEqual(input.messages.map(m => [m.role, m.parts[0].text]), [['system', 'Be brief'], ['user', 'Question']]);
+  const response = { output: [{ type: 'message', content: [{ type: 'output_text', text: 'Answer' }] }] };
+  const completed = { event_data: JSON.stringify({ type: 'response.completed', response }) };
+  const deltas = ['Ans', 'wer'].map(delta => ({ event_data: { type: 'response.output_text.delta', delta } }));
+  for (const events of [deltas, [completed], [...deltas, completed]]) assert.deepEqual(streamedMessage(events), responseMessage(response));
+});

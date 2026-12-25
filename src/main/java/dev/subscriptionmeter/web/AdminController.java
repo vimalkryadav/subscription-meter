@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.web;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.domain.*;
 import dev.subscriptionmeter.security.MemberService;
 import dev.subscriptionmeter.administration.AdminActionAudit;
@@ -81,8 +82,8 @@ public class AdminController {
         boolean configured = false;
         try { configured = Files.isRegularFile(Path.of(tokenFile)) && Files.size(Path.of(tokenFile))>0; }
         catch (java.io.IOException ignored) { }
-        var successful=jdbc.queryForList("SELECT started_at,model FROM requests WHERE provider='anthropic' AND path='/v1/messages' AND state='complete' AND status_code=200 ORDER BY started_at DESC LIMIT 1");
-        var latest=jdbc.queryForList("SELECT started_at,state,status_code FROM requests WHERE provider='anthropic' AND path='/v1/messages' ORDER BY started_at DESC LIMIT 1");
+        var successful=jdbc.queryForList("SELECT started_at,model FROM requests WHERE " + GATEWAY + " AND provider='anthropic' AND path='/v1/messages' AND state='complete' AND status_code=200 ORDER BY started_at DESC LIMIT 1");
+        var latest=jdbc.queryForList("SELECT started_at,state,status_code FROM requests WHERE " + GATEWAY + " AND provider='anthropic' AND path='/v1/messages' ORDER BY started_at DESC LIMIT 1");
         var status=new LinkedHashMap<String,Object>();
         status.put("mode",mode);status.put("credentialConfigured",configured);
         status.put("subscriptionCompatibility",successful.isEmpty()?"unverified":"generation observed");

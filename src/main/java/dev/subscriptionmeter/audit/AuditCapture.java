@@ -3,6 +3,9 @@ package dev.subscriptionmeter.audit;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.util.function.LongConsumer;
+import dev.subscriptionmeter.usage.UsageObserver;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -36,6 +39,41 @@ public final class AuditCapture {
         this.streaming=streaming; this.responseHeaders=redact.headers(headers); headersMs=elapsed();
         store.headers(context.id(),responseHeaders,headersMs,streaming);
     }
+    /** Share lease fencing, usage observation and acknowledged delivery across both relays. */
+    public void forwardResponse(InputStream input, UsageObserver observer, Runnable checkLease,
+                                Forwarder sink, LongConsumer recordForwarding) throws IOException {
+        byte[] buffer = new byte[8192];
+        long total = 0;
+        for (int n; (n = input.read(buffer)) != -1;) {
+            if (!streaming && (total += n) > 32 * 1024 * 1024) throw new IOException("Response size limit");
+            observer.accept(buffer, n);
+            checkLease.run();
+            long started = System.nanoTime();
+            try { forward(buffer, n, sink); }
+            finally { recordForwarding.accept(started); }
+        }
+        long started = System.nanoTime();
+        try { completeForwarding(sink); }
+        finally { recordForwarding.accept(started); }
+        if (!streaming) observer.finishJson();
+    }
+
+    public boolean requiresAcknowledgement() { return store.requiresAcknowledgedForwarding(); }
+
+    /** Retain a compact substitute, preserving the actual wire size and first-byte timing. */
+    public void observeReplacedBytes(int length) {
+        if (firstByteMs < 0) firstByteMs = elapsed();
+        responseBytes += length;
+    }
+    public void replacement(byte[] summary) throws IOException {
+        Forwarder discard = (bytes, length) -> {};
+        long original = responseBytes;
+        try {
+            forward(summary, summary.length, discard);
+            completeForwarding(discard);
+        } finally { responseBytes = original; }
+    }
+
     /** Kafka mode holds only bounded frames and releases a batch after every acknowledgement. */
     public void forward(byte[] bytes,int length,Forwarder sink)throws IOException {
         if(!store.requiresAcknowledgedForwarding()){bytes(bytes,length);sink.write(bytes,length);return;}

@@ -96,21 +96,8 @@ public class GatewayService {
                 outgoing.put("cache-control", "no-store"); outgoing.put("x-accel-buffering", "no");
                 delivery.start(status, outgoing);
                 state = status >= 400 ? "upstream_error" : "partial";
-                byte[] buffer = new byte[8192];
-                int count;
-                long totalBytes = 0;
-                while ((count = reply.body().read(buffer)) != -1) {
-                    if (!streaming && (totalBytes += count) > 32 * 1024 * 1024) throw new IOException("Response size limit");
-                    observer.accept(buffer, count);
-                    requireLease();
-                    long forwardingStarted=System.nanoTime();
-                    try { capture.forward(buffer,count,delivery::write); }
-                    finally { metrics.phase(GatewayMetrics.Phase.FORWARDING,forwardingStarted); }
-                }
-                long forwardingStarted=System.nanoTime();
-                try { capture.completeForwarding(delivery::write); }
-                finally { metrics.phase(GatewayMetrics.Phase.FORWARDING,forwardingStarted); }
-                if (!streaming) observer.finishJson();
+                capture.forwardResponse(reply.body(), observer, this::requireLease, delivery::write,
+                        started -> metrics.phase(GatewayMetrics.Phase.FORWARDING, started));
                 if (status < 400) state = observer.error() ? "stream_error" :
                         !protocol.inference(path) || observer.complete() ? "complete" : "partial";
               }

@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.reconcile;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.audit.CaptureBlobStore;
 import dev.subscriptionmeter.domain.RequestResult;
 import dev.subscriptionmeter.domain.Usage;
@@ -96,8 +97,8 @@ public final class UsageReconciler {
     private Map<String, Object> previousValues(String id) {
         Map<String, Object> row = jdbc.queryForMap("""
             SELECT state,status_code,duration_ms,upstream_request_id,usage_seen,input_tokens,output_tokens,
-            cache_creation_input_tokens,cache_read_input_tokens,usage_components,usage_complete FROM requests WHERE id=?
-            """, id);
+            cache_creation_input_tokens,cache_read_input_tokens,usage_components,usage_complete FROM requests WHERE %s AND id=?
+            """.formatted(GATEWAY), id);
         Map<String, Object> out = new LinkedHashMap<>();
         row.forEach((key, value) -> out.put(key.toLowerCase(Locale.ROOT), value));
         return out;
@@ -121,7 +122,7 @@ public final class UsageReconciler {
 
     /** Derives the result the gateway would have written, from captured data only. */
     Derivation derive(String id, boolean lock) {
-        var rows = jdbc.queryForList("SELECT id,path,provider,upstream_account,state,usage_seen FROM requests WHERE id=?"
+        var rows = jdbc.queryForList("SELECT id,path,provider,upstream_account,state,usage_seen FROM requests WHERE " + GATEWAY + " AND id=?"
                 + (lock ? " FOR UPDATE" : ""), id);
         if (rows.isEmpty()) return new Derivation(id, false, "", "", "", false, Outcome.UNRECOVERABLE, null, "no such request");
         var request = rows.getFirst();

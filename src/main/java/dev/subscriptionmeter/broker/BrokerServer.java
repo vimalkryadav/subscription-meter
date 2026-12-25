@@ -135,6 +135,7 @@ public final class BrokerServer {
             var admission = store.admit(key.get(), checked.model(), false, embeddingCost(raw.length), now, checked.items());
             if (!admission.ok()) { deny(x, admission, admission.denial().equals("invalid_api_key") ? 401 : 429); return; }
             String id = admission.callId();
+            x.getResponseHeaders().set("x-broker-call-id", id);
             long started = System.nanoTime();
             // Sibling of the configured Responses URL: reuse the credential only on its configured upstream.
             var request = HttpRequest.newBuilder(upstream.resolve("embeddings")).timeout(Duration.ofSeconds(60))
@@ -191,8 +192,8 @@ public final class BrokerServer {
         }
         var key = store.authenticate(bearer(exchange), now);
         if (key.isEmpty()) {
-            store.deny(null, null, false, now, 401, "broker_invalid_key", "");
-            error(exchange, 401, "broker_invalid_key", "Invalid, revoked or expired key."); return;
+            deny(exchange, store.deny(null, null, false, now, 401, "broker_invalid_key", "Invalid, revoked or expired key."), 401);
+            return;
         }
         byte[] raw = body(exchange, BrokerRequests.MAX_BODY_BYTES);
         if (raw == null) { deny(exchange, store.deny(key.get(), null, false, now, 413, "broker_body_too_large", "Request body is too large."), 413); return; }
@@ -213,10 +214,12 @@ public final class BrokerServer {
     }
 
     private static void deny(HttpExchange exchange, BrokerStore.Admission denied, int status) throws IOException {
+        if (denied.callId() != null) exchange.getResponseHeaders().set("x-broker-call-id", denied.callId());
         error(exchange, status, denied.denial(), denied.message());
     }
 
     private void forward(HttpExchange exchange, BrokerRequests.Checked checked, BrokerStore.Price price, String callId, String secret) throws Exception {
+        exchange.getResponseHeaders().set("x-broker-call-id", callId);
         long started = System.nanoTime();
         var request = HttpRequest.newBuilder(upstream).timeout(Duration.ofMinutes(30))
                 .header("Authorization", "Bearer " + secret).header("Content-Type", "application/json")
@@ -234,7 +237,7 @@ public final class BrokerServer {
         var headers = exchange.getResponseHeaders();
         headers.set("Content-Type", contentType);
         if (upstreamId != null) headers.set("x-request-id", upstreamId);
-        headers.set("x-broker-call-id", callId);
+
         try (InputStream in = response.body()) {
             if (status != 200) {
                 byte[] bytes = in.readNBytes(1024 * 1024);

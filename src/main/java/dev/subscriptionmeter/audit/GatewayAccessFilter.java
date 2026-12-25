@@ -27,7 +27,10 @@ public class GatewayAccessFilter extends OncePerRequestFilter {
         this.store=store;this.redact=redact;this.metrics=metrics;this.deployment=deployment;
         this.accessTimer=dev.subscriptionmeter.gateway.GatewayMetrics.phaseTimer(metrics,dev.subscriptionmeter.gateway.GatewayMetrics.Phase.ACCESS_AUDIT);
     }
-    @Override protected boolean shouldNotFilter(HttpServletRequest request) { return !request.getServletPath().startsWith("/v1/")&&!request.getServletPath().startsWith("/openai/v1/"); }
+    private static boolean direct(HttpServletRequest request) {
+        return "POST".equals(request.getMethod()) && Set.of("/api/v1/responses", "/api/v1/embeddings").contains(request.getServletPath());
+    }
+    @Override protected boolean shouldNotFilter(HttpServletRequest request) { return !direct(request)&&!request.getServletPath().startsWith("/v1/")&&!request.getServletPath().startsWith("/openai/v1/"); }
     public static final String GATEWAY_KEY = GatewayAccessFilter.class.getName() + ".gatewayKey";
 
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -39,6 +42,9 @@ public class GatewayAccessFilter extends OncePerRequestFilter {
         AuditContext context=new AuditContext(UUID.randomUUID().toString(),Instant.now(),request.getMethod(),
                 request.getServletPath(),request.getQueryString(),headers,request.getRemoteAddr(),request.getProtocol());
         request.setAttribute(CONTEXT,context);
+        // The direct API validates its own keys and checks readiness after body validation.
+        // Keep these calls out of gateway access records, headers and timing counters.
+        if (direct(request)) { chain.doFilter(request,response); return; }
         response.setHeader("x-meter-request-id",context.id());
         if(store.requiresAcknowledgedForwarding()&&!store.ready()) {
             metrics.counter("meter.audit.admission.rejected").increment();

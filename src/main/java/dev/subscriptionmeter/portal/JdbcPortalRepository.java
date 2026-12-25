@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.portal;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import java.sql.*;
 import java.time.Instant;
 import java.util.*;
@@ -84,7 +85,7 @@ public class JdbcPortalRepository implements AccountRepository, SessionRepositor
     public List<Map<String,Object>> usage(String accountId) {
         return jdbc.queryForList("SELECT r.model,r.state,COUNT(*) AS requests,SUM(input_tokens) AS input_tokens,SUM(output_tokens) AS output_tokens,"+
                 "SUM(cache_creation_input_tokens) AS cache_creation_input_tokens,SUM(cache_read_input_tokens) AS cache_read_input_tokens "+
-                "FROM requests r JOIN portal_key_requests k ON k.member_id=r.member_id WHERE k.account_id=? AND r.started_at>=? GROUP BY r.model,r.state",
+                "FROM requests r JOIN portal_key_requests k ON k.member_id=r.member_id WHERE r." + GATEWAY + " AND k.account_id=? AND r.started_at>=? GROUP BY r.model,r.state",
                 accountId,Timestamp.from(Instant.now().minusSeconds(30L*86400)));
     }
 }

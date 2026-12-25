@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.routing;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.administration.AdminActionAudit;
 import dev.subscriptionmeter.portal.PortalAuthFilter;
 import dev.subscriptionmeter.portal.SessionService;
@@ -78,8 +79,8 @@ public class RoutingController {
         result.put("state", Map.of("sessionsOnClaude", onClaude, "sessionsOnCodex", onCodex, "sessionsOnBroker", onBroker));
         result.put("servedLast24h", jdbc.queryForList("""
             SELECT provider, upstream_account AS "account", COUNT(*) AS requests FROM requests
-            WHERE started_at>CURRENT_TIMESTAMP-INTERVAL '1' DAY AND path='/v1/messages' GROUP BY provider, upstream_account ORDER BY 3 DESC
-            """));
+            WHERE %s AND started_at>CURRENT_TIMESTAMP-INTERVAL '1' DAY AND path='/v1/messages' GROUP BY provider, upstream_account ORDER BY 3 DESC
+            """.formatted(GATEWAY)));
         return result;
     }
 

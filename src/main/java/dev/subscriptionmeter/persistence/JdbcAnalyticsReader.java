@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.persistence;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.domain.AnalyticsReader;
 import java.time.Instant;
 import java.sql.Timestamp;
@@ -18,8 +19,8 @@ public class JdbcAnalyticsReader implements AnalyticsReader {
             SUM(r.cache_creation_input_tokens) AS cache_creation_input_tokens,
             SUM(r.cache_read_input_tokens) AS cache_read_input_tokens,
             MAX(r.started_at) AS last_activity
-            FROM requests r JOIN members m ON m.id=r.member_id WHERE r.started_at>=?
+            FROM requests r JOIN members m ON m.id=r.member_id WHERE r.%s AND r.started_at>=?
             GROUP BY m.id,m.name,r.model,r.state ORDER BY m.name,r.model,r.state
-            """, Timestamp.from(since));
+            """.formatted(GATEWAY), Timestamp.from(since));
     }
 }

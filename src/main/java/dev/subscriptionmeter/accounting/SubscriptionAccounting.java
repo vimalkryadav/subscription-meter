@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.accounting;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import java.math.*;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -48,9 +49,9 @@ public class SubscriptionAccounting {
             SUM(r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens) AS tokens,
             SUM(CASE WHEN r.usage_complete THEN 1 ELSE 0 END) AS "completeUsageRequests"
             FROM requests r JOIN members m ON m.id=r.member_id
-            WHERE r.provider=? AND r.upstream_account=? AND r.started_at>=? AND r.started_at<?
+            WHERE r.%s AND r.provider=? AND r.upstream_account=? AND r.started_at>=? AND r.started_at<?
             GROUP BY r.member_id,m.name ORDER BY r.member_id
-            """,invoice.get("provider"),invoice.get("upstream_account"),invoice.get("period_start"),invoice.get("period_end"));
+            """.formatted(GATEWAY),invoice.get("provider"),invoice.get("upstream_account"),invoice.get("period_start"),invoice.get("period_end"));
         boolean equal="equal".equals(invoice.get("allocation_basis"));
         BigDecimal totalWeight=BigDecimal.ZERO;
         for(var member:members){BigDecimal weight=equal?BigDecimal.ONE:BigDecimal.valueOf(AccountingService.number(member.get("tokens")));member.put("weight",weight);totalWeight=totalWeight.add(weight);}

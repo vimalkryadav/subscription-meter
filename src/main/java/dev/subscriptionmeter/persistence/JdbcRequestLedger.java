@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.persistence;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.domain.*;
 import dev.subscriptionmeter.deployment.InstanceLease;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,7 @@ public class JdbcRequestLedger implements RequestLedger {
     }
     public void begin(String id,String memberId,String path,String model,java.time.Instant startedAt) {
         if(owner!=null) owner.requireHealthy();
-        jdbc.update("INSERT INTO requests(id,member_id,path,model,owner_instance,started_at,member_key_prefix) VALUES(?,?,?,?,?,?,(SELECT key_prefix FROM members WHERE id=?))", id,memberId,path,model,owner==null?null:owner.id(),java.sql.Timestamp.from(startedAt),memberId);
+        jdbc.update("INSERT INTO requests(id,member_id,path,model,owner_instance,started_at,member_key_prefix) VALUES(?,?,?,?,?,?,(SELECT key_prefix FROM members WHERE id=?))", id,memberId,path,model,owner==null?null:owner.id(),java.sql.Timestamp.from(startedAt),path.startsWith(RequestSource.DIRECT_PREFIX) ? null : memberId);
     }
     public void begin(String id,Member member,String path,String model,java.time.Instant startedAt) {
         if(owner!=null) owner.requireHealthy();
@@ -45,7 +46,7 @@ public class JdbcRequestLedger implements RequestLedger {
      * Returns the number of rows changed (0 or 1).
      */
     public int finishInterrupted(String id, RequestResult r) {
-        return jdbc.update(FINISH_COLUMNS + " AND state='interrupted' AND usage_seen=FALSE", finishValues(id, r));
+        return jdbc.update(FINISH_COLUMNS + " AND " + GATEWAY + " AND state='interrupted' AND usage_seen=FALSE", finishValues(id, r));
     }
     public void identify(String id,String provider,String account,String client) {
         jdbc.update("UPDATE requests SET provider=?,upstream_account=?,client_family=? WHERE id=?",provider,account,client,id);

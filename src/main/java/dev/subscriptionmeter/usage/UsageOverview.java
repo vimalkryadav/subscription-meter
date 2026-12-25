@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.usage;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.persistence.ChartBucket;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.sql.Timestamp;
@@ -49,7 +50,7 @@ public class UsageOverview {
             JOIN members m ON m.id = r.member_id
             LEFT JOIN routing_deployments d ON d.account = r.upstream_account
             %s
-            WHERE r.path = '/v1/messages' AND r.started_at < ?
+            WHERE r.%s AND r.path = '/v1/messages' AND r.started_at < ?
             %s
         ) usage_rows
         GROUP BY user_id, managed, viewer_user_id, own_usage, ranked, tier, day_start
@@ -57,10 +58,10 @@ public class UsageOverview {
     // Own usage is not conditional on access still being active. The active-access check and the
     // selection of leaderboard rows share the same database snapshot, even during revocation.
     private static final String PORTAL = VIEWER + SELECT.formatted("v.user_id", "r.member_id = v.member_id", "v.can_view_team",
-            "0", "CROSS JOIN viewer v",
+            "0", "CROSS JOIN viewer v", GATEWAY,
             "AND (r.member_id = v.member_id OR (v.can_view_team AND m.active))");
     private static final String ADMIN = SELECT.formatted("NULL", "TRUE", "TRUE",
-            ChartBucket.startSql(86400), "", "");
+            ChartBucket.startSql(86400), "", GATEWAY, "");
 
     private final JdbcTemplate jdbc;
 

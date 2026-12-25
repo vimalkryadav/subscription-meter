@@ -105,6 +105,8 @@ class SessionSummariesTest {
 
     @Test void summarizesIdleSessionsOnceAndWaitsForActiveOnes() {
         var start = NOW.minus(Duration.ofHours(2));
+        request("direct", "s-idle", null, "claude-opus", NOW.minusSeconds(5), conversation("Private direct question"));
+        jdbc.update("UPDATE requests SET path='/api/v1/responses' WHERE id='direct'");
         request("r1", "s-idle", null, "claude-opus", start, conversation("First prompt"));
         request("r2", "s-idle", null, "claude-opus", start.plusSeconds(60), conversation("Fix the failing payment test"));
         request("r3", "s-idle", null, "claude-haiku", start.plusSeconds(90), "{\"messages\":[{\"role\":\"user\",\"content\":\"Generate a title\"}]}");

@@ -42,6 +42,8 @@ class QuotaUsageTest {
         Instant weeklyReset = now.plusSeconds(6 * 86400), weeklyStart = weeklyReset.minusSeconds(7 * 86400);
         snapshot("s", "primary", "five_hour", 25, now.minusSeconds(60), sessionReset, true);
         snapshot("w", "primary", "seven_day", 70, now.minusSeconds(60), weeklyReset, true);
+        request("alice", sessionStart, "primary", 99999, true, true);
+        jdbc.update("UPDATE requests SET path='/api/v1/embeddings' WHERE input_tokens=99999");
         request("alice", weeklyStart, "primary", 100, true, true);
         request("bob", sessionStart, "primary", 300, true, true);
         request("alice", weeklyStart.minusNanos(1000), "primary", 9000, true, true);

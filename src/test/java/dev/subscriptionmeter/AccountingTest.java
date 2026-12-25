@@ -63,6 +63,14 @@ class AccountingTest {
     @Test void invoicesReconcileAndZeroActivityStaysUnallocated(){
         var invoices=new SubscriptionAccounting(jdbc,service);
         var data=new SubscriptionAccounting.Invoice("anthropic","primary",from,to,new BigDecimal("100.00"),"USD",new BigDecimal("0.5"),"reported_tokens","manual_invoice");
+        request("direct","alice","{}",true);
+        jdbc.update("UPDATE requests SET path='/api/v1/responses' WHERE id='direct'");
+        assertThat(service.projectPending()).isZero();
+        service.project("direct");
+        assertThatThrownBy(() -> service.detail("direct")).hasMessageContaining("404");
+        assertThatThrownBy(() -> service.classify("direct","testing","owner")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM request_assessments",Integer.class)).isZero();
+        assertThat(service.report(from,to,"","").get("summary").toString()).contains("requestCount=0");
         String id=invoices.add(data,"owner");
         assertThat((BigDecimal)invoices.allocation(id).get("unallocatedAmount")).isEqualByComparingTo("100");
         request("r1","alice","{}",false);request("r2","bob","{}",false);
