@@ -1083,9 +1083,10 @@ function quota(filter) {
   }));
   const windows = plans.flatMap((d) => {
     const claude = d.kind === 'anthropic';
-    return (claude ? ['five_hour', 'seven_day', 'seven_day_fable'] : ['five_hour', 'seven_day']).map((bucket, i) => {
-      const startsAt = iso(now - (i ? 5 * day : 4 * hour)),
-        resetsAt = iso(now + (i ? 2 * day : hour)),
+    return (claude ? ['five_hour', 'seven_day', 'seven_day_fable'] : ['seven_day']).map((bucket, i) => {
+      const session = bucket === 'five_hour';
+      const startsAt = iso(now - (session ? 4 * hour : 5 * day)),
+        resetsAt = iso(now + (session ? hour : 2 * day)),
         observedAt = iso(now - 60000);
       const rows = requests.filter(
         (r) =>
