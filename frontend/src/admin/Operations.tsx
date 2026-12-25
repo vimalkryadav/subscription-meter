@@ -1,6 +1,7 @@
-import {ResponsiveTable} from '../shared/design'
 import { useEffect } from 'react';
-import { date, Heading, Loading, Notice, Panel, useResource } from './ui';
+import { date, Heading, Loading, Notice, Panel, Table, useResource } from './ui';
+import { Meter } from './parts';
+import './investigation.css';
 import StreamProbe from './StreamProbe';
 import {StatusLabel} from '../shared/design'
 interface Check { id: string; label: string; state: 'ok' | 'failed' | 'unknown'; value: number | null; unit: string; consecutiveFailures: number; alerting: boolean }
@@ -36,16 +37,14 @@ function Health() {
   return <><div className="cu-bar cu-view-actions"><p className="cu-muted">Updates every minute{data?.generatedAt ? ' · Last collected ' + date(data.generatedAt) : ''}</p><button disabled={resource.loading} onClick={resource.refresh}>{resource.loading && data ? 'Loading…' : 'Refresh health'}</button></div><Notice error>{resource.error}</Notice>
     {!data && resource.loading ? <Loading /> : data && <>
       <Notice error={stale || data.status !== 'ok'}>{stale ? 'Monitoring report is missing or stale. Current health is unknown.' : data.status === 'ok' ? 'All monitored checks are healthy.' : data.status === 'alert' ? 'A sustained operational issue needs attention.' : 'One or more checks need attention; sustained checks will raise an alert.'}</Notice>
-      <div className="cu-operations-grid">{checks.map(check => <section className="cu-operation" key={check.id} aria-label={check.label}>
-        <div className="cu-operation-heading"><h2>{check.label}</h2><StatusLabel status={stale||check.state==='unknown'?'warn':check.state==='ok'?'good':check.alerting?'crit':'serious'}>{stale ? 'Stale' : check.state === 'ok' ? 'Healthy' : check.state === 'unknown' ? 'Unknown' : check.alerting ? 'Alert' : 'Needs attention'}</StatusLabel></div>
-        {check.unit && <strong>{check.value === null ? 'Unavailable' : check.value.toLocaleString()} <small>{check.unit}</small></strong>}
-        {check.consecutiveFailures > 0 && <p className="cu-muted">{check.consecutiveFailures} consecutive unsuccessful {check.consecutiveFailures === 1 ? 'check' : 'checks'}</p>}
-        <details><summary>Check details</summary><p>{explanations[check.id]}</p></details>
-      </section>)}</div>
+      <ul className="cu-checks">{checks.map(check => <li key={check.id} aria-label={check.label}><StatusLabel status={stale||check.state==='unknown'?'warn':check.state==='ok'?'good':check.alerting?'crit':'serious'}>{stale ? 'Stale' : check.state === 'ok' ? 'Healthy' : check.state === 'unknown' ? 'Unknown' : check.alerting ? 'Alert' : 'Needs attention'}</StatusLabel>
+        <div><h2>{check.label}</h2><p className="cu-muted">{explanations[check.id]}</p>{check.consecutiveFailures > 0 && <p>{check.consecutiveFailures} consecutive unsuccessful {check.consecutiveFailures === 1 ? 'check' : 'checks'}</p>}</div>
+        {check.unit && <strong>{check.value === null ? 'Unavailable' : check.value.toLocaleString()} <small>{check.unit}</small></strong>}</li>)}</ul>
       <details className="cu-operation-scope"><summary>Monitoring scope and alerts</summary><p className="cu-muted">These checks run on the Coder workspace. They do not prove public tunnel reachability or upstream subscription compatibility. A host outage can also stop monitoring; an old report is shown as stale. Alerts appear here and in the host journal after three consecutive checks; they do not send email or messages.</p></details>
     </>}
   </>;
 }
+const size = (bytes: number) => bytes >= 1073741824 ? (bytes / 1073741824).toFixed(1) + ' GiB' : (bytes / 1048576).toFixed(1) + ' MiB';
 function Capacity() {
   const capacity = useResource<{generatedAt:string|null;archiveObservedAt:string|null;status:string;stale:boolean;rows:{id:string;usedBytes:number;limitBytes:number;reserveBytes:number;remainingBytes:number;state:string}[]}>('/admin/backup-capacity');
   const data = capacity.data;
@@ -53,7 +52,7 @@ function Capacity() {
   return <><div className="cu-bar cu-view-actions"><p className="cu-muted">Storage budgets for backup and restore.</p><button onClick={capacity.refresh} disabled={capacity.loading}>Refresh capacity</button></div><Notice error>{capacity.error}</Notice>{capacity.loading ? <Loading /> : data && <Panel title="Backup and restore capacity">
     <Notice error={stale || data.status !== 'ok'}>{stale ? 'Capacity observations unavailable or stale.' : data.status === 'ok' ? 'Current observations have budget headroom.' : 'Capacity needs attention before the next backup or restore.'}</Notice>
     <p className="cu-muted">Collected {date(data.generatedAt)} · Last archive observed {date(data.archiveObservedAt)}</p>
-    <div className="cu-table-scroll" role="region" aria-label="Backup capacity table" tabIndex={0}><ResponsiveTable className="cu-capacity-table"><thead><tr><th>Budget</th><th>Observed / required</th><th>Ceiling / available</th><th>Archive reserve</th><th>Remaining</th><th>State</th></tr></thead><tbody>{data.rows.map(row => <tr key={row.id}><td>{({archive:'Last archive',database:'Source database',store:'Backup store',backup_free:'Backup filesystem restore space',docker_free:'Docker filesystem restore space'} as Record<string,string>)[row.id] || row.id}</td><td>{(row.usedBytes/1048576).toFixed(1)} MiB</td><td>{(row.limitBytes/1048576).toFixed(1)} MiB</td><td>{(row.reserveBytes/1048576).toFixed(1)} MiB</td><td>{(row.remainingBytes/1048576).toFixed(1)} MiB</td><td>{row.state.replaceAll('_', ' ')}</td></tr>)}</tbody></ResponsiveTable></div>
+    <Table label="Backup capacity" paginate={false} headings={['Budget', 'Used', 'Observed or required', 'Ceiling or available', 'Archive reserve', 'Remaining', 'State']}>{data.rows.map(row => { const used = row.limitBytes ? 100 * row.usedBytes / row.limitBytes : 0; return <tr key={row.id}><td>{({archive:'Last archive',database:'Source database',store:'Backup store',backup_free:'Backup filesystem restore space',docker_free:'Docker filesystem restore space'} as Record<string,string>)[row.id] || row.id}</td><td><span className="cu-share"><Meter percent={used} tone={row.state === 'ok' ? 'good' : 'crit'} />{Math.round(used)}%</span></td><td>{size(row.usedBytes)}</td><td>{size(row.limitBytes)}</td><td>{size(row.reserveBytes)}</td><td>{size(row.remainingBytes)}</td><td>{row.state.replaceAll('_', ' ')}</td></tr>; })}</Table>
     <details><summary>How capacity is measured</summary><p className="cu-muted">Archive size is from the last completed backup, not a prediction of the next dump. Filesystem rows compare required restore reserve with available free space. Warnings use the configured policy threshold. Retention remains seven completed archives plus the protected verified copy.</p></details>
   </Panel>}</>;
 }

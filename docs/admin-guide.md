@@ -69,7 +69,7 @@ Use the six tabs across the top of the admin console. **Overview**, **Usage**, *
 | Usage | Choose **Leaderboard**, **Plan allowance**, **Value & categories**, **Sessions**, or **Metrics**. Select a member or category in a report to inspect matching requests. |
 | Members | See who has access and how much they use. Select a member for their keys, profiles and requests. |
 | Profiles | Pick a profile to see the accounts it can reach and every key that uses it. |
-| Settings | Choose a section in the sidebar or open **Settings section** on smaller screens. |
+| Settings | Choose a section in the sidebar or open **Settings section** on smaller screens. Editors open in a side panel; closing it returns to the list. |
 
 | Settings group | Pages |
 | --- | --- |
@@ -102,7 +102,7 @@ Do not assume the account ID, access-request ID and member ID are interchangeabl
 
 ## Keys, limits and offboarding
 
-**Original key:** In **Settings → Members & keys**, administrators can use **Create member key** or retrieve an available original key with **Show key**. Each administrator reveal is logged as `member.key.reveal`. If the sealed copy is unavailable, rotate the key and repeat setup. For self-service onboarding, approve the request and let the member claim the token privately.
+**Original key:** In **Settings → Members & keys**, administrators can use **Create member key**, or open a member and retrieve an available original key with **Show key**. The same panel holds **Manage under Admin** and **Revoke**. Each administrator reveal is logged as `member.key.reveal`. If the sealed copy is unavailable, rotate the key and repeat setup. For self-service onboarding, approve the request and let the member claim the token privately.
 
 **Additional keys:** In **Settings → Managed keys** (or a member’s own **Keys** page), copy each additional key immediately after creation or rotation. Once the reveal is dismissed or the member leaves the page, the key cannot be shown again. Rotate it if the copy is lost.
 

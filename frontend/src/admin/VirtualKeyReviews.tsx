@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { modelOptions } from './Broker';
 import type { Price } from './Broker';
+import { Drawer } from './parts';
 import { Confirm, date, Loading, MultiSelect, Notice, Panel, Segments, Table, useMutation, useResource } from './ui';
 
 type State = 'pending' | 'approved_awaiting_provisioning' | 'active' | 'revoked' | 'rejected';
@@ -59,7 +60,7 @@ export default function VirtualKeyReviews() {
     </div>
     <Notice>{notice}</Notice>
     <Notice error>{review.error || mutation.error}</Notice>
-    {provisioning && <ProvisionForm key={provisioning.request.id} username={provisioning.username} busy={mutation.busy}
+    {provisioning && <ProvisionForm key={provisioning.request.id} username={provisioning.username} busy={mutation.busy} error={mutation.error}
       onCancel={() => { clearFeedback(); setProvisioning(null); }} onSubmit={async limits => {
         if (await act(provisioning.request.id, 'provision', limits, `Key provisioned for @${provisioning.username}.`)) setProvisioning(null);
       }} />}
@@ -87,7 +88,7 @@ export default function VirtualKeyReviews() {
   </Panel>;
 }
 
-function ProvisionForm({ username, busy, onSubmit, onCancel }: { username: string; busy: boolean; onSubmit: (limits: Limits) => Promise<void>; onCancel: () => void }) {
+function ProvisionForm({ username, busy, error, onSubmit, onCancel }: { username: string; busy: boolean; error: string; onSubmit: (limits: Limits) => Promise<void>; onCancel: () => void }) {
   const broker = useResource<{ prices: Price[] }>('/admin/broker/state');
   const [budget, setBudget] = useState('');
   const [rpm, setRpm] = useState('');
@@ -106,7 +107,7 @@ function ProvisionForm({ username, busy, onSubmit, onCancel }: { username: strin
     if (valid && !busy && !broker.loading) void onSubmit({ weeklyBudgetUsd, rpm: requestsPerMinute, allowedModels });
   }
 
-  return <Panel title={`Provision key for @${username}`}>
+  return <Drawer label={`Provision key for @${username}`} title={`Provision key for @${username}`} onClose={onCancel}><Notice error>{error}</Notice>
     <p className="cu-muted">Enter a positive budget and rate limit. Allow at least one model with a configured broker price.</p>
     <form className="cu-filter-grid" onSubmit={submit}>
       <label>Weekly budget (USD)<input autoFocus required disabled={busy} type="number" min="0.01" max="100" step="0.01" value={budget} onChange={event => setBudget(event.target.value)} /></label>
@@ -115,5 +116,5 @@ function ProvisionForm({ username, busy, onSubmit, onCancel }: { username: strin
         : <label>Allowed model IDs (comma-separated)<input required disabled={busy} value={modelText} onChange={event => setModelText(event.target.value)} /></label>}
       <div className="cu-bar"><button className="cu-primary" disabled={!valid || busy || broker.loading}>{busy ? 'Provisioning…' : 'Provision key'}</button><button type="button" onClick={onCancel} disabled={busy}>Cancel</button></div>
     </form>
-  </Panel>;
+  </Drawer>;
 }

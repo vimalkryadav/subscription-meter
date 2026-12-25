@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { link } from './navigation';
-import { Heading, Loading, money, MultiSelect, Notice, Panel, Select, Table, useMutation, useResource } from './ui';
+import { Drawer, Meter, usageTone } from './parts';
+import './investigation.css';
+import { Heading, Loading, money, MultiSelect, Notice, Select, useMutation, useResource } from './ui';
 
 const path = '/admin/api/profiles';
 interface KeyRef { memberId: string; keyId: string }
@@ -20,6 +22,8 @@ export default function Profiles({ item }: { item: string }) {
   const profiles = useResource<Profile[]>(path), mutation = useMutation();
   const [edit, setEdit] = useState<Profile | 'new' | undefined>(item === 'new' ? 'new' : undefined);
   const [opened, setOpened] = useState(!item || item === 'new');
+  const routing = useResource<{ deployments: Deployment[] }>('/admin/routing'), names = new Map((routing.data?.deployments ?? []).map(d => [d.id, d.name]));
+  const archived = profiles.data?.filter(p => p.archivedAt) ?? [];
   const linked = profiles.data?.find(p => p.id === item && !p.archivedAt);
   useEffect(() => { if (!opened && linked) { setEdit(linked); setOpened(true); } }, [opened, linked]);
   function close() { setEdit(undefined); if (item) location.hash = link('settings/profiles'); }
@@ -32,23 +36,21 @@ export default function Profiles({ item }: { item: string }) {
   }
   return <><Heading title="Profiles" subtitle="Each gateway key has its own request limits. Keys on the same profile share one paid budget.">
     <div className="cu-bar"><button onClick={profiles.refresh} disabled={profiles.loading}>Refresh</button>
-      <button className="cu-primary" disabled={!!edit || mutation.busy} onClick={() => setEdit('new')}>Create profile</button></div>
+      <button className="cu-primary" disabled={mutation.busy} onClick={() => setEdit('new')}>Create profile</button></div>
   </Heading>
     <Notice error>{profiles.error || mutation.error}</Notice>
     {!opened && profiles.data && !linked && <Notice error>That profile no longer exists or is archived.</Notice>}
     {edit && <Editor key={edit === 'new' ? 'new' : edit.id} profile={edit === 'new' ? undefined : edit} close={close} saved={profiles.refresh} />}
-    {profiles.loading && !profiles.data ? <Loading /> : <Panel title="Gateway key profiles">
-      <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#/settings/members">Members & keys</a>.</p>
-      <Table headings={['Profile', 'Keys', 'Per key', 'Accounts', 'Paid this week', 'Actions']}>
-        {profiles.data?.map(p => <tr key={p.id}><td><strong>{p.name}</strong>{p.archivedAt && ' · Archived'}<br />{p.description}</td>
-          <td>{p.archivedAt ? p.keys.length : <a href={link('keys', p.id)}>{p.keys.length}</a>}</td><td>{limits(p)}</td><td>{p.accountMode === 'rotate' ? 'Rotate' : 'In order'}<br />{p.allowedDeployments.join(' → ') || 'None'}</td>
-          <td>{money(p.spentUsd)} / {p.paidWeeklyBudgetUsd == null ? 'No cap' : money(p.paidWeeklyBudgetUsd)}{!p.paidFallbackEnabled && ' · Off'}</td>
-          <td>{!p.archivedAt && <div className="cu-bar">
-            <button disabled={!!edit || mutation.busy} onClick={() => setEdit(p)}>Edit</button>
-            <button disabled={!!edit || mutation.busy} onClick={() => void action(p, 'duplicate')}>Duplicate</button>
-            <button disabled={!!edit || mutation.busy || p.id === 'default' || !!p.keys.length} onClick={() => void action(p, 'archive')}>Archive</button>
-          </div>}</td></tr>)}
-      </Table></Panel>}
+    {profiles.loading && !profiles.data ? <Loading /> : <div className="cu-cards">{profiles.data?.filter(p => !p.archivedAt).map(p => <article className="cu-item" key={p.id} aria-label={p.name}>
+      <div className="cu-split"><h2>{p.name}</h2><a href={link('keys', p.id)} aria-label={p.keys.length + ' keys on ' + p.name}>{p.keys.length} {p.keys.length === 1 ? 'key' : 'keys'}</a></div>
+      <p className="cu-muted">{p.description || 'No description'}</p>
+      <dl className="cu-facts"><div><dt>Each key</dt><dd>{limits(p)}</dd></div><div><dt>Accounts · {p.accountMode === 'rotate' ? 'rotate' : 'in order'}</dt><dd>{p.allowedDeployments.map(id => names.get(id) ?? id).join(p.accountMode === 'rotate' ? ', ' : ' → ') || 'None'}</dd></div>
+        <div><dt>Paid fallback</dt><dd>{!p.paidFallbackEnabled ? 'Off' : money(p.spentUsd) + (p.paidWeeklyBudgetUsd == null ? ' this week · no cap' : ' of ' + money(p.paidWeeklyBudgetUsd) + ' this week')}</dd></div></dl>
+      {p.paidFallbackEnabled && Boolean(p.paidWeeklyBudgetUsd) && <Meter percent={100 * p.spentUsd / p.paidWeeklyBudgetUsd!} tone={usageTone(100 * p.spentUsd / p.paidWeeklyBudgetUsd!)} />}
+      <div className="cu-bar"><button disabled={mutation.busy} onClick={() => setEdit(p)}>Edit</button><button disabled={mutation.busy} onClick={() => void action(p, 'duplicate')}>Duplicate</button>
+        <button disabled={mutation.busy || p.id === 'default' || !!p.keys.length} title={p.id === 'default' ? 'Default cannot be archived' : p.keys.length ? 'Move its keys first' : undefined} onClick={() => void action(p, 'archive')}>Archive</button></div></article>)}</div>}
+    {archived.length > 0 && <details><summary>Archived profiles ({archived.length})</summary><ul>{archived.map(p => <li key={p.id}>{p.name} <span className="cu-muted">· {limits(p)} · {money(p.spentUsd)} this week</span></li>)}</ul></details>}
+    <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#/settings/members">Members & keys</a>.</p>
   </>;
 }
 
@@ -71,7 +73,8 @@ function Editor({ profile, close, saved }: { profile?: Profile; close: () => voi
       <label><input type="checkbox" checked={value == null} onChange={e => change({ [field]: e.target.checked ? null : initial[field] })} />
         {budget ? 'No cap' : 'No limit'}</label></div>;
   }
-  return <Panel title={profile ? 'Edit ' + profile.name : 'Create profile'}>
+  const title = profile ? 'Edit ' + profile.name : 'Create profile';
+  return <Drawer label={title} title={title} onClose={close}>
     <Notice error>{routing.error || mutation.error}</Notice>
     <form onSubmit={async event => {
       event.preventDefault();
@@ -98,7 +101,7 @@ function Editor({ profile, close, saved }: { profile?: Profile; close: () => voi
       <div className="cu-bar"><button className="cu-primary" disabled={mutation.busy || !form.name.trim()}>Save profile</button>
         <button type="button" disabled={mutation.busy} onClick={close}>Cancel</button></div>
     </form>
-  </Panel>;
+  </Drawer>;
 }
 
 export interface ProfileKey extends Limits { id: string; label: string; profileId: string; profileName: string; active?: boolean }
@@ -125,16 +128,18 @@ export function useAssignments(refresh: () => void) {
         <button onClick={() => setSelected([])}>Clear</button>
       </> : <span className="cu-muted">Tick keys to change their profile together.</span>}
     </div></>;
-  function control(memberId: string, key: ProfileKey) {
+  /** `compact` puts the key's name beside its profile for lists; the panel shows limits instead. */
+  function control(memberId: string, key: ProfileKey, compact = false) {
     const matches = (r: KeyRef) => r.memberId === memberId && r.keyId === key.id;
     const ref = { memberId, keyId: key.id };
     return <div className="cu-key-profile">
-      {/* A revoked key can only be moved on its own, for example to free a profile for archiving. */}
-      {key.active !== false && <input type="checkbox" aria-label={'Select ' + key.label} checked={selected.some(matches)}
+      {/* Bulk selection belongs to the list. Revoked keys appear only in the panel and move one at a time. */}
+      {compact && <input type="checkbox" aria-label={'Select ' + key.label} checked={selected.some(matches)}
         onChange={e => setSelected(e.target.checked ? [...selected, ref] : selected.filter(r => !matches(r)))} />}
+      {compact && <span className="cu-key-name" title={limits(key)}>{key.label}</span>}
       {items.length ? <Select label={"Profile for "+key.label} value={key.profileId} items={items} disabled={mutation.busy} onChange={id=>void assign(id,ref)}/> : <span>{key.profileName}</span>}
-      <span className="cu-muted">{limits(key)} · <a href={link('settings/profiles', key.profileId)}>Edit profile</a></span>
+      {!compact && <span className="cu-muted">{limits(key)} · <a href={link('settings/profiles', key.profileId)}>Edit profile</a></span>}
     </div>;
   }
-  return { toolbar, control };
+  return { toolbar, control, error: mutation.error };
 }
