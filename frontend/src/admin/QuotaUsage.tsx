@@ -3,7 +3,7 @@ import { useState } from 'react';
 import InvestigationRegion from './InvestigationRegion';
 import { count, date, money, Notice, Panel, Table, useResource } from './ui';
 import { openRequestScope } from './search';
-import { quotaLabel } from './quota';
+import { quotaLabel, weeklyReset } from './quota';
 
 interface Member {
   memberId: string; name: string; requests: number; usageObserved: number; usageComplete: number;
@@ -52,7 +52,8 @@ export function openAccount(key: string) {
   history.pushState(null, '', url);
   dispatchEvent(new PopStateEvent('popstate'));
 }
-/** Overview: one line per account. Details live on Plan allowance. */
+const resetTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+/** Overview: one row per account. Details live on Plan allowance. */
 export function AccountSummary({ revision }: { revision: number }) {
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider: '', refresh: String(revision) }));
   const groups = resource.data ? allAccounts(resource.data) : [];
@@ -61,11 +62,13 @@ export function AccountSummary({ revision }: { revision: number }) {
     <InvestigationRegion loading={resource.loading}>{resource.data && (groups.length === 0 ? <Notice>No subscription accounts are routed yet.</Notice> :
       <ul className="cu-account-list">{groups.map(group => {
         const key = accountKey(group.info.provider, group.info.account), top = tightest(group.windows);
+        const reset = weeklyReset(group.windows);
+        const resetLabel = reset ? 'Reported weekly reset: ' + resetTime.format(new Date(reset)) : 'Weekly reset: unknown';
         const used = top?.usedPercent ?? null, state = used === null ? 'none' : used >= 90 ? 'crit' : used >= 70 ? 'warn' : 'good';
         return <li key={key}><a href={'?' + new URLSearchParams({ account: key }) + '#/usage/plan-allowance'}
           onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); openAccount(key); }}
-          aria-label={group.info.name + ': ' + (used === null ? 'no limit observed yet' : windowLabel(top!) + ' ' + percent(used) + ' used') + '. Open account usage'}>
-          <span className="cu-account-name"><strong>{group.info.name}</strong><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'}{top ? ' · ' + windowLabel(top) : ''}</span></span>
+          aria-label={group.info.name + ': ' + (used === null ? 'no limit observed yet' : windowLabel(top!) + ' ' + percent(used) + ' used') + '. ' + resetLabel + '. Open account usage'}>
+          <span className="cu-account-name"><strong>{group.info.name}</strong><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'}{top ? ' · ' + windowLabel(top) : ''}</span><span className="cu-muted">{reset ? <>Weekly reset: <time dateTime={reset}>{resetTime.format(new Date(reset))}</time></> : resetLabel}</span></span>
           <span className={'cu-account-meter ' + state} aria-hidden="true"><span style={{ width: (used ?? 0) + '%' }} /></span>
           <span className="cu-account-value">{used === null ? '—' : percent(used)}</span>
           <span className="cu-account-go" aria-hidden="true">›</span>
