@@ -8,11 +8,11 @@ interface Policy extends Limits {
   name: string; description: string; accountMode: string; allowedDeployments: string[];
   paidFallbackEnabled: boolean; paidWeeklyBudgetUsd: number | null;
 }
-interface Profile extends Policy { id: string; keys: KeyRef[]; spentUsd: number; archivedAt: string | null }
+export interface Profile extends Policy { id: string; keys: KeyRef[]; spentUsd: number; archivedAt: string | null }
 interface Deployment { id: string; name: string; kind: string; enabled: boolean }
 const initial: Policy = { name: '', description: '', rpm: 120, concurrency: 10, accountMode: 'rotate',
   allowedDeployments: [], paidFallbackEnabled: false, paidWeeklyBudgetUsd: 100 };
-const limits = (p: Limits) => (p.rpm == null ? 'No RPM limit' : p.rpm + ' RPM') + ' · '
+export const limits = (p: Limits) => (p.rpm == null ? 'No RPM limit' : p.rpm + ' RPM') + ' · '
   + (p.concurrency == null ? 'No concurrency limit' : p.concurrency + ' concurrent');
 
 export default function Profiles() {
@@ -105,7 +105,7 @@ export function useAssignments(refresh: () => void) {
       if (key) await mutation.run('/admin/api/keys/' + key.memberId + '/' + key.keyId + '/profile', 'PUT', { profileId });
       else await mutation.run(path + '/' + profileId + '/assign', 'POST', { keys: selected });
       if (!key) setSelected([]);
-      refresh();
+      profiles.refresh(); refresh();
     } catch { /* error in toolbar */ }
   }
   // Bulk changes live in one bar above the keys; it only offers actions once keys are ticked.
@@ -131,5 +131,5 @@ export function useAssignments(refresh: () => void) {
       <span className="cu-muted">{limits(key)} · <a href="#/settings/profiles">Edit profile</a></span>
     </div>;
   }
-  return { toolbar, control, profiles: profiles.data };
+  return { toolbar, control, clear: () => setSelected([]), profiles: profiles.data, refresh: profiles.refresh };
 }

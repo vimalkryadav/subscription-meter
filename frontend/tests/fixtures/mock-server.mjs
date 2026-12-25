@@ -487,6 +487,22 @@ get('/portal/api/gateway-keys', ({ memberId }) => {
   const list = keys.get(memberId);
   return { keys: list.map(metadata), usage: list.map((k) => ({ gatewayKeyId: k.id, ...keyUsage(k, 30) })) };
 });
+get('/admin/api/profiles/:profileId/keys', ({ profileId }) =>
+  members.filter((m) => m.active).flatMap((m) =>
+    keys
+      .get(m.id)
+      .map((k) => ({ k, meta: metadata(k) }))
+      .filter(({ meta }) => meta.active && meta.profileId === profileId)
+      .map(({ k, meta }) => ({
+        memberId: m.id,
+        memberName: m.name,
+        ...meta,
+        createdAt: created.get(k.id),
+        lastUsedAt: requests.find((r) => r.gateway_key_id === k.id)?.started_at ?? null,
+        ...keyUsage(k, 7),
+      })),
+  ),
+);
 get('/admin/api/managed-keys', () =>
   members
     .filter((m) => m.managedByMe)

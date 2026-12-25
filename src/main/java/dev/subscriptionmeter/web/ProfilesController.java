@@ -2,12 +2,15 @@ package dev.subscriptionmeter.web;
 
 import dev.subscriptionmeter.administration.AdminActionAudit;
 import dev.subscriptionmeter.broker.BrokerStore;
+import dev.subscriptionmeter.persistence.JdbcMemberRepository;
 import dev.subscriptionmeter.portal.PortalAuthFilter;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -21,10 +24,12 @@ import org.springframework.web.server.ResponseStatusException;
 @Transactional
 public class ProfilesController {
     private final JdbcTemplate jdbc;
+    private final JdbcMemberRepository members;
     private final AdminActionAudit audit;
 
-    public ProfilesController(JdbcTemplate jdbc, AdminActionAudit audit) {
+    public ProfilesController(JdbcTemplate jdbc, JdbcMemberRepository members, AdminActionAudit audit) {
         this.jdbc = jdbc;
+        this.members = members;
         this.audit = audit;
     }
 
@@ -85,6 +90,26 @@ public class ProfilesController {
     public Profile get(@PathVariable String id, HttpServletRequest request) {
         actor(request);
         return read(id);
+    }
+
+    public record KeyUse(String memberId, String memberName, @JsonUnwrapped JdbcMemberRepository.KeyReport key) {}
+
+    /** Every working key on the profile, across all members, with seven-day usage. Never returns key material. */
+    @GetMapping("/profiles/{id}/keys")
+    public List<KeyUse> keyUse(@PathVariable String id, HttpServletRequest request) {
+        actor(request);
+        read(id);
+        var since = Instant.now().minus(7, ChronoUnit.DAYS);
+        var used = new ArrayList<KeyUse>();
+        jdbc.query("""
+                SELECT m.id,m.name FROM members m WHERE m.active AND (m.gateway_key_profile_id=? OR EXISTS
+                  (SELECT 1 FROM member_gateway_keys k WHERE k.member_id=m.id AND k.profile_id=? AND k.revoked_at IS NULL))
+                ORDER BY m.name,m.id
+                """, (r,n) -> new String[]{r.getString(1), r.getString(2)}, id, id)
+            .forEach(m -> members.keyReport(m[0], since).stream()
+                .filter(k -> k.metadata().active() && id.equals(k.metadata().profileId()))
+                .forEach(k -> used.add(new KeyUse(m[0], m[1], k))));
+        return used;
     }
 
     @PostMapping("/profiles") @ResponseStatus(HttpStatus.CREATED)

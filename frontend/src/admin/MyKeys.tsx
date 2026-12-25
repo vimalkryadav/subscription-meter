@@ -1,9 +1,10 @@
 import { FlowDiagram } from '../shared/charts/FlowDiagram';
 import { SecretReveal, StatusLabel } from '../shared/design';
-import { useAssignments, type ProfileKey } from './Profiles';
+import InvestigationRegion from './InvestigationRegion';
+import { limits, useAssignments, type Profile, type ProfileKey } from './Profiles';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Confirm, count, date, Heading, Loading, Notice, Panel, Table, useMutation, useResource } from './ui';
+import { Confirm, count, date, Heading, Loading, Notice, Panel, Select, Table, useMutation, useResource } from './ui';
 
 interface Key extends ProfileKey {
   keyPrefix: string; active: boolean; legacy: boolean;
@@ -13,22 +14,49 @@ interface Member {
   id: string; name: string; active: boolean; keys: Key[];
   accounts: { id: string; username: string; disabled: boolean }[];
 }
+interface KeyUse extends Key { memberId: string; memberName: string }
 interface Issued { gatewayKey: { label: string }; key: string }
+const seen = (value: string | null) => value ? date(value) : 'Never';
+
 export default function MyKeys() {
-  const resource = useResource<Member[]>('/admin/api/managed-keys');
-  const assignments = useAssignments(resource.refresh);
-  return <><Heading title="Profiles" subtitle="The profile on each gateway key you manage, with seven-day usage.">
-    <button disabled={resource.loading} onClick={resource.refresh}>Refresh</button></Heading>
-    <Notice error>{resource.error}</Notice>
-    {resource.loading && !resource.data && <Loading />}
-    {resource.data?.length === 0 && <Panel title="No managed members"><a href="#/members">Open Members</a> and choose Manage under Admin.</Panel>}
-    {resource.data && assignments.profiles && <KeyRoutes members={resource.data} profiles={assignments.profiles} />}
-    {assignments.toolbar}
-    {resource.data?.map(member => <MemberKeys control={assignments.control} key={member.id} member={member} refresh={resource.refresh} loading={resource.loading} />)}
+  const managed = useResource<Member[]>('/admin/api/managed-keys');
+  const [chosen, setChosen] = useState('');
+  const refresh = () => { managed.refresh(); keys.refresh(); };
+  const assignments = useAssignments(refresh);
+  const profiles = assignments.profiles?.filter(p => !p.archivedAt) ?? [];
+  // Start on the busiest profile; fall back to it if the chosen one is archived.
+  const profile = profiles.find(p => p.id === chosen) ?? [...profiles].sort((a, b) => b.keys.length - a.keys.length)[0];
+  const keys = useResource<KeyUse[]>(profile ? '/admin/api/profiles/' + encodeURIComponent(profile.id) + '/keys' : null);
+  return <><Heading title="Profiles" subtitle="Pick a profile to see where its requests can go and every key that uses it.">
+    <div className="cu-bar"><button disabled={managed.loading || keys.loading} onClick={() => { assignments.refresh(); refresh(); }}>Refresh</button>
+      <a className="cu-button" href="#/settings/profiles">Edit profiles</a></div></Heading>
+    <Notice error>{managed.error || keys.error}</Notice>
+    {!assignments.profiles && <Loading />}
+    {profile && <>
+      <div className="cu-toolbar"><Select label="Show profile" value={profile.id} items={profiles.map(p => ({ value: p.id, label: p.name }))}
+        onChange={id => { assignments.clear(); setChosen(id); }} />
+        <span className="cu-muted">{limits(profile)} · {profile.accountMode === 'rotate' ? 'Rotates accounts' : 'Uses accounts in order'} · Paid fallback {profile.paidFallbackEnabled ? 'on' : 'off'}</span></div>
+      <InvestigationRegion loading={keys.loading && !keys.data}>{keys.data && <>
+        <ProfileRoutes profile={profile} keys={keys.data} />
+        <Panel title={'Keys using ' + profile.name + ' (' + keys.data.length + ')'}>
+          {assignments.toolbar}
+          <Table headings={['Member / key', 'Prefix', 'Profile & limits', 'Last used', 'Requests (7d)', 'Input tokens (7d)', 'Output tokens (7d)']} label={'Keys using ' + profile.name} empty={!keys.data.length}>
+            {keys.data.map(key => <tr key={key.memberId + ':' + key.id}><th scope="row">{key.memberName}<br /><span className="cu-muted">{key.label}</span></th>
+              <td><code>{key.keyPrefix}</code></td><td>{assignments.control(key.memberId, key)}</td>
+              <td>{seen(key.lastUsedAt)}</td><td>{count(key.requests)}</td><td>{count(key.inputTokens)}</td><td>{count(key.outputTokens)}</td></tr>)}
+          </Table>
+        </Panel></>}
+      </InvestigationRegion>
+    </>}
+    <h2>Keys you manage</h2>
+    <p className="cu-muted">Create, rename, rotate or revoke keys for members managed under Admin, whichever profile they use.</p>
+    {managed.loading && !managed.data && <Loading />}
+    {managed.data?.length === 0 && <Panel title="No managed members"><a href="#/members">Open Members</a> and choose Manage under Admin.</Panel>}
+    {managed.data?.map(member => <MemberKeys key={member.id} member={member} refresh={refresh} loading={managed.loading} />)}
   </>;
 }
 
-function MemberKeys({ member, refresh, loading, control }: { control: ReturnType<typeof useAssignments>['control']; member: Member; refresh: () => void; loading: boolean }) {
+function MemberKeys({ member, refresh, loading }: { member: Member; refresh: () => void; loading: boolean }) {
   const path = '/admin/api/managed-keys/' + encodeURIComponent(member.id), mutation = useMutation();
   const [edit, setEdit] = useState<{ id?: string; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ key: Key; action: 'Rotate' | 'Revoke' } | null>(null);
@@ -77,8 +105,8 @@ function MemberKeys({ member, refresh, loading, control }: { control: ReturnType
     </form>}
     <Table headings={['Key', 'Prefix', 'Profile & limits', 'Created', 'Last used', 'Requests (7d)', 'Input tokens (7d)', 'Output tokens (7d)', 'Actions']} label={member.name + ' gateway keys'}>
       {member.keys.map(key => <tr key={key.id}><th scope="row">{key.label}<br /><span className="cu-muted">{key.legacy && 'Original · '}{key.active ? 'Active' : 'Revoked'}</span></th>
-        <td><code>{key.keyPrefix}</code></td><td>{control(member.id, key)}</td>
-        <td>{date(key.createdAt)}</td><td>{key.lastUsedAt ? date(key.lastUsedAt) : 'Never'}</td><td>{count(key.requests)}</td><td>{count(key.inputTokens)}</td><td>{count(key.outputTokens)}</td>
+        <td><code>{key.keyPrefix}</code></td><td>{key.profileName}<br /><span className="cu-muted">{limits(key)}</span></td>
+        <td>{date(key.createdAt)}</td><td>{seen(key.lastUsedAt)}</td><td>{count(key.requests)}</td><td>{count(key.inputTokens)}</td><td>{count(key.outputTokens)}</td>
         <td>{key.active && <div className="cu-bar"><button disabled={locked} onClick={() => setEdit({ id: key.id, label: key.label })}>Edit</button>
           <button disabled={locked} onClick={() => setConfirm({ key, action: 'Rotate' })}>Rotate</button>
           <button disabled={locked} onClick={() => setConfirm({ key, action: 'Revoke' })}>Revoke</button></div>}</td></tr>)}
@@ -88,24 +116,23 @@ function MemberKeys({ member, refresh, loading, control }: { control: ReturnType
   </Panel>;
 }
 
-function KeyRoutes({ members, profiles }: { members: Member[]; profiles: NonNullable<ReturnType<typeof useAssignments>['profiles']> }) {
+function ProfileRoutes({ profile, keys }: { profile: Profile; keys: KeyUse[] }) {
   const routing = useResource<{ deployments: { id: string; name: string }[] }>('/admin/routing');
   const names = new Map((routing.data?.deployments ?? []).map(d => [d.id, d.name]));
-  const keys = members.flatMap(member => member.keys.filter(k => k.active).map(k => ({
-    id: 'key:' + member.id + ':' + k.id, name: member.name + ' · ' + k.label, profileId: k.profileId,
-  })));
-  const assigned = profiles.filter(p => keys.some(k => k.profileId === p.id));
-  if (!assigned.length) return null;
-  const accounts = [...new Set(assigned.flatMap(p => p.allowedDeployments))];
-  return <Panel title="Subscription assignments">
-    <p className="cu-muted">Active keys, assigned profiles and allowed subscription accounts. Paid fallback is omitted. Each link represents one configured connection.</p>
+  const accounts = profile.allowedDeployments.map(id => ({ id: 'account:' + id, name: names.get(id) ?? id }));
+  if (profile.paidFallbackEnabled) accounts.push({ id: 'paid', name: 'Paid API fallback' });
+  const node = 'profile:' + profile.id, keyNode = (k: KeyUse) => 'key:' + k.memberId + ':' + k.id;
+  return <Panel title={profile.name + ' routing'}>
+    {!accounts.length && <Notice error>This profile has no accounts and paid fallback is off, so every request on its keys is refused. <a href="#/settings/profiles">Add an account</a>.</Notice>}
+    {!keys.length && <Notice>No active keys use this profile.</Notice>}
+    <p className="cu-muted">Which accounts each key can reach. Lines show configured access, not traffic volume.</p>
     <FlowDiagram title="Subscription assignments" columns={[
-      { name: 'Keys', nodes: keys.filter(k => assigned.some(p => p.id === k.profileId)) },
-      { name: 'Profiles', nodes: assigned.map(p => ({ id: 'profile:' + p.id, name: p.name })) },
-      ...(accounts.length ? [{ name: 'Accounts', nodes: accounts.map(id => ({ id: 'account:' + id, name: names.get(id) ?? id })) }] : []),
+      { name: 'Keys', nodes: keys.map(k => ({ id: keyNode(k), name: k.memberName.replace(/ \(@[^)]*\)$/, '') + ' · ' + k.label })) },
+      { name: 'Profile', nodes: [{ id: node, name: profile.name }] },
+      ...(accounts.length ? [{ name: 'Accounts', nodes: accounts }] : []),
     ]} links={[
-      ...keys.map(k => ({ from: k.id, to: 'profile:' + k.profileId, label: 'Assigned' })),
-      ...assigned.flatMap(p => p.allowedDeployments.map(id => ({ from: 'profile:' + p.id, to: 'account:' + id, label: 'Allowed' }))),
+      ...keys.map(k => ({ from: keyNode(k), to: node, label: 'Assigned' })),
+      ...accounts.map(a => ({ from: node, to: a.id, label: a.id === 'paid' ? 'When accounts run out' : 'Allowed' })),
     ]}/>
   </Panel>;
 }
