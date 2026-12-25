@@ -60,3 +60,32 @@
   .rq-close { margin-left: auto; }
   .rq-drawer header, .rq-body { padding-inline: 14px; }
 }
+/* Shared by the redesigned pages */
+.cu-meter { display: block; flex: 1; height: 6px; min-width: 40px; border-radius: 3px; background: var(--grid); overflow: hidden; }
+.cu-meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.cu-meter.good i { background: #3fb950; } .cu-meter.warn i { background: #d29922; } .cu-meter.crit i { background: #f85149; } .cu-meter.none i { background: #6e7681; }
+.cu-share { display: flex; align-items: center; gap: 10px; max-width: 240px; } .cu-share .cu-meter { max-width: 120px; }
+.rq-stats .cu-note { font-size: 12px; font-weight: 400; color: var(--fg-muted); }
+.cu-avatar { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; font-size: 12px; font-weight: 600; color: #fff; }
+.pa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; margin: 16px 0; } .pa-grid.one { grid-template-columns: minmax(0, 560px); }
+.pa-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--border); border-top: 3px solid #6e7681; border-radius: var(--radius); background: var(--bg-subtle); }
+.pa-card.good { border-top-color: #3fb950; color: inherit; } .pa-card.warn { border-top-color: #d29922; color: inherit; } .pa-card.crit { border-top-color: #f85149; color: inherit; }
+.pa-card h2 { margin: 0; font-size: 16px; } .pa-card h2 .cu-link { padding: 0; font-size: 16px; text-align: left; } .pa-card header span { font-size: 12px; }
+.pa-window { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; } .pa-window .cu-meter, .pa-window small { grid-column: 1 / -1; }
+.pa-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: auto; font-size: 12px; }
+.cu-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.cu-tiles button, .cu-tiles button[aria-pressed='true'], .cu-tiles button[aria-pressed='true']:hover:enabled { display: grid; gap: 2px; justify-content: start; justify-items: start; padding: 14px 16px; text-align: left; white-space: normal; background: var(--bg-subtle); color: var(--fg); border: 1px solid var(--border); border-bottom-width: 3px; border-radius: var(--radius); }
+.cu-tiles button[aria-pressed='true'], .cu-tiles button[aria-pressed='true']:hover:enabled { border-color: var(--accent); }
+.cu-tiles strong { font-size: 24px; } .cu-tiles :is(button > span, small) { font-size: 12px; font-weight: 400; color: var(--fg-muted); }
+.cu-cover { margin: 0; } .cu-cover > div { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin-bottom: 14px; } .cu-cover dd { margin: 0; font-size: 13px; font-weight: 600; } .cu-cover .cu-meter { grid-column: 1 / -1; }
+.ss-main { display: flex; gap: 12px; max-width: 560px; } .ss-main > div { display: grid; gap: 2px; justify-items: start; } .ss-main strong { font-weight: 500; }
+button.cu-badge { background: none; padding-block: 0; min-height: 0; }
+@media (max-width: 760px) { .cu-tiles { grid-template-columns: 1fr 1fr; } }
+.cu-person { display: flex; align-items: center; gap: 12px; font-weight: 500; } .cu-person > div { display: grid; gap: 2px; justify-items: start; } .cu-person .cu-muted { font-weight: 400; font-size: 12px; }
+.cu-key-card { padding: 12px 14px; margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); } .cu-key-card p { margin: 6px 0 0; } .cu-key-card .cu-bar { margin: 0; }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; margin: 16px 0 24px; }
+.pf-card { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-subtle); color: var(--fg); font-size: 13px; } .pf-card:hover { border-color: var(--accent); text-decoration: none; }
+.pf-card strong { font-size: 15px; } .pf-card[aria-current] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pf-title h2 { margin: 0; font-size: 20px; }
+.rq-list td, .rq-list tbody th { vertical-align: middle; }
+.cu-segments + .rq-stats { margin-top: 16px; }

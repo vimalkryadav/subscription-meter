@@ -1,8 +1,11 @@
 import { StatusLabel } from '../shared/design';
 import { Chart } from './Charts';
+import { ago, Avatar, span, Strip } from './parts';
+import { openRequestScope } from './search';
+import './investigation.css';
 import { sessionLimit, sessionTrend } from './sessionTrend';
 import { useMemo, useState } from 'react';
-import { categories, count, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Stat, Table, text, useMutation, useResource } from './ui';
+import { categories, count, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Stat, Table, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
 
 
@@ -23,25 +26,32 @@ export function Sessions() {
   const { series: top, from, to, stepSeconds, capped } = sessionTrend(sessions.data ?? [], visible ?? [], days, snapshot);
   const period = days === 1 ? 'hour' : 'day';
 
-  return <><Heading title="Sessions" subtitle="What members worked on, summarized from recorded Claude Code sessions after they go idle for 30 minutes."><button onClick={sessions.refresh} disabled={sessions.loading}>Refresh</button></Heading>
+  const done = visible?.filter(row => row.summary).length ?? 0;
+  const byCategory = new Map<string, number>();
+  for (const row of visible ?? []) if (row.category) byCategory.set(row.category, (byCategory.get(row.category) ?? 0) + 1);
+  const busiest = [...byCategory].sort((a, b) => b[1] - a[1])[0];
+  return <><Heading title="Sessions" subtitle="What members worked on, summarized once a Claude Code session has been idle for 30 minutes."><button onClick={sessions.refresh} disabled={sessions.loading}>Refresh</button></Heading>
     <Notice error>{sessions.error}</Notice>
     {api.data && !api.data.keyConfigured && <Notice>The gateway has no virtual key for summaries yet, so sessions are listed but not summarized. Set one up under <a href="#/settings/session-summaries">Session summaries</a>.</Notice>}
     {api.data && api.data.keyConfigured && !api.data.summariesEnabled && <Notice>Summaries are turned off. Turn them on under <a href="#/settings/session-summaries">Session summaries</a>.</Notice>}
-    <div className="cu-toolbar"><Segments label="Period" value={days} onChange={setDays} values={[{ value: 1, label: '24 hours' }, { value: 7, label: '7 days' }, { value: 30, label: '30 days' }]} />
+    <div className="cu-toolbar"><Segments label="Period" value={days} onChange={setDays} values={[{ value: 1, label: '24 h' }, { value: 7, label: '7 d' }, { value: 30, label: '30 d' }]} />
       <Select label="Member" value={member} onChange={setMember} items={[{ value: '', label: 'All members' }, ...members.map(([value, label]) => ({ value, label }))]} />
       <Select label="Category" value={category} onChange={setCategory} items={[{ value: '', label: 'All categories' }, ...options(categories)]} />
       <label className="cu-search-field">Search summaries<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Project, task or member" /></label></div>
-    <p className="cu-muted">Available records (newest {sessionLimit} max), filtered locally.
-      {capped && ' Earlier history is unavailable. The oldest returned period may be incomplete.'}</p>
-    {top.length > 0 && <Chart title={`Sessions by category · available records by last request per UTC ${period} (current ${period} partial)`} series={top} from={from} to={to} stepSeconds={stepSeconds} />}
-    <Panel title="Sessions">{sessions.loading && !sessions.data ? <Loading /> : <Table headings={['Member', 'Last active', 'Requests', 'Category', 'Summary', 'Status']} empty={!visible?.length}>{visible?.map(row => <tr key={row.memberId + ':' + row.sessionId}>
-      <td>{text(row.memberName ?? row.memberId)}</td>
-      <td>{date(row.lastRequestAt)}<br /><span className="cu-muted">started {date(row.firstRequestAt)}</span></td>
-      <td>{count(row.requestCount)}</td>
-      <td>{row.category ? <span className="cu-badge">{row.category}</span> : '—'}</td>
-      <td>{row.summary ?? <span className="cu-muted">Not summarized yet</span>}<br /><span className="cu-muted cu-mono" title={row.sessionId}>session {row.sessionId.slice(0, 8)}</span></td>
-      <td><StatusLabel status={row.status==='ok'?'good':row.status==='failed'?'crit':'warn'}>{statusLabels[row.status] ?? row.status}</StatusLabel>{row.lastError && <><br /><span className="cu-muted">{row.lastError}</span></>}</td>
-    </tr>)}</Table>}</Panel>
+    {visible && <section className="cu-panel"><Strip items={[['Sessions', count(visible.length), capped ? 'Newest ' + sessionLimit + ' only' : undefined], ['Members', count(new Set(visible.map(row => row.memberId)).size)], ['Requests', count(visible.reduce((sum, row) => sum + row.requestCount, 0))],
+      ['Summarized', visible.length ? Math.round(100 * done / visible.length) + '%' : '—'], ['Most common', busiest?.[0] ?? '—', busiest ? count(busiest[1]) + ' sessions' : undefined]]} /></section>}
+    {top.length > 0 && <Chart title={`Sessions by category per UTC ${period}`} series={top} from={from} to={to} stepSeconds={stepSeconds} />}
+    {capped && <p className="cu-muted">Earlier history is unavailable, so the oldest {period} may be incomplete.</p>}
+    {sessions.loading && !sessions.data ? <Loading /> : <Table label="Sessions" headings={['Session', 'Category', 'Requests', 'Last active', '']} empty={!visible?.length}>{visible?.map(row => {
+      const name = row.memberName ?? row.memberId, lasted = Date.parse(row.lastRequestAt) - Date.parse(row.firstRequestAt);
+      return <tr key={row.memberId + ':' + row.sessionId}>
+        <td className="ss-main"><Avatar name={name} /><div><strong>{row.summary ?? <span className="cu-muted">Not summarized yet</span>}</strong><span className="cu-muted">{name} · <span className="cu-mono" title={row.sessionId}>{row.sessionId.slice(0, 8)}</span></span>
+          {row.status !== 'ok' && <StatusLabel status={row.status === 'failed' ? 'crit' : 'warn'}>{statusLabels[row.status] ?? row.status}</StatusLabel>}{row.lastError && <span className="cu-muted">{row.lastError}</span>}</div></td>
+        <td>{row.category ? <button className="cu-badge" onClick={() => setCategory(row.category!)}>{row.category}</button> : '—'}</td>
+        <td>{count(row.requestCount)}</td>
+        <td title={date(row.firstRequestAt) + ' – ' + date(row.lastRequestAt)}>{ago(row.lastRequestAt)}<br /><span className="cu-muted">{lasted >= 60000 ? 'lasted ' + span(row.firstRequestAt, Date.parse(row.lastRequestAt)) : 'under a minute'}</span></td>
+        <td><button className="sm" aria-label={'View requests from ' + name + ' during session ' + row.sessionId.slice(0, 8)} onClick={() => openRequestScope({ memberId: row.memberId }, row.firstRequestAt, new Date(Date.parse(row.lastRequestAt) + 1000).toISOString())}>View requests</button></td></tr>;
+    })}</Table>}
   </>;
 }
 

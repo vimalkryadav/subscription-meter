@@ -196,6 +196,10 @@ patch('/admin/members/:memberId/limits', ({ memberId, body: { rpm, concurrency }
   Object.assign(find(members, memberId), { rpm, concurrency });
   return { state: 'updated' };
 });
+get('/admin/api/member-keys', () => Object.fromEntries(members.map((m) => [m.id, keys.get(m.id).map((k) => {
+  const used = recent(7).filter((r) => r.gateway_key_id === k.id);
+  return { ...metadata(k), lastUsedAt: used[0]?.started_at ?? null, ...totals(used) };
+})])));
 get('/admin/api/members/:memberId/keys', ({ memberId }) => keys.get(memberId).map(metadata));
 get('/admin/key-requests', () => approvals.map((request) => ({ request, state: request.state })));
 post('/admin/key-requests/:approvalId/decision', ({ approvalId, body }) => {
@@ -1198,6 +1202,8 @@ get('/admin/accounting', ({ q }) => {
         knownValueUsd: sum(list, value),
       }),
     ),
+    stepSeconds: q.days === '1' ? 3600 : 86400,
+    timeline: group(rows, (r) => (q.days === '1' ? r.started_at.slice(0, 13) + ':00Z' : r.started_at.slice(0, 10)) + '|' + r.work_category, (key, list) => ({ bucket: Date.parse(key.split('|')[0]) / 1000, category: list[0].work_category, requests: list.length, reportedTokens: sum(list, tokens), knownValueUsd: sum(list, value) })),
     quota: { state: 'available', snapshots },
     notes: [
       'Member percentages are shares of recorded tokens, not shares of subscription allowance.',

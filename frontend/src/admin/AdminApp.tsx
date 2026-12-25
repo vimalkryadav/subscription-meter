@@ -11,6 +11,7 @@ import { destinations, groups, link, resolveRoute, tabs, usage, type Page } from
 const Broker = lazy(() => import('./Broker'));
 const VirtualKeyReviews = lazy(() => import('./VirtualKeyReviews'));
 const UsageWorkspace = lazy(() => import('../shared/UsageWorkspace'));
+const PlanAllowance = lazy(() => import('./QuotaUsage'));
 const AccountSummary = lazy(() => import('./QuotaUsage').then((module) => ({ default: module.AccountSummary })));
 const Metrics = lazy(() => import('./Metrics'));
 const RequestExplorer = lazy(() => import('./RequestExplorer'));
@@ -97,9 +98,9 @@ function Content({ page, item }: { page: Page; item: string }) {
     case 'usage/metrics':
       return <Metrics />;
     case 'usage/value':
-      return <Accounting view="usage" />;
+      return <Accounting />;
     case 'usage/plan-allowance':
-      return <Accounting view="allowance" />;
+      return <PlanAllowance />;
     case 'settings/access-requests':
       return <Approvals />;
     case 'settings/accounts':

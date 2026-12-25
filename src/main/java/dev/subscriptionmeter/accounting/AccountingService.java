@@ -175,9 +175,12 @@ public class AccountingService {
     public Map<String,Object> report(Instant from,Instant to,String member,String provider) {
         String where="r.started_at>=? AND r.started_at<? AND (?='' OR r.member_id=?) AND (?='' OR r.provider=?)";
         Object[] args={Timestamp.from(from),Timestamp.from(to),member,member,provider,provider};
-        // One pass over the ledger supplies both the member and the category table.
+        // Hours for a day or two, otherwise UTC days.
+        int step=Duration.between(from,to).toHours()<=48?3600:86400;
+        String bucket="CAST(FLOOR(EXTRACT(EPOCH FROM r.started_at)/"+step+") AS BIGINT)*"+step;
+        // One pass over the ledger supplies the member and category tables and the timeline.
         var cells=jdbc.queryForList("""
-            SELECT r.member_id AS "memberId",m.name,COALESCE(a.manual_category,a.category,'unknown') AS category,COUNT(*) AS requests,
+            SELECT r.member_id AS "memberId",m.name,COALESCE(a.manual_category,a.category,'unknown') AS category,%s AS bucket,COUNT(*) AS requests,
             SUM(CASE WHEN r.usage_seen THEN 1 ELSE 0 END) AS "usageObserved",
             SUM(CASE WHEN r.usage_complete THEN 1 ELSE 0 END) AS "usageComplete",
             SUM(r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens) AS "reportedTokens",
@@ -186,10 +189,11 @@ public class AccountingService {
             SUM(CASE WHEN a.cost_status='partial' THEN 1 ELSE 0 END) AS "partiallyPricedRequests",
             SUM(CASE WHEN a.cost_status IS NULL OR a.cost_status='unpriced' THEN 1 ELSE 0 END) AS "unpricedRequests"
             FROM requests r JOIN members m ON m.id=r.member_id LEFT JOIN request_assessments a ON a.request_id=r.id WHERE
-            """+where+" GROUP BY r.member_id,m.name,COALESCE(a.manual_category,a.category,'unknown')",args);
+            """.formatted(bucket)+where+" GROUP BY r.member_id,m.name,COALESCE(a.manual_category,a.category,'unknown'),"+bucket,args);
         var rows=rollUp(cells,List.of("memberId","name"),"reportedTokens",List.of("requests","usageObserved","usageComplete",
             "reportedTokens","pricedRequests","partiallyPricedRequests","unpricedRequests"));
         var categories=rollUp(cells,List.of("category"),"requests",List.of("requests","reportedTokens"));
+        var timeline=rollUp(cells,List.of("bucket","category"),"requests",List.of("requests","reportedTokens"));
         long tokens=rows.stream().mapToLong(r->number(r.get("reportedTokens"))).sum();
         var summary=new LinkedHashMap<String,Object>();
         for(String name:List.of("requests","usageObserved","usageComplete","pricedRequests","partiallyPricedRequests","unpricedRequests"))
@@ -200,12 +204,14 @@ public class AccountingService {
             if(r.get("knownValueUsd")!=null) total=(total==null?BigDecimal.ZERO:total).add((BigDecimal)r.get("knownValueUsd"));
         }
         summary.put("knownValueUsd",total);
-        return Map.of("from",from,"to",to,"generatedAt",Instant.now(),"summary",summary,"members",rows,"categories",categories,
+        var report=new LinkedHashMap<String,Object>(Map.of("from",from,"to",to,"generatedAt",Instant.now(),"summary",summary,"members",rows,"categories",categories,
             "quota",quota(provider),"notes",List.of("Member percentages are shares of recorded tokens, not shares of subscription allowance.",
                 "Observed token shares use the selected report cohort as their denominator; a single-member filter can therefore show 100%.",
                 "Known API-equivalent subtotals exclude unpriced components and are not actual subscription charges.",
                 "Quota snapshots are the latest account observations, independent of the member filter and historical report window.",
-                "Classification is a local heuristic about request content; it does not measure productivity."));
+                "Classification is a local heuristic about request content; it does not measure productivity.")));
+        report.put("timeline",timeline);report.put("stepSeconds",step);
+        return report;
     }
     /** Adds up cells that share the given columns, largest first. An unknown value stays null, never zero. */
     private static List<Map<String,Object>> rollUp(List<Map<String,Object>> cells,List<String> by,String order,List<String> counts){

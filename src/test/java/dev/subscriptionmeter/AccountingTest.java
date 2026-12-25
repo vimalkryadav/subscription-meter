@@ -56,6 +56,7 @@ class AccountingTest {
         var report=service.report(from,to,"","anthropic");
         assertThat(report.get("summary").toString()).contains("requestCount=1","pricedRequests=1");
         assertThat(report.get("quota").toString()).contains("unavailable");
+        assertThat(report.get("timeline").toString()).contains("category=testing","requests=1","bucket="+Math.floorDiv(from.plusSeconds(1).getEpochSecond(),(int)report.get("stepSeconds"))*(int)report.get("stepSeconds"));
         jdbc.update("UPDATE accounting_price_versions SET rates_json=? WHERE id='price-v1'","{\"input\":\"999\"}");
         assertThat(service.detail("r1").get("estimate").toString()).contains("0.0008000000");
     }

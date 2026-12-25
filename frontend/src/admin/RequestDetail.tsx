@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { categories, Code, count, date, duration, LazyDetails, Loading, money, Notice, options, pretty, Segments, Select, text, useMutation, useResource } from './ui';
 import type { Row } from './ui';
+import { Drawer } from './parts';
 import { api, getSession } from '../shared/api';
 import { captureMessages, outcome } from './search';
 import { requestMessages, responseMessage, streamedMessage, type Message } from './transcript';
@@ -13,16 +14,8 @@ export default function RequestDetail({ id, onClose, previous, next, tab, setTab
   const request = useResource<Row>('/admin/request-search/' + encodeURIComponent(id) + '/summary');
   const [exporting, setExporting] = useState(false), [exportError, setExportError] = useState('');
   const exportActive = useRef(false), exportAbort = useRef<AbortController | null>(null);
-  const [revision, setRevision] = useState(0), panel = useRef<HTMLElement>(null);
+  const [revision, setRevision] = useState(0);
   useEffect(() => () => exportAbort.current?.abort(), []);
-  useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      // An open dropdown handles its own Escape first.
-      if (event.key === 'Escape' && !event.defaultPrevented) onClose();
-    };
-    addEventListener('keydown', key); return () => removeEventListener('keydown', key);
-  }, [onClose]);
   async function download() {
     if (exportActive.current) return;
     exportActive.current = true; setExporting(true); setExportError('');
@@ -38,30 +31,24 @@ export default function RequestDetail({ id, onClose, previous, next, tab, setTab
     finally { exportActive.current = false; setExporting(false); }
   }
   const data = request.data, key = id + ':' + revision;
-  return <aside className="rq-drawer" ref={panel} tabIndex={-1} aria-busy={request.loading} aria-label={'Request detail ' + id}>
-    <header>
-      <div className="cu-bar"><h2>Request detail</h2>
-        <button className="sm" disabled={!previous} onClick={previous} aria-label="Newer request">↑</button>
-        <button className="sm" disabled={!next} onClick={next} aria-label="Older request">↓</button>
-        <button className="sm" onClick={() => { request.refresh(); setRevision(value => value + 1); }} disabled={request.loading}>Refresh detail</button>
-        <button className="sm" disabled={exporting || !data} onClick={download}>{exporting ? 'Loading…' : 'Download JSON'}</button>
-        <button className="sm rq-close" onClick={onClose} aria-label="Close detail">✕</button></div>
-      <p className="cu-mono">{id}</p>
+  return <Drawer label={'Request detail ' + id} title="Request detail" busy={request.loading} onClose={onClose} actions={<>
+    <button className="sm" disabled={!previous} onClick={previous} aria-label="Newer request">↑</button>
+    <button className="sm" disabled={!next} onClick={next} aria-label="Older request">↓</button>
+    <button className="sm" onClick={() => { request.refresh(); setRevision(value => value + 1); }} disabled={request.loading}>Refresh detail</button>
+    <button className="sm" disabled={exporting || !data} onClick={download}>{exporting ? 'Loading…' : 'Download JSON'}</button></>}
+    header={<><p className="cu-mono">{id}</p>
       {data && <p className="rq-headline"><Outcome row={data} /> <strong>{text(data.name)}</strong> <span className="cu-muted">{text(data.model)} · {date(data.started_at)}</span></p>}
-      <Segments label="Request detail sections" values={tabs.map(([value, label]) => ({ value: value as string, label }))} value={tab} onChange={value => setTab(value as Tab)} />
-    </header>
-    <div className="rq-body">
-      <Notice error>{request.error || exportError}</Notice>
-      {request.loading ? <Loading /> : data && <>
-        {Boolean(data.error_type || data.error_message) && <Notice error>{text(data.error_type)}{data.error_message ? ': ' + text(data.error_message) : ''}</Notice>}
-        {data.capture_status !== 'available' && <Notice>{captureMessages[String(data.capture_status)] || 'Capture status unavailable'}</Notice>}
-        {tab === 'summary' && <Summary data={data} />}
-        {(tab === 'input' || tab === 'output' || tab === 'headers') && <CaptureContent key={key + tab} id={id} section={tab} startedAt={data.capture_version} eventCount={Number(data.event_count) || 0} />}
-        {tab === 'events' && <Events key={key} id={id} eventCount={data.event_count} />}
-        {tab === 'value' && <RequestValue key={key} id={id} />}
-      </>}
-    </div>
-  </aside>;
+      <Segments label="Request detail sections" values={tabs.map(([value, label]) => ({ value: value as string, label }))} value={tab} onChange={value => setTab(value as Tab)} /></>}>
+    <Notice error>{request.error || exportError}</Notice>
+    {request.loading ? <Loading /> : data && <>
+      {Boolean(data.error_type || data.error_message) && <Notice error>{text(data.error_type)}{data.error_message ? ': ' + text(data.error_message) : ''}</Notice>}
+      {data.capture_status !== 'available' && <Notice>{captureMessages[String(data.capture_status)] || 'Capture status unavailable'}</Notice>}
+      {tab === 'summary' && <Summary data={data} />}
+      {(tab === 'input' || tab === 'output' || tab === 'headers') && <CaptureContent key={key + tab} id={id} section={tab} startedAt={data.capture_version} eventCount={Number(data.event_count) || 0} />}
+      {tab === 'events' && <Events key={key} id={id} eventCount={data.event_count} />}
+      {tab === 'value' && <RequestValue key={key} id={id} />}
+    </>}
+  </Drawer>;
 }
 
 export function Outcome({ row }: { row: Row }) {
