@@ -10,7 +10,7 @@
     - With no valid session cookie it returns 303 to `/`. A user who is not an admin gets 403. Responses are `Cache-Control: no-store`.
     - When `meter.release` is a 40-hex SHA, `/assets/` is rewritten to `/assets/releases/<sha>/`.
 - Packaging: `frontend/scripts/package.mjs` copies the build to `target/frontend-resources/static/index.html`, `admin/manage.html` and `static/assets/react/*`.
-- Other static resources: `src/main/resources/static/assets/control-usage.svg` (favicon and portal logo) and `src/main/resources/connectors.json` (connector catalog).
+- Other static resources: `src/main/resources/static/assets/vimal-code.svg` (favicon and portal logo) and `src/main/resources/connectors.json` (connector catalog).
 - Runtime dependencies are only react, react-dom, react-markdown and remark-gfm. There is no router library, no UI kit and no charting library. Charts are hand-written SVG.
 - Dev proxy: `/portal` and `/admin` go to `127.0.0.1:8080`.
 
@@ -400,7 +400,7 @@
 
 **Shell**
 - Skip link "Skip to content" (`#main`).
-- Header: logo `<img src="/assets/control-usage.svg">` plus "control-usage" (link to `/`), and a "Sign out" button (`POST /portal/api/logout`).
+- Header: logo `<img src="/assets/vimal-code.svg">` plus "control-usage" (link to `/`), and a "Sign out" button (`POST /portal/api/logout`).
 - Global error `div.error[role=alert]`.
 - Footer "control-usage · Team access to Claude Code".
 - Width is capped at 1040 px. Admins who reach the portal are sent to `/manage` via `location.replace`.

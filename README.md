@@ -1,4 +1,4 @@
-# control-usage
+# vimal-code
 
 Experimental member-attributed streaming gateway. Java 26, Spring Boot 4.1.2,
 TimescaleDB on PostgreSQL 18, Prometheus, and a React + TypeScript frontend. The deployment forwards requests to
@@ -391,7 +391,7 @@ HTTP, and connection-pool metrics are available through authenticated
 
 The dark-only admin dashboard opens on Metrics with a 24-hour default window, time-window controls,
 traffic charts, p50/p95/p99 timings by model, top members/models, errors, and capture
-coverage. A custom SVG icon identifies control-usage in both portals and browser tabs.
+coverage. A custom SVG icon identifies vimal-code in both portals and browser tabs.
 Activity-window dropdowns use app-styled menus with arrow-key, Home/End, Escape,
 type-ahead, and Tab support. Chart values are also available as expandable tables. Activity, member keys,
 access requests, and connection settings have separate navigation entries.
@@ -552,7 +552,7 @@ invariants before committing. Run it with `psql -v ON_ERROR_STOP=1` only after t
 a private database backup and stopping the app. Unattributed access rejections are
 retained because their provenance cannot be established. The deployment directory,
 Compose project, and GitHub repository retain their existing `subscription-meter`
-identifiers to keep operational resources stable; the platform name is control-usage.
+identifiers to keep operational resources stable; the platform name is vimal-code (previously control-usage).
 
 ### Persistent member terminal setup
 

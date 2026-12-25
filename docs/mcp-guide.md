@@ -1,6 +1,6 @@
-# control-usage MCP setup and tool reference
+# vimal-code MCP setup and tool reference
 
-The administrator MCP server gives compatible AI clients named tools for inspecting and managing control-usage. It runs as a **local stdio bridge** on the machine running the MCP client, and calls the platform's existing HTTPS admin APIs. It adds no public `/mcp` endpoint, no extra tunnel, no hosted OAuth application and no provider-generation route.
+The administrator MCP server gives compatible AI clients named tools for inspecting and managing vimal-code. It runs as a **local stdio bridge** on the machine running the MCP client, and calls the platform's existing HTTPS admin APIs. It adds no public `/mcp` endpoint, no extra tunnel, no hosted OAuth application and no provider-generation route.
 
 This guide describes the implemented bridge in `mcp/`, its tested limits and its setup as of **8 November 2026**. Read the administrator guide for business meanings and operating procedures.
 

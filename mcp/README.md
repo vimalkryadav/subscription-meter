@@ -1,4 +1,4 @@
-# control-usage admin MCP
+# vimal-code admin MCP
 
 See the [setup and complete tool reference](../docs/mcp-guide.md) and
 [administrator guide](../docs/admin-guide.md). Both guides are also available in the dashboard.
