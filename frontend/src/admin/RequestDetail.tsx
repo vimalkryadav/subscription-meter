@@ -12,6 +12,7 @@ type Tab = typeof tabs[number][0];
 /** Side panel for one request. The list stays usable beside it, so it is not a modal dialog. */
 export default function RequestDetail({ id, onClose, previous, next, tab, setTab }: { id: string; onClose: () => void; previous?: () => void; next?: () => void; tab: string; setTab: (tab: Tab) => void }) {
   const request = useResource<Row>('/admin/request-search/' + encodeURIComponent(id) + '/summary');
+  const direct = text(request.data?.path).startsWith('/api/v1/');
   const [exporting, setExporting] = useState(false), [exportError, setExportError] = useState('');
   const exportActive = useRef(false), exportAbort = useRef<AbortController | null>(null);
   const [revision, setRevision] = useState(0);
@@ -37,16 +38,16 @@ export default function RequestDetail({ id, onClose, previous, next, tab, setTab
     <button className="sm" onClick={() => { request.refresh(); setRevision(value => value + 1); }} disabled={request.loading}>Refresh detail</button>
     <button className="sm" disabled={exporting || !data} onClick={download}>{exporting ? 'Loading…' : 'Download JSON'}</button></>}
     header={<><p className="cu-mono">{id}</p>
-      {data && <p className="rq-headline"><Outcome row={data} /> <strong>{text(data.name)}</strong> <span className="cu-muted">{text(data.model)} · {date(data.started_at)}</span></p>}
-      <Segments label="Request detail sections" values={tabs.map(([value, label]) => ({ value: value as string, label }))} value={tab} onChange={value => setTab(value as Tab)} /></>}>
+      {data && <p className="rq-headline"><Outcome row={data} /> {direct && <span className="cu-badge">Direct API</span>} <strong>{text(data.name)}</strong> <span className="cu-muted">{text(data.model)} · {date(data.started_at)}</span></p>}
+      <Segments label="Request detail sections" values={tabs.filter(([value]) => !direct || value !== 'value').map(([value, label]) => ({ value: value as string, label }))} value={tab} onChange={value => setTab(value as Tab)} /></>}>
     <Notice error>{request.error || exportError}</Notice>
     {request.loading ? <Loading /> : data && <>
       {Boolean(data.error_type || data.error_message) && <Notice error>{text(data.error_type)}{data.error_message ? ': ' + text(data.error_message) : ''}</Notice>}
       {data.capture_status !== 'available' && <Notice>{captureMessages[String(data.capture_status)] || 'Capture status unavailable'}</Notice>}
-      {tab === 'summary' && <Summary data={data} />}
+      {(tab === 'summary' || (direct && tab === 'value')) && <Summary data={data} />}
       {(tab === 'input' || tab === 'output' || tab === 'headers') && <CaptureContent key={key + tab} id={id} section={tab} startedAt={data.capture_version} eventCount={Number(data.event_count) || 0} />}
       {tab === 'events' && <Events key={key} id={id} eventCount={data.event_count} />}
-      {tab === 'value' && <RequestValue key={key} id={id} />}
+      {!direct && tab === 'value' && <RequestValue key={key} id={id} />}
     </>}
   </Drawer>;
 }
@@ -56,14 +57,16 @@ export function Outcome({ row }: { row: Row }) {
   return <span className={'pill ' + tone}><span aria-hidden="true">{icon}</span> {text(row.status_code)} · {text(row.state).replaceAll('_', ' ')}</span>;
 }
 
-function Summary({ data }: { data: Row }) {
+export function Summary({ data }: { data: Row }) {
   const total = Number(data.duration_ms) || 0, first = Math.min(total, Number(data.first_byte_ms) || 0);
   const tokens = [['Input', data.input_tokens], ['Cache read', data.cache_read_input_tokens], ['Cache write', data.cache_creation_input_tokens], ['Output', data.output_tokens]] as const;
   const sum = tokens.reduce((all, [, value]) => all + (Number(value) || 0), 0);
+  const direct = text(data.path).startsWith('/api/v1/');
   const fields = [
-    ['Routed model', text(data.served_model)], ['Account', [data.provider, data.upstream_account].filter(Boolean).join(' / ') || '—'],
+    ...(direct ? [['Actual cost', data.actual_cost_usd == null ? 'Unavailable' : '$' + Number(data.actual_cost_usd).toFixed(6)]] : []),
+    ['Routed model', text(data.served_model)], ['Account', direct ? 'Paid API' : [data.provider, data.upstream_account].filter(Boolean).join(' / ') || '—'],
     ['Client', text(data.client_family).replaceAll('_', ' ')], ['Key prefix', text(data.member_key_prefix)],
-    ['Upstream request ID', text(data.upstream_request_id)], ['Session', text(data.client_session_id)],
+    [direct ? 'Broker call ID' : 'Upstream request ID', text(data.upstream_request_id)], ['Session', text(data.client_session_id)],
   ];
   return <>
     <section className="rq-block"><h3>Time <span>{duration(data.duration_ms)}</span></h3>

@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.persistence;
 
+import dev.subscriptionmeter.domain.RequestSource;
 import dev.subscriptionmeter.domain.RequestQuery;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -57,6 +58,11 @@ public class JdbcRequestQuery implements RequestQuery {
     }
     /** Every filter except the window, model and state. */
     private void narrow(StringBuilder sql,List<Object> args,Filter f){
+        switch(f.source()){
+            case "direct" -> sql.append(" AND r.").append(RequestSource.DIRECT);
+            case "all" -> { }
+            default -> sql.append(" AND r.").append(RequestSource.GATEWAY);
+        }
         equal(sql,args,"r.member_id",f.memberId());
         equal(sql,args,"r.id",f.requestId()); equal(sql,args,"r.upstream_request_id",f.upstreamRequestId());
         equal(sql,args,"r.status_code",f.status());
@@ -97,6 +103,7 @@ public class JdbcRequestQuery implements RequestQuery {
     private Optional<Map<String,Object>> readDetail(String id,boolean includePayload){
         String payload=includePayload?"d.request_headers,d.request_body,d.body_format,d.body_manifest,d.response_headers,d.response_body,":"";
         var rows=jdbc.queryForList("SELECT "+payload+"r.*,m.name,d.request_id AS detail_id,"
+                +"(SELECT cost_usd FROM broker_calls b WHERE r."+RequestSource.DIRECT+" AND b.id=r.upstream_request_id AND b.member_id=r.member_id) AS actual_cost_usd,"
                 +"d.started_at AS capture_started_at,d.query_string,d.peer_address,d.protocol,d.method,d.upstream_mode,"
                 +"d.capture_state,d.response_bytes,d.request_bytes,d.captured_bytes,d.event_count,d.truncated,"
                 +"d.upstream_headers_ms,d.first_byte_ms,d.error_type,d.error_message,"+CAPTURE+" AS capture_status"

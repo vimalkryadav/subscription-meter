@@ -51,6 +51,7 @@ export function responseMessage(raw: unknown): Message | null {
   if (!object(body)) return null;
   if (body.type === 'error' || body.error) return { role: 'error', parts: [{ kind: 'other', title: 'Error', text: show(object(body.error) ? body.error.message ?? body.error : body.error) }] };
   if (Array.isArray(body.content)) return { role: 'assistant', parts: parts(body.content) };
+  if (typeof body.output_text === 'string') return { role: 'assistant', parts: parts(body.output_text) };
   if (Array.isArray(body.output)) return { role: 'assistant', parts: body.output.flatMap(entry => message(entry).parts) };
   return null;
 }
@@ -64,6 +65,10 @@ export function streamedMessage(events: { event_data?: unknown }[]): Message | n
   for (const { event_data } of events) {
     const event = parse(event_data);
     if (!object(event)) continue;
+    if (event.type === 'response.completed') {
+      const completed = responseMessage(event.response);
+      if (completed?.parts.some(part => part.kind === 'text' && part.text)) return completed;
+    }
     if (event.type === 'error' || event.type === 'response.failed') { const failed = responseMessage(object(event.response) ? event.response : event); if (failed) blocks.set('error', failed.parts[0]); }
     else if (event.type === 'content_block_start' && object(event.content_block)) {
       const block = part(event.content_block);

@@ -182,6 +182,9 @@ class VirtualKeyRequestFlowTest {
         assertThat(read(MEMBER, member).path("state").asString()).isEqualTo("active");
         String path = MEMBER + "/key";
         String key = read(path, member).path("key").asString();
+        var directKeys = context.getBean(dev.subscriptionmeter.portal.DirectVirtualKeys.class);
+        assertThat(directKeys.owner(key)).contains(memberId);
+        assertThat(directKeys.owner("cuvk_" + "x".repeat(43))).isEmpty();
         assertThat(key).startsWith("cuvk_");
         mvc.perform(get(path).servletPath(path).cookie(other.cookie())).andExpect(status().isNotFound());
         String models = "/api/v1/models";
@@ -231,45 +234,57 @@ class VirtualKeyRequestFlowTest {
         try {
             int port = broker.start("127.0.0.1", 0).getPort();
             var controller = new dev.subscriptionmeter.web.DirectApiController(context.getBean(dev.subscriptionmeter.portal.DirectVirtualKeys.class),
-                    new dev.subscriptionmeter.deployment.DeploymentState(), "http://127.0.0.1:" + port);
+                    new dev.subscriptionmeter.deployment.DeploymentState(),
+                    context.getBean(dev.subscriptionmeter.domain.RequestLedger.class), context.getBean(dev.subscriptionmeter.audit.AuditCaptureFactory.class),
+                    context.getBean(dev.subscriptionmeter.deployment.InstanceLease.class), context.getBean(dev.subscriptionmeter.audit.CredentialRedactor.class), "http://127.0.0.1:" + port);
             try {
-                var direct = MockMvcBuilders.standaloneSetup(controller).build();
+                var direct = MockMvcBuilders.standaloneSetup(controller).addFilters(context.getBean(dev.subscriptionmeter.audit.GatewayAccessFilter.class)).build();
                 direct.perform(get(models).header("Authorization", "Bearer " + key)).andExpect(status().isOk())
                         .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data[0].id").value("gpt-6-luna"));
                 String responses = "/api/v1/responses";
-                direct.perform(post(responses).header("Authorization", "Bearer " + key).contentType("application/json")
+                direct.perform(post(responses).servletPath(responses).header("Authorization", "Bearer " + key).contentType("application/json")
                         .content("{\"model\":\"gpt-6-luna\",\"input\":\"Hello\"}")).andExpect(status().isOk());
                 assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM broker_calls WHERE member_id=? AND purpose='member_direct' AND state='settled'", Integer.class, memberId)).isEqualTo(1);
-                direct.perform(post(responses).header("Authorization", "Bearer " + key).contentType("application/json")
+                direct.perform(post(responses).servletPath(responses).header("Authorization", "Bearer " + key).contentType("application/json")
                         .content("{\"model\":\"gpt-5-mini\",\"input\":\"Hello\"}")).andExpect(status().isBadRequest());
-                direct.perform(post(responses).header("Authorization", "Bearer " + key).contentType("application/json")
+                direct.perform(post(responses).servletPath(responses).header("Authorization", "Bearer " + key).contentType("application/json")
                         .content("{\"model\":\"gpt-6-luna\",\"input\":\"Hello\",\"background\":true}")).andExpect(status().isBadRequest());
-                var refused = direct.perform(post(responses).header("Authorization", "Bearer " + key).contentType("application/json")
+                var refused = direct.perform(post(responses).servletPath(responses).header("Authorization", "Bearer " + key).contentType("application/json")
                         .content("{\"model\":\"gpt-6-luna\",\"input\":\"sanitization-check\"}")).andExpect(status().isBadRequest()).andReturn();
                 assertThat(refused.getResponse().getContentAsString()).contains("request_rejected").doesNotContain("synthetic-private-upstream-detail");
                 String embedding = "/api/v1/embeddings";
                 String batch = "{\"model\":\"text-embedding-3-small\",\"input\":[\"first\",\"second\"],\"dimensions\":1536}";
-                direct.perform(post(embedding).contentType("application/json").content(batch)).andExpect(status().isUnauthorized());
-                var response = direct.perform(post(embedding).header("Authorization", "Bearer " + key)
+                direct.perform(post(embedding).servletPath(embedding).contentType("application/json").content(batch)).andExpect(status().isUnauthorized());
+                var response = direct.perform(post(embedding).servletPath(embedding).header("Authorization", "Bearer " + key)
                     .contentType("application/json").content(batch)).andExpect(status().isOk()).andReturn();
                 var vectors = JSON.readTree(response.getResponse().getContentAsString()).path("data");
                 assertThat(vectors.size()).isEqualTo(2);
                 assertThat(vectors.get(1).path("index").asInt()).isEqualTo(1);
                 assertThat(vectors.get(0).path("embedding").get(1).asInt()).isEqualTo(1536);
+                var recorded = jdbc.queryForList("""
+                    SELECT r.member_id,r.gateway_key_id,r.status_code,r.upstream_request_id,d.request_body,d.response_body
+                    FROM requests r JOIN request_details d ON r.id=d.request_id WHERE r.member_id=? AND r.client_family='direct-api'
+                    """, memberId);
+                assertThat(recorded).hasSize(4).allSatisfy(row -> {
+                    assertThat(row.get("gateway_key_id")).isNull();
+                    assertThat(row.get("upstream_request_id")).isNotNull();
+                    assertThat(row.toString()).doesNotContain(key);
+                });
+                assertThat(recorded.toString()).contains("embedding_count", "first", "Hello").doesNotContain("[0,1536]");
                 String usagePath = MEMBER + "/embedding-usage";
                 var usage = read(usagePath, member).get(0);
                 assertThat(usage.path("items").asInt()).isEqualTo(2);
                 assertThat(usage.path("promptTokens").asInt()).isEqualTo(6);
                 assertThat(usage.path("totalTokens").asInt()).isEqualTo(6);
                 assertThat(read(usagePath, other).isEmpty()).isTrue();
-                direct.perform(post(embedding).header("Authorization", "Bearer " + key).contentType("application/json")
+                direct.perform(post(embedding).servletPath(embedding).header("Authorization", "Bearer " + key).contentType("application/json")
                     .content(batch.replace("text-embedding-3-small", "text-embedding-3-large"))).andExpect(status().isBadRequest());
-                direct.perform(post(embedding).header("Authorization", "Bearer " + key).contentType("application/json")
+                direct.perform(post(embedding).servletPath(embedding).header("Authorization", "Bearer " + key).contentType("application/json")
                     .content("{\"model\":\"text-embedding-3-small\",\"input\":\"one\",\"user\":\"rate-test\"}"))
                     .andExpect(status().isTooManyRequests()).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "7"));
                 // Two Responses attempts and two embeddings attempts consume the same RPM counter.
                 jdbc.update("UPDATE broker_keys SET rpm=4 WHERE member_id=?", memberId);
-                var limited = direct.perform(post(embedding).header("Authorization", "Bearer " + key)
+                var limited = direct.perform(post(embedding).servletPath(embedding).header("Authorization", "Bearer " + key)
                     .contentType("application/json").content(batch)).andExpect(status().isTooManyRequests()).andReturn();
                 assertThat(limited.getResponse().getHeader("Retry-After")).isNull();
             } finally { controller.close(); }

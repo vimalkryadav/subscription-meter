@@ -1,10 +1,11 @@
-export const filterNames = ['memberId', 'model', 'modelFamily', 'requestId', 'upstreamRequestId', 'state', 'status', 'captureState', 'minDurationMs', 'maxDurationMs', 'usageSeen', 'provider', 'upstreamAccount', 'clientFamily', 'keyPrefix', 'category'] as const;
+export const filterNames = ['source', 'memberId', 'model', 'modelFamily', 'requestId', 'upstreamRequestId', 'state', 'status', 'captureState', 'minDurationMs', 'maxDurationMs', 'usageSeen', 'provider', 'upstreamAccount', 'clientFamily', 'keyPrefix', 'category'] as const;
 export type Filters = Record<typeof filterNames[number] | 'days' | 'from' | 'to', string>;
 export function emptyFilters(): Filters { return Object.fromEntries([...filterNames, 'from', 'to'].map(key => [key, '']).concat([['days', '7']])) as Filters; }
 export function presetWindow(filters: Filters, days: string): Filters { return { ...filters, days, from: '', to: '' }; }
 export function readFilters(search: string): Filters {
   const params = new URLSearchParams(search), result = emptyFilters();
   for (const key of filterNames) result[key] = params.get('rq_' + key) || '';
+  if (!['direct', 'all'].includes(result.source)) result.source = '';
   if (['1', '7', '30'].includes(params.get('rq_days') || '')) result.days = params.get('rq_days')!;
   for (const key of ['from', 'to'] as const) { const raw = params.get('rq_' + key); if (raw && Number.isFinite(Date.parse(raw))) result[key] = new Date(raw).toISOString(); }
   return result;

@@ -168,3 +168,16 @@ test('the guide tables match the full reporting and action registries',async()=>
   assert.deepEqual(documented.sort(),tools.map(t=>t.name).filter(n=>!n.startsWith('read_request_')).sort());
  }finally{await f.close();}
 });
+
+test('request search and activity accept only the supported sources', async () => {
+ const f = await fixture(undefined, () => ({ items: [], requests: 0, points: [], states: [], models: [] }));
+ try {
+  for (const tool of ['search_requests', 'get_request_activity']) {
+   const window = { from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z' };
+   assert.equal((await call(f.client, tool, { ...window, source: 'private' })).isError, true);
+   await call(f.client, tool, { ...window, source: 'direct' });
+   assert.match(f.calls.at(-1)[1], /source=direct/);
+  }
+  assert.equal(f.calls.length, 2);
+ } finally { await f.close(); }
+});

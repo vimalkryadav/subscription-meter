@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.summaries;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import dev.subscriptionmeter.accounting.WorkClassifier;
 import dev.subscriptionmeter.deployment.DeploymentState;
 import java.io.IOException;
@@ -100,10 +101,10 @@ public class SessionSummarizer {
         // Sessions active since the scan start, with statistics over all of their requests.
         for (var row : jdbc.queryForList("""
                 SELECT member_id,client_session_id,MIN(started_at) AS first_at,MAX(started_at) AS last_at,COUNT(*) AS requests
-                FROM requests WHERE client_session_id IS NOT NULL AND (member_id,client_session_id) IN
-                  (SELECT DISTINCT member_id,client_session_id FROM requests WHERE client_session_id IS NOT NULL AND started_at>=?)
+                FROM requests WHERE %s AND client_session_id IS NOT NULL AND (member_id,client_session_id) IN
+                  (SELECT DISTINCT member_id,client_session_id FROM requests WHERE %s AND client_session_id IS NOT NULL AND started_at>=?)
                 GROUP BY member_id,client_session_id
-                """, Timestamp.from(from))) {
+                """.formatted(GATEWAY, GATEWAY), Timestamp.from(from))) {
             String member = (String) row.get("member_id"), session = (String) row.get("client_session_id");
             Object first = row.get("first_at"), last = row.get("last_at");
             int count = ((Number) row.get("requests")).intValue();
@@ -127,10 +128,10 @@ public class SessionSummarizer {
         // Claude Code resends the whole conversation, so it holds the session's history.
         var rows = jdbc.queryForList("""
             SELECT d.request_body,d.body_format,d.body_manifest,d.member_id FROM requests r JOIN request_details d ON d.request_id=r.id AND d.started_at=r.started_at
-            WHERE r.member_id=? AND r.client_session_id=? AND r.client_agent_id IS NULL AND r.path='/v1/messages'
+            WHERE r.%s AND r.member_id=? AND r.client_session_id=? AND r.client_agent_id IS NULL AND r.path='/v1/messages'
             AND r.started_at<=? AND (d.request_body IS NOT NULL OR d.body_format=2) AND COALESCE(d.body_chars,LENGTH(d.request_body))<=?
-            ORDER BY CASE WHEN LOWER(r.model) LIKE '%haiku%' THEN 1 ELSE 0 END, r.started_at DESC LIMIT 1
-            """, member, session, Timestamp.from(through), SessionDigest.MAX_BODY_CHARS);
+            ORDER BY CASE WHEN LOWER(r.model) LIKE '%%haiku%%' THEN 1 ELSE 0 END, r.started_at DESC LIMIT 1
+            """.formatted(GATEWAY), member, session, Timestamp.from(through), SessionDigest.MAX_BODY_CHARS);
         if (rows.isEmpty()) return null;
         var row = rows.getFirst();
         new dev.subscriptionmeter.audit.CaptureBlobStore(jdbc).resolve(row, "member_id");
@@ -138,8 +139,8 @@ public class SessionSummarizer {
         if (bodies.getFirst() == null) return null;
         var stats = jdbc.queryForMap("""
             SELECT COUNT(*) AS requests,SUM(CASE WHEN client_agent_id IS NOT NULL THEN 1 ELSE 0 END) AS agents,
-            MIN(started_at) AS first_at,MAX(started_at) AS last_at FROM requests WHERE member_id=? AND client_session_id=? AND started_at<=?
-            """, member, session, Timestamp.from(through));
+            MIN(started_at) AS first_at,MAX(started_at) AS last_at FROM requests WHERE %s AND member_id=? AND client_session_id=? AND started_at<=?
+            """.formatted(GATEWAY), member, session, Timestamp.from(through));
         return SessionDigest.build(bodies.getFirst(), DIGEST_CHARS)
                 .map(text -> "SESSION: " + stats.get("requests") + " requests (" + stats.get("agents") + " from sub-agents), "
                         + stats.get("first_at") + " to " + stats.get("last_at") + "\n" + text)

@@ -28,7 +28,39 @@ class RequestSearchTest {
     }
     void request(String id,Instant started,String model){jdbc.update("INSERT INTO requests(id,member_id,started_at,path,model,state,status_code,duration_ms,upstream_request_id,usage_seen) VALUES(?,'member',?,'/v1/messages',?,'complete',200,120,'provider-id',TRUE)",id,Timestamp.from(started),model);}
     dev.subscriptionmeter.domain.RequestQuery.Page page(String cursor,int limit,String model){return page(cursor,limit,model,"");}
-    dev.subscriptionmeter.domain.RequestQuery.Page page(String cursor,int limit,String model,String family){return controller.search(time.minusSeconds(1),time.plusSeconds(60),"",model,"","","",null,"",null,null,null,"","","","","",family,limit,cursor,new MockHttpServletResponse());}
+    dev.subscriptionmeter.domain.RequestQuery.Page page(String cursor,int limit,String model,String family){return controller.search(time.minusSeconds(1),time.plusSeconds(60),"",model,"","","",null,"",null,null,null,"","","","","",family,"gateway",limit,cursor,new MockHttpServletResponse());}
+    @Test void directRequestsAreOptInAndNeverGatewayActivity() {
+        request("direct",time,"paid");
+        jdbc.update("UPDATE requests SET path='/api/v1/responses',input_tokens=9999 WHERE id='direct'");
+        jdbc.update("INSERT INTO broker_calls(id,created_at,member_id,state,cost_usd) VALUES('provider-id',CURRENT_TIMESTAMP,'member','settled',0.000123)");
+        assertThat(page("",25,"").items()).isEmpty();
+        assertThat(activity("","","","").requests()).isZero();
+        var since=time.minusSeconds(1);
+        assertThat(new dev.subscriptionmeter.persistence.JdbcAnalyticsReader(jdbc).summarize(since)).isEmpty();
+        assertThat(new dev.subscriptionmeter.persistence.JdbcMetricsReader(jdbc).read(since,time.plusSeconds(60),60,"all").traffic()).isEmpty();
+        assertThat(new dev.subscriptionmeter.audit.JdbcAuditStore(jdbc).list(since,"",25,0)).isEmpty();
+        var members=new dev.subscriptionmeter.persistence.JdbcMemberRepository(jdbc);
+        assertThat(members.keyReport("member",since).getFirst().lastUsedAt()).isNull();
+        assertThat(members.keyActivity(since).get("member").getFirst().requests()).isZero();
+        assertThat(members.gatewayKeyUsage("member",since)).isEmpty();
+        var row=controller.summary("direct",new MockHttpServletResponse());
+        assertThat((java.math.BigDecimal) row.get("actual_cost_usd")).isEqualByComparingTo("0.000123");
+        request("gateway",time,"other");
+        assertThat(source("direct").items()).extracting(r->r.get("id")).containsExactly("direct");
+        assertThat(source("all").items()).hasSize(2);
+        assertThatThrownBy(()->source("typo")).hasMessageContaining("400");
+        var totals=controller.activity(since,time.plusSeconds(60),"","","","", "",null,"",null,null,null,"","","","","","","direct",new MockHttpServletResponse());
+        assertThat(totals.tokens()).isEqualTo(9999);
+        assertThat(totals.models()).extracting("value").containsExactly("paid");
+        jdbc.update("UPDATE requests SET state='interrupted',usage_seen=FALSE WHERE id='direct'");
+        var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+        var reconcile=new dev.subscriptionmeter.reconcile.UsageReconciler(jdbc,tx);
+        assertThat(reconcile.inspect("direct").derivation().found()).isFalse();
+        assertThat(reconcile.apply("direct").derivation().found()).isFalse();
+    }
+    dev.subscriptionmeter.domain.RequestQuery.Page source(String source) {
+        return controller.search(time.minusSeconds(1),time.plusSeconds(60),"","","","","",null,"",null,null,null,"","","","","","",source,25,"",new MockHttpServletResponse());
+    }
     @Test void cursorOrderRemainsStableAndRejectsDifferentFilters(){
         request("a",time,"model");request("b",time,"model");request("c",time,"model");
         var first=page("",2,"");assertThat(first.items()).extracting(r->r.get("id")).containsExactly("c","b");assertThat(first.nextCursor()).isNotNull();
@@ -69,7 +101,7 @@ class RequestSearchTest {
         assertThatThrownBy(()->activity("","","nonsense","")).hasMessageContaining("400");
     }
     private RequestSearchController.Activity activity(String model,String state,String capture,String category){
-        return controller.activity(time.minusSeconds(1),time.plusSeconds(60),"",model,"","",state,null,capture,null,null,null,"","","","",category,"",new MockHttpServletResponse());
+        return controller.activity(time.minusSeconds(1),time.plusSeconds(60),"",model,"","",state,null,capture,null,null,null,"","","","",category,"","gateway",new MockHttpServletResponse());
     }
     @Test void legacyTimestampMismatchAndBoundedEventExportRemainReadable() throws Exception {
         request("a",time,"model");Instant captureTime=time.minusMillis(3);
@@ -86,16 +118,16 @@ class RequestSearchTest {
     @Test void absentCaptureHasHonestUnavailableOrExpiredState(){
         request("new",time,"model");assertThat(page("",25,"").items().getFirst().get("capture_status")).isEqualTo("unavailable");
         Instant old=time.minusSeconds(40L*86400);request("old",old,"model");
-        var result=controller.search(old.minusSeconds(1),old.plusSeconds(1),"","","","","",null,"expired",null,null,null,"","","","","","",25,"",new MockHttpServletResponse());
+        var result=controller.search(old.minusSeconds(1),old.plusSeconds(1),"","","","","",null,"expired",null,null,null,"","","","","","","gateway",25,"",new MockHttpServletResponse());
         assertThat(result.items()).hasSize(1);assertThat(result.items().getFirst().get("capture_status")).isEqualTo("expired");
     }
     @Test void keepForeverOnlyMarksRowsFromBeforeTheDeletionCutoffAsExpired(){
         var forever=new RequestSearchController(new JdbcRequestQuery(jdbc,0,"2026-11-19T00:00:00Z"));
         Instant deleted=Instant.parse("2026-11-18T12:00:00Z"), kept=Instant.parse("2026-11-20T12:00:00Z");
         request("deleted",deleted,"model");request("kept",kept,"model");
-        var before=forever.search(deleted.minusSeconds(1),deleted.plusSeconds(1),"","","","","",null,"",null,null,null,"","","","","","",25,"",new MockHttpServletResponse());
+        var before=forever.search(deleted.minusSeconds(1),deleted.plusSeconds(1),"","","","","",null,"",null,null,null,"","","","","","","gateway",25,"",new MockHttpServletResponse());
         assertThat(before.items().getFirst().get("capture_status")).isEqualTo("expired");
-        var after=forever.search(kept.minusSeconds(1),kept.plusSeconds(1),"","","","","",null,"",null,null,null,"","","","","","",25,"",new MockHttpServletResponse());
+        var after=forever.search(kept.minusSeconds(1),kept.plusSeconds(1),"","","","","",null,"",null,null,null,"","","","","","","gateway",25,"",new MockHttpServletResponse());
         assertThat(after.items().getFirst().get("capture_status")).isEqualTo("unavailable");
     }
     @Test void incompleteResponsesNeverLookLikeCompleteCapturesAndFilterMatchesDetails(){
@@ -105,7 +137,7 @@ class RequestSearchTest {
             jdbc.update("INSERT INTO request_details(request_id,started_at,member_id,upstream_mode,method,path,capture_state) VALUES(?,?,'member','subscription','POST','/v1/messages',?)",state,Timestamp.from(time),state);
             assertThat(query.detail(state).orElseThrow().get("capture_status")).as(state).isEqualTo("incomplete");
         }
-        var page=controller.search(time.minusSeconds(1),time.plusSeconds(1),"","","","","",null,"incomplete",null,null,null,"","","","","","",25,"",new MockHttpServletResponse());
+        var page=controller.search(time.minusSeconds(1),time.plusSeconds(1),"","","","","",null,"incomplete",null,null,null,"","","","","","","gateway",25,"",new MockHttpServletResponse());
         assertThat(page.items()).hasSize(5).allSatisfy(row->assertThat(row.get("capture_status")).isEqualTo("incomplete"));
         request("provider-error",time,"model");
         jdbc.update("INSERT INTO request_details(request_id,started_at,member_id,upstream_mode,method,path,capture_state,upstream_headers_ms,error_type) VALUES('provider-error',?,'member','subscription','POST','/v1/messages','upstream_error',1,'')",Timestamp.from(time));

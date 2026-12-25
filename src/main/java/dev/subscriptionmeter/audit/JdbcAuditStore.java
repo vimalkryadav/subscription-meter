@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.audit;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -43,8 +44,8 @@ public class JdbcAuditStore implements AuditStore {
         return jdbc.queryForList("""
             SELECT r.*,m.name,d.capture_state,d.event_count,d.response_bytes,d.truncated,d.upstream_mode
             FROM requests r JOIN members m ON m.id=r.member_id LEFT JOIN request_details d ON d.request_id=r.id
-            WHERE r.started_at>=? AND (?='' OR r.member_id=?) ORDER BY r.started_at DESC,r.id LIMIT ? OFFSET ?
-            """, Timestamp.from(since), memberId, memberId, limit, offset);
+            WHERE r.%s AND r.started_at>=? AND (?='' OR r.member_id=?) ORDER BY r.started_at DESC,r.id LIMIT ? OFFSET ?
+            """.formatted(GATEWAY), Timestamp.from(since), memberId, memberId, limit, offset);
     }
     public Optional<Map<String,Object>> detail(String id) {
         var rows = jdbc.queryForList("""

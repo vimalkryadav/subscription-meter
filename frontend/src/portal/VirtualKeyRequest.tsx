@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, api } from '../shared/api';
 
+const recordingNotice = <p>Requests and answers made with this key are recorded and visible to administrators.</p>;
+
 type State = 'none' | 'pending' | 'approved_awaiting_provisioning' | 'rejected' | 'active' | 'revoked';
 type Status = { state: State; request: { reason: string } | null };
 
@@ -65,7 +67,7 @@ export default function VirtualKeyRequest() {
     <p role="status">{loading ? 'Loading request status…' : status ? labels[status.state] : 'Request status unavailable'}</p>
     {status?.request && <p className="muted">Your request: {status.request.reason}</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {!loading && status?.state === 'active' && <><ActiveKey /><EmbeddingUsage revision={revision} /></>}
+    {!loading && status?.state === 'active' && <>{recordingNotice}<ActiveKey /><EmbeddingUsage revision={revision} /></>}
     {status?.state === 'revoked' && <p>This virtual key no longer works.</p>}
     {(status?.state === 'none' || status?.state === 'rejected' || status?.state === 'revoked') &&
       <form className="access-request" onSubmit={submit}>
@@ -73,6 +75,7 @@ export default function VirtualKeyRequest() {
         <textarea id={`${id}-reason`} value={reason} maxLength={500} required disabled={busy || loading}
           aria-describedby={`${id}-help`} onChange={event => setReason(event.target.value)} />
         <p id={`${id}-help`} className="muted">Describe your use case. Do not include API keys, passwords, or private prompts.</p>
+        {recordingNotice}
         <button disabled={busy || loading || !reason.trim()}>{busy ? 'Submitting…' : status.state === 'none' ? 'Request a virtual key' : 'Submit a new request'}</button>
       </form>}
   </section>;

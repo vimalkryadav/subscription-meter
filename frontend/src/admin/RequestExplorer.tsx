@@ -17,7 +17,7 @@ interface Facet { value: string; requests: number }
 interface Activity { from: string; to: string; stepSeconds: number; requests: number; failed: number; pending: number; tokens: number; averageDurationMs: number | null; points: { time: string; completed: number; failed: number; pending: number }[]; states: Facet[]; models: Facet[] }
 type Field = keyof Filters;
 const labels: Partial<Record<Field, string>> = {
-  memberId: 'Member', model: 'Model', modelFamily: 'Model family', requestId: 'Request ID', upstreamRequestId: 'Upstream request ID', state: 'Outcome', status: 'HTTP status',
+  source: 'Source', memberId: 'Member', model: 'Model', modelFamily: 'Model family', requestId: 'Request ID', upstreamRequestId: 'Upstream request ID', state: 'Outcome', status: 'HTTP status',
   captureState: 'Capture', minDurationMs: 'At least (ms)', maxDurationMs: 'At most (ms)', usageSeen: 'Usage reported', provider: 'Provider', upstreamAccount: 'Account',
   clientFamily: 'Client family', keyPrefix: 'Key prefix', category: 'Category', from: 'From', to: 'Until',
 };
@@ -75,7 +75,8 @@ export default function RequestExplorer() {
   }, []);
   const chipValue = (key: Field) => key === 'memberId' ? people.find(p => p.value === filters[key])?.label ?? filters[key] : key === 'upstreamAccount' ? accountName(filters[key])
     : key === 'from' || key === 'to' ? date(filters[key]) : key === 'usageSeen' ? (filters[key] === 'true' ? 'yes' : 'no') : words(filters[key]);
-  const active = (Object.keys(labels) as Field[]).filter(key => filters[key].trim());
+  // The Source switch already shows its own choice.
+  const active = (Object.keys(labels) as Field[]).filter(key => key !== 'source' && filters[key].trim());
   const rows = result.data?.items ?? [], at = rows.findIndex(row => row.id === detail);
   const slowest = Math.max(1, ...rows.map(row => Number(row.duration_ms) || 0));
   const custom = Boolean(filters.from || filters.to);
@@ -91,6 +92,10 @@ export default function RequestExplorer() {
     {view === 'usage' && <MemberUsage days={filters.days} />}
     {view === 'access' && <GatewayAccess days={filters.days} inspect={inspect} />}
     {listed && <>
+      <div className="cu-bar"><strong>Source</strong>
+        <Segments label="Source" value={filters.source || 'gateway'} onChange={value => change('source', value === 'gateway' ? '' : value)}
+          values={[{ value: 'gateway', label: 'Gateway' }, { value: 'direct', label: 'Direct API' }, { value: 'all', label: 'All' }]} />
+      </div>
       <div className="rq-filters">
         <Select label="Member" value={filters.memberId} onChange={value => change('memberId', value)} items={choices('All members', people, filters.memberId)} />
         <Select label="Model" value={filters.model} onChange={value => change('model', value)} items={choices('All models', (activity.data?.models ?? []).map(m => ({ value: m.value, label: m.value + ' (' + short(m.requests) + ')' })), filters.model)} />
@@ -114,10 +119,11 @@ export default function RequestExplorer() {
       <InvestigationRegion loading={result.loading}>{result.data && <>
         <div className="rq-list" aria-busy={result.loading}><Table paginate={false} label="Requests" headings={['Request', 'Outcome', 'Account', 'Tokens', 'Time taken']} empty={!rows.length}>{rows.map(row => {
           const id = text(row.id), tokens = ['input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].reduce((sum, key) => sum + (Number(row[key]) || 0), 0);
+          const direct = text(row.path).startsWith('/api/v1/');
           return <tr key={id} className={id === detail ? 'rq-open' : undefined} onClick={event => { if (!(event.target as HTMLElement).closest('button') && !getSelection()?.toString()) inspect(id); }}>
             <td><button className="cu-link rq-name" onClick={() => inspect(id)} aria-label={'Inspect request ' + id + ' from ' + text(row.name)}>{text(row.name)}</button><span className="cu-muted">{text(row.model)}<br />{date(row.started_at)}</span></td>
             <td><Outcome row={row} />{row.capture_status !== 'available' && <span className="cu-badge" title={captureMessages[String(row.capture_status)]}>Capture {text(row.capture_status)}</span>}</td>
-            <td>{accountName(row.upstream_account)}</td>
+            <td>{direct ? <>Paid API <span className="cu-badge">Direct API</span></> : accountName(row.upstream_account)}</td>
             <td>{row.usage_seen === false ? <span className="cu-muted">Not reported</span> : <Figure value={tokens} />}</td>
             <td>{duration(row.duration_ms)}<span className="rq-meter" aria-hidden="true"><i style={{ width: 100 * (Number(row.duration_ms) || 0) / slowest + '%' }} /></span></td></tr>;
         })}</Table></div>
@@ -148,7 +154,7 @@ function ActivityPanel({ data, state, choose }: { data: Activity; state: string;
 }
 function MemberUsage({ days }: { days: string }) {
   const analytics = useResource<{ rows: Row[] }>('/admin/analytics?days=' + days);
-  return <Panel title="Usage by member and model"><p className="cu-muted">Last {days} days. Request filters and custom dates don’t apply here.</p><Notice error>{analytics.error}</Notice>{analytics.loading ? <Loading /> : analytics.data && <Table headings={['Member / model', 'State', 'Requests', 'Input', 'Output', 'Cache write', 'Cache read']} empty={!analytics.data.rows.length}>{analytics.data.rows.map((row, i) => <tr key={i}><td>{text(row.name)} / {text(row.model)}</td><td>{text(row.state)}</td>{['requests', 'input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].map(key => <td key={key}>{figure(row[key])}</td>)}</tr>)}</Table>}</Panel>;
+  return <Panel title="Usage by member and model"><p className="cu-muted">Gateway traffic over the last {days} days. Request filters and custom dates don’t apply here.</p><Notice error>{analytics.error}</Notice>{analytics.loading ? <Loading /> : analytics.data && <Table headings={['Member / model', 'State', 'Requests', 'Input', 'Output', 'Cache write', 'Cache read']} empty={!analytics.data.rows.length}>{analytics.data.rows.map((row, i) => <tr key={i}><td>{text(row.name)} / {text(row.model)}</td><td>{text(row.state)}</td>{['requests', 'input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].map(key => <td key={key}>{figure(row[key])}</td>)}</tr>)}</Table>}</Panel>;
 }
 function GatewayAccess({ days, inspect }: { days: string; inspect: (id: string) => void }) {
   const access = useResource<Row[]>('/admin/access?days=' + days);

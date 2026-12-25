@@ -32,7 +32,7 @@ public class RequestSearchController {
             @RequestParam(defaultValue="") String provider,@RequestParam(defaultValue="") String upstreamAccount,
             @RequestParam(defaultValue="") String clientFamily,@RequestParam(defaultValue="") String keyPrefix,
             @RequestParam(defaultValue="") String category,
-            @RequestParam(defaultValue="") String modelFamily,
+            @RequestParam(defaultValue="") String modelFamily,@RequestParam(defaultValue="gateway") String source,
             @RequestParam(defaultValue="50") int limit,@RequestParam(defaultValue="") String cursor,
             HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store");
@@ -49,7 +49,7 @@ public class RequestSearchController {
         if(to==null||to.isAfter(asOf))to=asOf;
         if(from==null)from=to.minus(1,ChronoUnit.DAYS);
         if(limit<1||limit>100)throw bad("Invalid page size");
-        Filter filter=filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
+        Filter filter=filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily,source);
         String fingerprint=fingerprint(filter);
         if(parts!=null&&(!parts[5].equals(fingerprint)||position.startedAt().isBefore(from)
                 ||!position.startedAt().isBefore(to)||position.id().length()>36))throw bad("Cursor does not match filters");
@@ -63,7 +63,8 @@ public class RequestSearchController {
 
     private static Filter filter(Instant from,Instant to,String memberId,String model,String requestId,String upstreamRequestId,String state,Integer status,
             String captureState,Long minDurationMs,Long maxDurationMs,Boolean usageSeen,String provider,String upstreamAccount,String clientFamily,
-            String keyPrefix,String category,String modelFamily){
+            String keyPrefix,String category,String modelFamily,String source){
+        if(!Set.of("gateway","direct","all").contains(source))throw bad("Invalid source");
         if(!from.isBefore(to)||Duration.between(from,to).compareTo(Duration.ofDays(365))>0)
             throw bad("Invalid time window");
         for(String value:List.of(memberId,model,requestId,upstreamRequestId,state,captureState,provider,upstreamAccount,clientFamily,keyPrefix,category))
@@ -74,7 +75,7 @@ public class RequestSearchController {
         if(!Set.of("","pending","available","incomplete","truncated","error","expired","unavailable").contains(captureState))throw bad("Invalid capture state");
         if(!Set.of("","anthropic","openai").contains(provider))throw bad("Invalid provider");
         if(!Set.of("","fable").contains(modelFamily))throw bad("Invalid model family");
-        return new Filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
+        return new Filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily,source);
     }
 
     public record Point(Instant time,long completed,long failed,long pending) {}
@@ -92,9 +93,9 @@ public class RequestSearchController {
             @RequestParam(required=false) Long maxDurationMs,@RequestParam(required=false) Boolean usageSeen,
             @RequestParam(defaultValue="") String provider,@RequestParam(defaultValue="") String upstreamAccount,
             @RequestParam(defaultValue="") String clientFamily,@RequestParam(defaultValue="") String keyPrefix,
-            @RequestParam(defaultValue="") String category,@RequestParam(defaultValue="") String modelFamily,HttpServletResponse response) {
+            @RequestParam(defaultValue="") String category,@RequestParam(defaultValue="") String modelFamily,@RequestParam(defaultValue="gateway") String source,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store");
-        var filter=filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily);
+        var filter=filter(from,to,memberId,model,requestId,upstreamRequestId,state,status,captureState,minDurationMs,maxDurationMs,usageSeen,provider,upstreamAccount,clientFamily,keyPrefix,category,modelFamily,source);
         long seconds=Duration.between(from,to).toSeconds();
         int step=java.util.stream.IntStream.of(60,300,900,3600,14400,86400).filter(size->seconds/size<=100).findFirst().orElse(604800);
         var states=new HashMap<String,Long>();var models=new HashMap<String,Long>();var points=new TreeMap<Long,long[]>();

@@ -582,11 +582,22 @@ const filterColumns = {
   keyPrefix: 'member_key_prefix',
   category: 'work_category',
 };
+// Keep paid fixtures out of all gateway reports.
+const directRows = requests.filter(r => r.state === 'complete').slice(0, 3).map((r, i) => ({
+  ...r, id: 'direct-' + i, started_at: ago((i + 1) / 100), path: '/api/v1/responses',
+  provider: 'openai', model: 'gpt-6-luna', upstream_account: 'broker', client_family: 'direct-api',
+  gateway_key_id: null, member_key_prefix: null, upstream_request_id: 'broker-' + i, work_category: 'unknown',
+  capture_status: 'available', event_count: 0, actual_cost_usd: 0.000125,
+}));
+const investigations = [...requests, ...directRows].sort((a, b) => b.started_at.localeCompare(a.started_at));
 function search(q) {
+  const source = q.source || 'gateway';
+  if (!['gateway', 'direct', 'all'].includes(source)) throw Object.assign(new Error('Invalid source'), { status: 400 });
   const from = q.from || ago(q.days || 7),
     to = q.to || iso(Date.now());
-  const rows = requests.filter(
+  const rows = investigations.filter(
     (r) =>
+      (source === 'all' || (source === 'direct') === r.path.startsWith('/api/v1/')) &&
       r.started_at >= from &&
       r.started_at < to &&
       Object.entries(filterColumns).every(([key, column]) => !q[key] || String(r[column]) === q[key]) &&
@@ -638,17 +649,18 @@ get('/admin/access', ({ q }) =>
     })),
 );
 function capture(id) {
-  const { work_category, ...r } = find(requests, id);
+  const { work_category, ...r } = find(investigations, id);
   const [, prompt, text] = tasks[Number(r.member_id.slice(1)) % tasks.length];
   const error = r.status_code >= 400;
-  const request_body = JSON.stringify({
+  const direct = r.client_family === 'direct-api';
+  const request_body = JSON.stringify(direct ? { model: r.model, instructions: 'Be concise.', input: prompt } : {
     model: r.model,
     messages: [{ role: 'user', content: prompt }],
     stream: true,
     max_tokens: 4096,
   });
   const response_body = JSON.stringify(
-    error
+    direct ? { output: [{ type: 'message', content: [{ type: 'output_text', text }] }] } : error
       ? { type: 'error', error: { type: 'rate_limit_error', message: 'Too many requests' } }
       : { type: 'message', role: 'assistant', content: [{ type: 'text', text }], usage: JSON.parse(r.usage_components) },
   );
@@ -682,7 +694,7 @@ function capture(id) {
   return {
     summary,
     detail: { ...summary, request_body, response_body, request_headers: headers, response_headers },
-    events,
+    events: direct ? [] : events,
   };
 }
 get('/admin/request-search/:requestId/summary', ({ requestId }) => {

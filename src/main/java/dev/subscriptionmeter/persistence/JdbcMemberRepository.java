@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.persistence;
 
+import static dev.subscriptionmeter.domain.RequestSource.GATEWAY;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import dev.subscriptionmeter.domain.*;
 import java.sql.ResultSet;
@@ -107,17 +108,17 @@ public class JdbcMemberRepository implements MemberRepository {
     public List<KeyReport> keyReport(String memberId,Instant since) {
         // Keep the sums bounded to the reporting window. Last use also includes older traffic.
         return jdbc.query("SELECT k.*,u.requests,u.input_tokens,u.output_tokens," + """
-                GREATEST((SELECT MAX(r.started_at) FROM requests r WHERE r.member_id=? AND r.gateway_key_id=k.id),
+                GREATEST((SELECT MAX(r.started_at) FROM requests r WHERE r.%s AND r.member_id=? AND r.gateway_key_id=k.id),
                          CASE WHEN k.legacy THEN (SELECT MAX(r.started_at) FROM requests r
-                                                  WHERE r.member_id=? AND r.gateway_key_id IS NULL) END) AS last_used
+                                                  WHERE r.%s AND r.member_id=? AND r.gateway_key_id IS NULL) END) AS last_used
                 FROM (
-                """+KEY_METADATA+"""
+                """.formatted(GATEWAY, GATEWAY)+KEY_METADATA+"""
                 ) k LEFT JOIN (
                     SELECT COALESCE(gateway_key_id,member_id) AS key_id,COUNT(*) AS requests,
                            SUM(input_tokens) AS input_tokens,SUM(output_tokens) AS output_tokens
-                      FROM requests WHERE member_id=? AND started_at>=? GROUP BY COALESCE(gateway_key_id,member_id)
+                      FROM requests WHERE %s AND member_id=? AND started_at>=? GROUP BY COALESCE(gateway_key_id,member_id)
                 ) u ON u.key_id=k.id
-                """+KEY_ORDER,(rs,row)->{
+                """.formatted(GATEWAY)+KEY_ORDER,(rs,row)->{
                     Timestamp last=rs.getTimestamp("last_used");
                     return new KeyReport(key(rs,row),rs.getTimestamp("created_at").toInstant(),last==null?null:last.toInstant(),
                             rs.getLong("requests"),rs.getLong("input_tokens"),rs.getLong("output_tokens"));
@@ -132,8 +133,8 @@ public class JdbcMemberRepository implements MemberRepository {
         jdbc.query("""
                 SELECT COALESCE(gateway_key_id,member_id) AS key_id,MAX(started_at) AS last_used,COUNT(*) AS requests,
                        SUM(input_tokens+output_tokens+cache_creation_input_tokens+cache_read_input_tokens) AS tokens
-                  FROM requests WHERE started_at>=? GROUP BY COALESCE(gateway_key_id,member_id)
-                """,rs->{ used.put(rs.getString("key_id"),new Use(rs.getTimestamp("last_used").toInstant(),rs.getLong("requests"),rs.getLong("tokens"))); },Timestamp.from(since));
+                  FROM requests WHERE %s AND started_at>=? GROUP BY COALESCE(gateway_key_id,member_id)
+                """.formatted(GATEWAY),rs->{ used.put(rs.getString("key_id"),new Use(rs.getTimestamp("last_used").toInstant(),rs.getLong("requests"),rs.getLong("tokens"))); },Timestamp.from(since));
         var result=new LinkedHashMap<String,List<KeyActivity>>();
         for(String member:jdbc.queryForList("SELECT id FROM members ORDER BY name,id",String.class))
             result.put(member,gatewayKeys(member).stream().map(key->{
@@ -145,8 +146,8 @@ public class JdbcMemberRepository implements MemberRepository {
     public List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since) {
         return jdbc.query("""
                 SELECT gateway_key_id, COUNT(*), SUM(input_tokens), SUM(output_tokens)
-                FROM requests WHERE member_id=? AND started_at>=? GROUP BY gateway_key_id
-                """, (rs, row) -> new GatewayKeyUsage(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)),
+                FROM requests WHERE %s AND member_id=? AND started_at>=? GROUP BY gateway_key_id
+                """.formatted(GATEWAY), (rs, row) -> new GatewayKeyUsage(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)),
                 memberId, Timestamp.from(since));
     }
     public Optional<GatewayKey> addGatewayKey(String memberId, String id, String label, String prefix, String hash) {

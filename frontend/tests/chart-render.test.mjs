@@ -80,3 +80,17 @@ test('charts expose a data alternative before responsive measurement', async (t)
     assert.doesNotMatch(html, /NaN|Infinity|undefined/, title);
   }
 });
+
+test('Requests renders the URL source and distinguishes broker costs from gateway estimates', async t => {
+  globalThis.location = new URL('https://example.invalid/manage?rq_source=direct#/requests');
+  t.after(() => { delete globalThis.location; });
+  const { default: Explorer } = await renderModule(t, 'src/admin/RequestExplorer.tsx');
+  const list = renderToStaticMarkup(createElement(Explorer));
+  assert.match(list, /aria-label="Source"/);
+  assert.match(list, /aria-pressed="true">Direct API/);
+  assert.doesNotMatch(list, /Remove filter Source/); // the switch already shows it
+  const { Summary } = await renderModule(t, 'src/admin/RequestDetail.tsx');
+  const summary = path => renderToStaticMarkup(createElement(Summary, { data: { path, actual_cost_usd: 0.000123 } }));
+  assert.match(summary('/api/v1/responses'), /Actual cost.*\$0\.000123.*Paid API.*Broker call ID/);
+  assert.doesNotMatch(summary('/v1/messages'), /Actual cost|Broker call ID/);
+});

@@ -71,3 +71,13 @@ test('table paging preserves all rows and clamps when a filtered result shrinks'
   assert.deepEqual(pageWindow(11, 3, 10), { page: 1, pages: 2, start: 10, end: 11 });
   assert.deepEqual(pageWindow(10, 1, 10), { page: 0, pages: 1, start: 0, end: 10 });
 });
+
+test('request source travels from the URL to list and activity, with gateway as the default', async () => {
+  const { activityParams } = await import('../src/admin/search.ts');
+  for (const source of ['all', 'direct', 'gateway', 'invalid']) {
+    const filters = readFilters('?rq_source=' + source);
+    for (const params of [searchParams, activityParams])
+      assert.equal(params(filters, searchWindow(filters)).get('source') ?? 'gateway', source === 'invalid' ? 'gateway' : source);
+  }
+  assert.equal(emptyFilters().source, '');
+});
