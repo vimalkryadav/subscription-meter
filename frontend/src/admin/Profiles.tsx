@@ -10,12 +10,12 @@ interface KeyRef { memberId: string; keyId: string }
 interface Limits { rpm: number | null; concurrency: number | null }
 interface Policy extends Limits {
   name: string; description: string; accountMode: string; allowedDeployments: string[];
-  paidFallbackEnabled: boolean; paidWeeklyBudgetUsd: number | null;
+  paidFallbackEnabled: boolean; paidWeeklyBudgetUsd: number | null; scriptDeployment: string | null;
 }
 export interface Profile extends Policy { id: string; keys: KeyRef[]; spentUsd: number; archivedAt: string | null }
 interface Deployment { id: string; name: string; kind: string; enabled: boolean }
 const initial: Policy = { name: '', description: '', rpm: 120, concurrency: 10, accountMode: 'rotate',
-  allowedDeployments: [], paidFallbackEnabled: false, paidWeeklyBudgetUsd: 100 };
+  allowedDeployments: [], paidFallbackEnabled: false, paidWeeklyBudgetUsd: 100, scriptDeployment: 'codex-primary' };
 export const limits = (p: Limits) => (p.rpm == null ? 'No RPM limit' : p.rpm + ' RPM') + ' · '
   + (p.concurrency == null ? 'No concurrency limit' : p.concurrency + ' concurrent');
 
@@ -46,6 +46,7 @@ export default function Profiles({ item }: { item: string }) {
       <div className="cu-split"><h2>{p.name}</h2><a href={link('keys', p.id)} aria-label={short(p.keys.length) + ' keys on ' + p.name}><Figure value={p.keys.length} /> {p.keys.length === 1 ? 'key' : 'keys'}</a></div>
       <p className="cu-muted">{p.description || 'No description'}</p>
       <dl className="cu-facts"><div><dt>Each key</dt><dd>{limits(p)}</dd></div><div><dt>Accounts · {p.accountMode === 'rotate' ? 'rotate' : 'in order'}</dt><dd>{p.allowedDeployments.map(id => names.get(id) ?? id).join(p.accountMode === 'rotate' ? ', ' : ' → ') || 'None'}</dd></div>
+        <div><dt>Script calls</dt><dd>{p.scriptDeployment ? names.get(p.scriptDeployment) ?? p.scriptDeployment : 'Off'}</dd></div>
         <div><dt>Paid fallback</dt><dd>{!p.paidFallbackEnabled ? 'Off' : money(p.spentUsd) + (p.paidWeeklyBudgetUsd == null ? ' this week · no cap' : ' of ' + money(p.paidWeeklyBudgetUsd) + ' this week')}</dd></div></dl>
       {p.paidFallbackEnabled && Boolean(p.paidWeeklyBudgetUsd) && <Meter percent={100 * p.spentUsd / p.paidWeeklyBudgetUsd!} tone={usageTone(100 * p.spentUsd / p.paidWeeklyBudgetUsd!)} />}
       <div className="cu-bar"><button disabled={mutation.busy} onClick={() => setEdit(p)}>Edit</button><button disabled={mutation.busy} onClick={() => void action(p, 'duplicate')}>Duplicate</button>
@@ -62,6 +63,8 @@ function Editor({ profile, close, saved }: { profile?: Profile; close: () => voi
   const accounts = form.allowedDeployments;
   const choices = routing.data?.deployments.filter(d => ['anthropic', 'codex'].includes(d.kind))
     .map(d => ({ value: d.id, label: d.name, note: d.enabled ? d.id : 'Disabled' })) ?? [];
+  const scripts = routing.data?.deployments.filter(d => d.kind === 'codex').map(d => ({ value: d.id, label: d.name + (d.enabled ? '' : ' (disabled)') })) ?? [];
+  if (form.scriptDeployment && !scripts.some(d => d.value === form.scriptDeployment)) scripts.push({ value: form.scriptDeployment, label: form.scriptDeployment + (routing.data ? ' (missing)' : '') });
   function move(index: number, by: number) {
     const next = [...accounts];
     next.splice(index + by, 0, ...next.splice(index, 1));
@@ -79,7 +82,7 @@ function Editor({ profile, close, saved }: { profile?: Profile; close: () => voi
     <Notice error>{routing.error || mutation.error}</Notice>
     <form onSubmit={async event => {
       event.preventDefault();
-      const body = Object.fromEntries(Object.keys(initial).map(k => [k, form[k as keyof Policy]]));
+      const body = { ...Object.fromEntries(Object.keys(initial).map(k => [k, form[k as keyof Policy]])), scriptDeployment: form.scriptDeployment ?? '' };
       try { await mutation.run(profile ? path + '/' + profile.id : path, profile ? 'PUT' : 'POST', body); saved(); close(); }
       catch { /* keep draft */ }
     }}>
@@ -96,6 +99,8 @@ function Editor({ profile, close, saved }: { profile?: Profile; close: () => voi
         <button type="button" disabled={i === accounts.length - 1} aria-label={'Move ' + id + ' down'} onClick={() => move(i, 1)}>↓</button>
         <button type="button" onClick={() => change({ allowedDeployments: accounts.filter(a => a !== id) })}>Remove</button>
       </div></li>)}</ol>
+      <Select label="Script calls" value={form.scriptDeployment ?? ''} onChange={value => change({ scriptDeployment: value || null })} items={[{ value: '', label: 'Off' }, ...scripts]} />
+      <p className="cu-muted">Claude refuses API calls that don’t come from Claude Code, such as Python scripts. This Codex account answers them instead, so the reply comes from GPT. Claude Code requests never use it.</p>
       <div className="cu-bar"><label><input type="checkbox" checked={form.paidFallbackEnabled} onChange={e => change({ paidFallbackEnabled: e.target.checked })} />Paid fallback</label>
         {form.paidFallbackEnabled && number('paidWeeklyBudgetUsd', 'Shared weekly budget (USD)')}</div>
       {!accounts.length && <p>No subscriptions selected. {form.paidFallbackEnabled ? 'Eligible requests will go straight to paid fallback.' : 'Requests will be refused.'}</p>}

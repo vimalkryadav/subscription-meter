@@ -87,6 +87,7 @@ const profiles = ['Default', 'Admin'].map((name, i) => ({
   rpm: i ? null : 120,
   concurrency: i ? null : 10,
   allowedDeployments: deployments.slice(0, 5).map((d) => d.id),
+  scriptDeployment: deployments.find((d) => d.kind === 'codex').id,
   accountMode: i ? 'in_order' : 'rotate',
   paidFallbackEnabled: !!i,
   paidWeeklyBudgetUsd: i ? 50 : null,

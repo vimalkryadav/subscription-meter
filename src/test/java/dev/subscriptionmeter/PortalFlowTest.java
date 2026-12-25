@@ -492,6 +492,17 @@ class PortalFlowTest {
             adminCall(admin,"PUT",url,input,400);
             input.put("allowedDeployments",List.of("claude-primary"));
             adminCall(admin,"PUT",url,input,200);
+            // Script calls: off until chosen, Codex only, kept when an older page omits it, cleared when empty.
+            assertThat(profile.path("scriptDeployment").isNull()).isTrue();
+            input.put("scriptDeployment","claude-primary");
+            adminCall(admin,"PUT",url,input,400);
+            input.put("scriptDeployment","codex-primary");
+            assertThat(json(adminCall(admin,"PUT",url,input,200)).path("scriptDeployment").asString()).isEqualTo("codex-primary");
+            input.remove("scriptDeployment");
+            assertThat(json(adminCall(admin,"PUT",url,input,200)).path("scriptDeployment").asString()).isEqualTo("codex-primary");
+            assertThat(dev.subscriptionmeter.routing.KeyProfiles.resolve(jdbc,id,id).scriptAccount()).isEqualTo("codex-primary");
+            input.put("scriptDeployment","");
+            assertThat(json(adminCall(admin,"PUT",url,input,200)).path("scriptDeployment").isNull()).isTrue();
             adminCall(admin,"PUT",path,Map.of("profileId",pid),204);
             // The profile lists keys of any member, not just managed ones, and only those assigned to it.
             adminCall(user,"GET",url+"/keys",null,403);

@@ -38,14 +38,16 @@ public class ProfilesController {
                         @NotNull List<@NotBlank @Size(max=40) String> allowedDeployments,
                         @NotNull @Pattern(regexp="in_order|rotate") String accountMode,
                         @NotNull Boolean paidFallbackEnabled,
-                        @PositiveOrZero @Digits(integer=12, fraction=6) BigDecimal paidWeeklyBudgetUsd) {}
+                        @PositiveOrZero @Digits(integer=12, fraction=6) BigDecimal paidWeeklyBudgetUsd,
+                        /** Empty turns script calls off; absent keeps the current choice. */
+                        @Size(max=40) String scriptDeployment) {}
     public record Key(@NotBlank String memberId, @NotBlank String keyId) {}
     public record Batch(@NotEmpty List<@NotNull @Valid Key> keys) {}
     public record Assignment(@NotBlank String profileId) {}
     public record Profile(String id, String name, String description, Integer rpm, Integer concurrency,
                           List<String> allowedDeployments, String accountMode, boolean paidFallbackEnabled,
                           BigDecimal paidWeeklyBudgetUsd, Instant archivedAt, String createdBy, Instant createdAt,
-                          String updatedBy, Instant updatedAt, List<Key> keys, BigDecimal spentUsd) {}
+                          String updatedBy, Instant updatedAt, List<Key> keys, BigDecimal spentUsd, String scriptDeployment) {}
 
     private String actor(HttpServletRequest request) {
         if (request.getAttribute(PortalAuthFilter.ACCOUNT) instanceof String id) return id;
@@ -70,7 +72,7 @@ public class ProfilesController {
                 accounts(id), r.getString("account_mode"), r.getBoolean("paid_fallback_enabled"), r.getBigDecimal("paid_weekly_budget_usd"),
                 r.getTimestamp("archived_at")==null ? null : r.getTimestamp("archived_at").toInstant(),
                 r.getString("created_by"), r.getTimestamp("created_at").toInstant(), r.getString("updated_by"),
-                r.getTimestamp("updated_at").toInstant(), keys(id), BrokerStore.profileSpent(jdbc, Instant.now(), id)), id)
+                r.getTimestamp("updated_at").toInstant(), keys(id), BrokerStore.profileSpent(jdbc, Instant.now(), id), r.getString("script_deployment_id")), id)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
@@ -139,7 +141,7 @@ public class ProfilesController {
         for (int i=2; !jdbc.queryForList("SELECT id FROM key_profiles WHERE name=?", name).isEmpty(); i++)
             name = base + " " + i;
         return save(null, new Input(name, p.description(), p.rpm(), p.concurrency(), p.allowedDeployments(),
-                p.accountMode(), p.paidFallbackEnabled(), p.paidWeeklyBudgetUsd()), id, request);
+                p.accountMode(), p.paidFallbackEnabled(), p.paidWeeklyBudgetUsd(), Objects.requireNonNullElse(p.scriptDeployment(), "")), id, request);
     }
 
     private Profile save(String id, Input input, String source, HttpServletRequest request) {
@@ -156,6 +158,11 @@ public class ProfilesController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a subscription deployment");
         }
         String description = Objects.requireNonNullElse(input.description(), "");
+        String currentScript = creating ? null : read(id).scriptDeployment();
+        String script = input.scriptDeployment() == null ? currentScript : input.scriptDeployment().isBlank() ? null : input.scriptDeployment();
+        if (script != null && !script.equals(currentScript) && !List.of("codex").equals(
+                jdbc.queryForList("SELECT kind FROM routing_deployments WHERE id=?", String.class, script)))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a Codex account for script calls");
         try {
             if (creating) jdbc.update("""
                     INSERT INTO key_profiles(id,name,description,rpm,concurrency,account_mode,paid_fallback_enabled,
@@ -167,6 +174,7 @@ public class ProfilesController {
                       paid_weekly_budget_usd=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?
                     """, input.name().strip(), description, input.rpm(), input.concurrency(), input.accountMode(),
                     input.paidFallbackEnabled(), input.paidWeeklyBudgetUsd(), by, id);
+            jdbc.update("UPDATE key_profiles SET script_deployment_id=? WHERE id=?", script, id);
         } catch (DuplicateKeyException e) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Profile name already exists");
         }
@@ -184,6 +192,7 @@ public class ProfilesController {
         details.put("allowedDeployments", allowed);
         details.put("paidFallbackEnabled", input.paidFallbackEnabled());
         details.put("paidWeeklyBudgetUsd", input.paidWeeklyBudgetUsd());
+        details.put("scriptDeployment", script);
         if (source != null) details.put("source", source);
         audit.record(request, source!=null ? "profile.duplicate" : creating ? "profile.create" : "profile.update", id, details);
         return read(id);

@@ -25,7 +25,7 @@ import tools.jackson.databind.JsonNode;
 @Component
 public class FallbackRouter {
     public static final String MEMBER = "x-meter-member", SESSION = "x-meter-session",
-            GATEWAY_KEY = "x-meter-gateway-key", PREFERRED_DEPLOYMENT = "x-meter-preferred-deployment";
+            GATEWAY_KEY = "x-meter-gateway-key", PREFERRED_DEPLOYMENT = "x-meter-preferred-deployment", CLIENT = "x-meter-client";
     private static final Logger LOG = LoggerFactory.getLogger(FallbackRouter.class);
     /**
      * Largest estimated input (tokens) ever sent to the paid API key. OpenAI bills a whole request above 272,000 input
@@ -211,6 +211,7 @@ public class FallbackRouter {
         var pending = new ArrayDeque<>(order);
         var deferred = new ArrayList<Deployment>();
         boolean rechecking = false;
+        String scriptAccount = null;
         while (!pending.isEmpty() || !deferred.isEmpty()) {
             if (!deferred.isEmpty() && (pending.isEmpty() || pending.peekFirst().broker())) {
                 for (int i = deferred.size() - 1; i >= 0; i--) pending.addFirst(deferred.get(i));
@@ -234,9 +235,23 @@ public class FallbackRouter {
                         assigned != null && !assigned.equals(d.id()) ? withoutThinking(body) : body, clientStreaming, s)
                     : attemptOpenAI(d, s, body, member, upstreamSession, gatewayKey);
             switch (o.kind()) {
-                case SUCCESS -> { if (!explicit) state.assign(sessionKey, d.id(), clock.get()); return o.reply(); }
+                case SUCCESS -> { if (!explicit && !d.id().equals(scriptAccount)) state.assign(sessionKey, d.id(), clock.get()); return o.reply(); }
                 case QUOTA -> { if (d.anthropic()) claudeRefusal = o.reply(); else lastFailure = o.reply(); }
-                case REFUSED -> { claudeRefusal = o.reply(); refused = true; }
+                case REFUSED -> {
+                    claudeRefusal = o.reply(); refused = true;
+                    // Only for clients that are not Claude Code: a brief refusal must not move normal work to another model.
+                    if (scriptAccount == null && profile != null && profile.scriptAccount() != null && !profile.accounts().contains(profile.scriptAccount())
+                            && "unknown".equals(headers.get(CLIENT))) {
+                        scriptAccount = profile.scriptAccount();
+                        var only = new KeyProfiles.Policy(profile.id(), List.of(scriptAccount), false, false, null);
+                        var script = RoutingPolicy.profileOrder(env.deployments(), request, only, signals, now).stream().filter(Deployment::codex).toList();
+                        // After the profile's own subscriptions, before the paid API.
+                        boolean paid = !pending.isEmpty() && pending.peekLast().broker();
+                        var broker = paid ? pending.removeLast() : null;
+                        pending.addAll(script);
+                        if (broker != null) pending.addLast(broker);
+                    }
+                }
                 case TRANSIENT -> { if (o.reply() != null) lastFailure = o.reply(); }
                 case CONTEXT -> {
                     if (o.reply() != null) lastFailure = o.reply();
