@@ -1365,7 +1365,7 @@ async function serveStatic(path, res) {
   if (file.startsWith('/') || !/^[\w./-]+$/.test(file) || file.split('/').includes('..')) return false;
   const source = admin
     ? resolve(build, 'admin/manage.html')
-    : file === 'assets/control-usage.svg'
+    : file === 'assets/vimal-code.svg'
       ? resolve(resources, 'static', file)
       : resolve(build, 'static', file);
   try {

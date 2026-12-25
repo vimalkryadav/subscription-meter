@@ -171,7 +171,7 @@ def origin(value):
 def configure_profile(home, url, token):
     url = origin(url)
     if not re.fullmatch(r'sm_[A-Za-z0-9_-]{16,200}', token):
-        raise ValueError('Enter your raw control-usage member key (sm_...), not an upstream credential.')
+        raise ValueError('Enter your raw vimal-code member key (sm_...), not an upstream credential.')
     profile = home / '.config/control-usage/claude'
     binary_dir = home / '.local/bin'
     # Do not change permissions on a shared user's existing bin directory.
@@ -293,7 +293,7 @@ def read_backup(path):
 def configure(home, url, token):
     url = origin(url)
     if not re.fullmatch(r'sm_[A-Za-z0-9_-]{16,200}', token):
-        raise ValueError('Enter your raw control-usage member key (sm_...), not an upstream credential.')
+        raise ValueError('Enter your raw vimal-code member key (sm_...), not an upstream credential.')
     with direct_files(home) as (settings, backup):
         data = read_settings(settings)
         # Retain the first pre-install settings across key rotations and URL changes.

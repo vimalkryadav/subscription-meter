@@ -77,12 +77,6 @@ main:focus {
   font-weight: 600;
   gap: 8px;
 }
-.logo i {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--s-claude), #9887ef);
-}
 .crumb {
   color: var(--fg-muted);
 }

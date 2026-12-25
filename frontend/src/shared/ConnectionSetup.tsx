@@ -45,8 +45,8 @@ export default function ConnectionSetup({ gateway }: { gateway: string }) {
     </details>}
     <details><summary>Inspect or download the installer</summary>
       <p>You can inspect the Python script before running it. Settings and the backup contain private credentials; do not share or commit them.</p>
-      <a className="cu-button" href={installerUrl} download="control-usage-setup.py">Download terminal setup</a>
-      <pre tabIndex={0}>{windows ? `py -3 "$env:USERPROFILE\\Downloads\\control-usage-setup.py" --url ${psQuote(origin)}` : `python3 ~/Downloads/control-usage-setup.py --url ${quote(origin)}`}</pre>
+      <a className="cu-button" href={installerUrl} download="vimal-code-setup.py">Download terminal setup</a>
+      <pre tabIndex={0}>{windows ? `py -3 "$env:USERPROFILE\\Downloads\\vimal-code-setup.py" --url ${psQuote(origin)}` : `python3 ~/Downloads/vimal-code-setup.py --url ${quote(origin)}`}</pre>
     </details>
   </div>;
 }

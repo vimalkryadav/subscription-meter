@@ -80,6 +80,10 @@ function Jump({ items }: { items: readonly Destination[] }) {
     </form>
   );
 }
+/** The page's own icon, so the header and the browser tab always show the same mark. */
+function Logo() {
+  return <img src={document.querySelector<HTMLLinkElement>('link[rel=icon]')?.href} width={26} height={26} alt="" />;
+}
 export function Header({
   username,
   busy,
@@ -117,8 +121,8 @@ export function Header({
       <header className="hdr">
         <div className="hdr-top">
           <a className="logo" href={destinations ? '/manage' : '/'}>
-            <i />
-            control-usage
+            <Logo />
+            vimal-code
           </a>
           <span className="crumb">
             / <b>{destinations ? 'Admin' : 'Member portal'}</b>

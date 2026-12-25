@@ -1,4 +1,4 @@
-// Control Usage Browser: connects this Chrome to your relay so your own agents can use the tabs you share.
+// vimal-code Browser: connects this Chrome to your relay so your own agents can use the tabs you share.
 // Only tabs in the "Agent" tab group are visible to agents; every command for any other tab is refused here.
 
 const PROTOCOL = 1;

@@ -1,4 +1,4 @@
-# control-usage administrator guide
+# vimal-code administrator guide
 
 This guide explains how to operate the deployed platform, investigate requests, interpret usage, manage access and use its MCP integration. It describes implemented behavior as of **13 November 2026**. It contains no credentials. Treat live dashboard timestamps and deployment manifests as the source for current state.
 
@@ -234,7 +234,7 @@ The member breakdown derives its start from the reported reset minus five hours 
 
 The account observation and gateway totals have different timestamps. Gateway totals may include newer requests than the provider reading. Complete, partial and missing usage counts make this visible; later audit processing may revise partial data. A provider reading of 0% can coexist with recorded tokens and is not proof that requests were free or consumed no allowance.
 
-The subscription may be used outside control-usage. Therefore outside usage and each member's percentage of the full allowance remain **Unknown**. A member's **gateway token share** is their reported tokens divided by all recorded members' reported tokens for that account and quota window. Token totals include input, output, cache creation and cache reads once. No weight is invented to imitate the provider's quota calculation.
+The subscription may be used outside vimal-code. Therefore outside usage and each member's percentage of the full allowance remain **Unknown**. A member's **gateway token share** is their reported tokens divided by all recorded members' reported tokens for that account and quota window. Token totals include input, output, cache creation and cache reads once. No weight is invented to imitate the provider's quota calculation.
 
 Example only: if the provider reports 60% account utilization and Alice has 25% of gateway tokens, do not claim Alice used 15% of the subscription. Outside activity, different model weighting and incomplete observations prevent that conclusion.
 

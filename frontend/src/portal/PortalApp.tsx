@@ -525,7 +525,7 @@ export default function PortalApp() {
           </section>
         )}
       </main>
-      <footer>control-usage · Team access to Claude Code</footer>
+      <footer>vimal-code · Team access to Claude Code</footer>
     </>
   );
 }

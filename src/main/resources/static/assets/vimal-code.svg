@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>vimal-code</title>
+  <!-- The tile keeps the pale C visible on light browser tabs. -->
+  <rect width="64" height="64" rx="14" fill="#0b1730"/>
+  <g transform="translate(6.400 6.400) scale(.8)">
+    <path fill="#4493f8" d="M2 8h15l8.200 26.300L18 56z"/>
+    <path fill="#e6f0ff" d="M34 8h28l-4 12H44l-8 24h14l-4 12H18z"/>
+  </g>
+</svg>

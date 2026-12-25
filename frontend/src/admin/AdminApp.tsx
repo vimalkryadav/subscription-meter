@@ -212,7 +212,7 @@ export default function AdminApp() {
     };
   }, []);
   useEffect(() => {
-    document.title = destinations.find(([id]) => id === page)?.[1] + ' · control-usage';
+    document.title = destinations.find(([id]) => id === page)?.[1] + ' · vimal-code';
     document.getElementById('admin-content')?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, [page]);

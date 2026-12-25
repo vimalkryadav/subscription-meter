@@ -28,7 +28,7 @@ const PLAYWRIGHT_CONFIG = (outputDir: string) => ({
 const OWN_TOOLS: Tool[] = [
   {
     name: 'browser_list',
-    description: 'List the Chrome browsers (laptops) connected for you through the Control Usage extension, and which one this session uses. '
+    description: 'List the Chrome browsers (laptops) connected for you through the vimal-code extension, and which one this session uses. '
       + 'Call it when you need to know which browsers exist, or when a browser tool says none is selected.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { title: 'List connected browsers', readOnlyHint: true },
@@ -74,7 +74,7 @@ export class AgentSession {
   constructor(readonly id: string, readonly member: Member, private readonly devices: DeviceRegistry, private readonly audit: Audit) {
     this.server = new Server({ name: 'control-usage-browser', version: '0.1.0' }, {
       capabilities: { tools: {} },
-      instructions: 'Browser tools act on one of your own Chrome browsers, connected through the Control Usage extension. '
+      instructions: 'Browser tools act on one of your own Chrome browsers, connected through the vimal-code extension. '
         + 'Only tabs in its "Agent" tab group are visible. If more than one browser is connected, browser_list shows them; '
         + 'ask the user which to use and call browser_select before other browser tools.',
     });
@@ -110,7 +110,7 @@ export class AgentSession {
 
   private list(): CallToolResult {
     const devices = this.devices.list(this.member.id);
-    if (!devices.length) return text('No browser is connected. Open Chrome with the Control Usage extension, signed in with your member key.');
+    if (!devices.length) return text('No browser is connected. Open Chrome with the vimal-code extension, signed in with your member key.');
     const lines = devices.map(d => `- ${d.name} (id: ${d.deviceId}) · ${d.os} · ${d.bridge.tabCount()} shared tab(s) · connected ${d.connectedAt.toISOString()}`
       + (d.deviceId === this.selected ? ' · SELECTED' : ''));
     return text(`Connected browsers:\n${lines.join('\n')}` + (this.selected ? '' : '\nNone is selected yet.'));
@@ -135,7 +135,7 @@ export class AgentSession {
       return { error: error('The selected browser is not connected any more. Call browser_list, and ask the user which browser to use.') };
     }
     if (devices.length === 1) { this.selected = devices[0].deviceId; return { device: devices[0] }; }
-    if (!devices.length) return { error: error('No browser is connected. Ask the user to open Chrome with the Control Usage extension connected.') };
+    if (!devices.length) return { error: error('No browser is connected. Ask the user to open Chrome with the vimal-code extension connected.') };
     return { error: error(`Several browsers are connected (${devices.map(d => d.name).join(', ')}). Ask the user which one to use, then call browser_select.`) };
   }
 
