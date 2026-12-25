@@ -344,7 +344,7 @@ ALTER TABLE broker_calls ADD COLUMN IF NOT EXISTS profile_id VARCHAR(36);
 CREATE INDEX IF NOT EXISTS broker_calls_profile_time ON broker_calls(profile_id,created_at);
 
 -- Claude subscriptions refuse API calls that do not come from Claude Code. This Codex account answers those calls
--- for the profile's keys; NULL leaves them refused.
+-- for the profile's keys. Without one, they stay refused.
 ALTER TABLE key_profiles ADD COLUMN IF NOT EXISTS script_deployment_id VARCHAR(40);
 -- Applied once, so turning it off later is kept.
 UPDATE key_profiles SET script_deployment_id='codex-primary'
