@@ -259,9 +259,8 @@ def direct_files(home):
     with os.fdopen(fd, 'r+b') as handle:
         if os.name == 'nt':
             windows_access(lock, private=True)
-            if os.fstat(fd).st_size == 0:
-                handle.write(b'\0'); handle.flush()
-            handle.seek(0)
+            # Windows can lock a byte past the end, so the file stays empty. Writing one
+            # first would fail if another setup locked it in between.
             msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
         else:
             os.fchmod(fd, 0o600)
