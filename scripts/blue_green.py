@@ -123,7 +123,7 @@ def render_config(template, color, sha):
         text, count = re.subn(pattern, add_route, text)
         if count != 1:
             raise ValueError("Missing or ambiguous gateway matcher; review edge configuration")
-    text = with_browser_route(text)
+    text = with_asset_caching(with_browser_route(text))
     if "reverse_proxy app-"+color+":8180" not in text or "/releases/"+sha+"/index.html" not in text:
         raise ValueError("Unrecognized Caddy template; review manually")
     return text
@@ -145,6 +145,33 @@ def with_browser_route(text):
     if text.count(catch_all) != 1:
         raise ValueError("Missing or ambiguous catch-all route; review edge configuration")
     return text.replace(catch_all, BROWSER_ROUTE + catch_all)
+
+
+ASSETS = """    handle /assets/* {
+        root * /srv
+        file_server
+    }
+"""
+# Only files that exist: a missing one must stay uncached so a later release can supply it.
+CACHED_ASSETS = """    handle /assets/* {
+        root * /srv
+        @release {
+            path /assets/releases/*
+            file
+        }
+        header @release Cache-Control "public, max-age=31536000, immutable"
+        file_server
+    }
+"""
+
+
+def with_asset_caching(text):
+    """Release assets never change (their path holds the commit), so browsers may keep them."""
+    if CACHED_ASSETS in text:
+        return text
+    if text.count(ASSETS) != 1:
+        raise ValueError("Missing or ambiguous asset route; review edge configuration")
+    return text.replace(ASSETS, CACHED_ASSETS)
 
 
 def install_assets(image, sha):

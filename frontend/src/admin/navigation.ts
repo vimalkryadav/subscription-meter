@@ -1,5 +1,4 @@
 export const usage = [
-  ['usage/by-route', 'By route'],
   ['usage/leaderboard', 'Leaderboard'],
   ['usage/plan-allowance', 'Plan allowance'],
   ['usage/value', 'Value & categories'],
@@ -19,6 +18,8 @@ export const groups = [
     'Keys & policy',
     [
       ['settings/profiles', 'Profiles'],
+      ['settings/members', 'Members & keys'],
+      ['settings/managed-keys', 'Managed keys'],
       ['settings/virtual-keys', 'Virtual keys'],
     ],
   ],
@@ -68,14 +69,16 @@ export const destinations = [...tabs, ...usage, ...groups.flatMap(([, links]) =>
 export type Page = (typeof destinations)[number][0];
 const aliases = new Map<string, Page>(
   Object.entries({
-    usage: 'usage/by-route',
+    usage: 'usage/leaderboard',
+    // The Overview already shows usage by route.
+    'usage/by-route': 'overview',
     settings: 'settings/access-requests',
     activity: 'requests',
     accounting: 'usage/value',
     leaderboard: 'usage/leaderboard',
     metrics: 'usage/metrics',
     sessions: 'usage/sessions',
-    'my-keys': 'keys',
+    'my-keys': 'settings/managed-keys',
     approvals: 'settings/access-requests',
     accounts: 'settings/accounts',
     profiles: 'settings/profiles',
@@ -88,7 +91,19 @@ const aliases = new Map<string, Page>(
     guide: 'settings/guide',
   } as const),
 );
-export function resolvePage(hash: string): Page {
+const itemPages: readonly Page[] = ['keys', 'settings/profiles', 'settings/members', 'settings/managed-keys', 'settings/subscription-accounts'];
+/** `#/<page>/<item>` opens one profile, member or account on its page. */
+export function resolveRoute(hash: string): { page: Page; item: string } {
   const id = hash.replace(/^#(?:view\/|\/)?/, '');
-  return aliases.get(id) ?? destinations.find(([path]) => path === id)?.[0] ?? 'overview';
+  const page = aliases.get(id) ?? destinations.find(([path]) => path === id)?.[0];
+  if (page) return { page, item: '' };
+  const parent = itemPages.find((path) => id.startsWith(path + '/'));
+  if (!parent) return { page: 'overview', item: '' };
+  try {
+    return { page: parent, item: decodeURIComponent(id.slice(parent.length + 1)) };
+  } catch {
+    return { page: parent, item: '' };
+  }
 }
+export const resolvePage = (hash: string): Page => resolveRoute(hash).page;
+export const link = (page: Page, item = '') => '#/' + page + (item && '/' + encodeURIComponent(item));

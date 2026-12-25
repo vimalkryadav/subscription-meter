@@ -175,8 +175,9 @@ public class AccountingService {
     public Map<String,Object> report(Instant from,Instant to,String member,String provider) {
         String where="r.started_at>=? AND r.started_at<? AND (?='' OR r.member_id=?) AND (?='' OR r.provider=?)";
         Object[] args={Timestamp.from(from),Timestamp.from(to),member,member,provider,provider};
-        var rows=jdbc.queryForList("""
-            SELECT r.member_id AS "memberId",m.name,COUNT(*) AS requests,
+        // One pass over the ledger supplies both the member and the category table.
+        var cells=jdbc.queryForList("""
+            SELECT r.member_id AS "memberId",m.name,COALESCE(a.manual_category,a.category,'unknown') AS category,COUNT(*) AS requests,
             SUM(CASE WHEN r.usage_seen THEN 1 ELSE 0 END) AS "usageObserved",
             SUM(CASE WHEN r.usage_complete THEN 1 ELSE 0 END) AS "usageComplete",
             SUM(r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens) AS "reportedTokens",
@@ -185,7 +186,10 @@ public class AccountingService {
             SUM(CASE WHEN a.cost_status='partial' THEN 1 ELSE 0 END) AS "partiallyPricedRequests",
             SUM(CASE WHEN a.cost_status IS NULL OR a.cost_status='unpriced' THEN 1 ELSE 0 END) AS "unpricedRequests"
             FROM requests r JOIN members m ON m.id=r.member_id LEFT JOIN request_assessments a ON a.request_id=r.id WHERE
-            """+where+" GROUP BY r.member_id,m.name ORDER BY \"reportedTokens\" DESC",args);
+            """+where+" GROUP BY r.member_id,m.name,COALESCE(a.manual_category,a.category,'unknown')",args);
+        var rows=rollUp(cells,List.of("memberId","name"),"reportedTokens",List.of("requests","usageObserved","usageComplete",
+            "reportedTokens","pricedRequests","partiallyPricedRequests","unpricedRequests"));
+        var categories=rollUp(cells,List.of("category"),"requests",List.of("requests","reportedTokens"));
         long tokens=rows.stream().mapToLong(r->number(r.get("reportedTokens"))).sum();
         var summary=new LinkedHashMap<String,Object>();
         for(String name:List.of("requests","usageObserved","usageComplete","pricedRequests","partiallyPricedRequests","unpricedRequests"))
@@ -196,12 +200,6 @@ public class AccountingService {
             if(r.get("knownValueUsd")!=null) total=(total==null?BigDecimal.ZERO:total).add((BigDecimal)r.get("knownValueUsd"));
         }
         summary.put("knownValueUsd",total);
-        var categories=jdbc.queryForList("""
-            SELECT COALESCE(a.manual_category,a.category,'unknown') AS category,COUNT(*) AS requests,
-            SUM(r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens) AS "reportedTokens",
-            SUM(a.known_value_usd) AS "knownValueUsd"
-            FROM requests r LEFT JOIN request_assessments a ON a.request_id=r.id WHERE
-            """+where+" GROUP BY COALESCE(a.manual_category,a.category,'unknown') ORDER BY requests DESC",args);
         return Map.of("from",from,"to",to,"generatedAt",Instant.now(),"summary",summary,"members",rows,"categories",categories,
             "quota",quota(provider),"notes",List.of("Member percentages are shares of recorded tokens, not shares of subscription allowance.",
                 "Observed token shares use the selected report cohort as their denominator; a single-member filter can therefore show 100%.",
@@ -209,12 +207,28 @@ public class AccountingService {
                 "Quota snapshots are the latest account observations, independent of the member filter and historical report window.",
                 "Classification is a local heuristic about request content; it does not measure productivity."));
     }
+    /** Adds up cells that share the given columns, largest first. An unknown value stays null, never zero. */
+    private static List<Map<String,Object>> rollUp(List<Map<String,Object>> cells,List<String> by,String order,List<String> counts){
+        var groups=new LinkedHashMap<List<Object>,Map<String,Object>>();
+        for(var cell:cells){
+            var group=groups.computeIfAbsent(by.stream().map(cell::get).toList(),key->{
+                var created=new LinkedHashMap<String,Object>();by.forEach(name->created.put(name,cell.get(name)));return created;});
+            for(String name:counts)group.merge(name,number(cell.get(name)),(a,b)->number(a)+number(b));
+            var value=(BigDecimal)cell.get("knownValueUsd");
+            group.put("knownValueUsd",value==null?group.get("knownValueUsd"):group.get("knownValueUsd") instanceof BigDecimal sum?sum.add(value):value);
+        }
+        return groups.values().stream().sorted(Comparator.comparingLong((Map<String,Object> group)->number(group.get(order))).reversed()).toList();
+    }
     public Map<String,Object> quota(String provider) {
         var snapshots=jdbc.queryForList("""
-            SELECT q.* FROM provider_quota_snapshots q WHERE (?='' OR q.provider=?) AND q.trusted=TRUE
-            AND NOT EXISTS(SELECT 1 FROM provider_quota_snapshots newer WHERE newer.provider=q.provider
-              AND newer.upstream_account=q.upstream_account AND newer.bucket=q.bucket AND newer.trusted=TRUE
-              AND (newer.observed_at>q.observed_at OR (newer.observed_at=q.observed_at AND newer.id>q.id)))
+            SELECT q.* FROM (
+              SELECT provider,upstream_account,bucket,MAX(observed_at) AS observed_at FROM provider_quota_snapshots
+              WHERE (?='' OR provider=?) AND trusted=TRUE GROUP BY provider,upstream_account,bucket) latest
+            JOIN provider_quota_snapshots q ON q.provider=latest.provider AND q.upstream_account=latest.upstream_account
+              AND q.bucket=latest.bucket AND q.observed_at=latest.observed_at AND q.trusted=TRUE
+            WHERE NOT EXISTS(SELECT 1 FROM provider_quota_snapshots tie WHERE tie.provider=q.provider
+              AND tie.upstream_account=q.upstream_account AND tie.bucket=q.bucket AND tie.trusted=TRUE
+              AND tie.observed_at=q.observed_at AND tie.id>q.id)
             ORDER BY q.provider,q.upstream_account,q.bucket LIMIT 100
             """,provider,provider);
         Instant now=Instant.now();

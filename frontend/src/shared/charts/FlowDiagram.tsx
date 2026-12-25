@@ -78,7 +78,7 @@ export function FlowDiagram({ title, columns, links }: Props) {
                         y={y + height / 2 + 4}
                         textAnchor={last ? 'end' : 'start'}
                       >
-                        {n.name.length > 18 ? n.name.slice(0, 17) + '…' : n.name}
+                        {n.name.length > 25 ? n.name.slice(0, 24) + '…' : n.name}
                       </text>
                     </g>
                   );

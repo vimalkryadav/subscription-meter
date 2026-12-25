@@ -1,6 +1,6 @@
 import { reservationFields, supportsReservation } from './reservation';
 import { StatusLabel } from '../shared/design';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { count, date, Heading, Loading, money, Notice, Panel, Select, Stat, Table, text, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
 
@@ -27,11 +27,14 @@ function healthLabel(d: DeploymentRow) {
   return 'Serving';
 }
 
-export default function Routing({view}:{view:'accounts'|'mapping'|'rules'}) {
+export default function Routing({view,item=''}:{view:'accounts'|'mapping'|'rules';item?:string}) {
   const status = useResource<RoutingStatus>('/admin/routing'), broker = useResource<{ prices: Price[] }>(view==='accounts'?null:'/admin/broker/state'), save = useMutation();
   const [form, setForm] = useState<Record<string, string> | null>(null), [message, setMessage] = useState('');
   const [editing, setEditing] = useState<DeploymentRow | null>(null), [adding, setAdding] = useState(false);
   const data = status.data;
+  const linked = data?.deployments.find(d => d.id === item || d.account === item);
+  const [opened, setOpened] = useState(!item);
+  useEffect(() => { if (!opened && linked) { setEditing(linked); setOpened(true); } }, [opened, linked]);
   const values = form ?? (data ? {
     updatedAt: data.updatedAt, gptModelsEnabled: String(data.gptModelsEnabled), fallbackEnabled: String(data.fallbackEnabled), strategy: data.strategy,
     mapOpus: data.mapOpus, mapSonnet: data.mapSonnet, mapHaiku: data.mapHaiku, memberWeeklyBudgetUsd: String(data.memberWeeklyBudgetUsd),
@@ -56,6 +59,7 @@ export default function Routing({view}:{view:'accounts'|'mapping'|'rules'}) {
         <Stat title="Member API keys" value={count(data.memberKeys)} note={money(data.memberWeeklyBudgetUsd)+' / week legacy default · profiles set current budgets'} />
       </div>
 
+      {editing && <DeploymentForm key={editing.id} existing={editing} busy={save.busy} onCancel={() => setEditing(null)} onSave={(id, body) => saveDeployment(id, body, false)} />}
       <Panel title="Deployments"><p className="cu-muted">Managed by profiles. <a href="#/settings/profiles">Choose accounts, ordering and paid fallback</a> for each profile. New accounts start outside all profiles.</p>
         <Table headings={['Deployment', 'Priority / weight', 'Status', 'Quota used', 'Sessions / in flight', 'Response headers', 'Error rate', '']} empty={!data.deployments.length}>{data.deployments.map(d => <tr key={d.id}>
           <td>{d.name}<br /><span className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</span>{supportsReservation(d) && d.reservedFor &&<div className="cu-muted">Legacy reservation · {d.reservedFor} · {d.reservedExclusive?'exclusive':'others below '+d.spareBelowPercent+'%'}</div>}</td>
@@ -67,7 +71,6 @@ export default function Routing({view}:{view:'accounts'|'mapping'|'rules'}) {
           <td>{Math.round(d.errorRate * 100)}%</td>
           <td><div className="cu-bar"><button className="cu-link" onClick={() => { setEditing(d); setAdding(false); }}>Edit</button>{!d.seeded && <button className="cu-link" onClick={async () => { try { await save.run('/admin/routing/deployments/' + encodeURIComponent(d.id), 'DELETE'); status.refresh(); } catch { /* shown above */ } }}>Remove</button>}</div></td>
         </tr>)}</Table>
-        {editing && <DeploymentForm key={editing.id} existing={editing} busy={save.busy} onCancel={() => setEditing(null)} onSave={(id, body) => saveDeployment(id, body, false)} />}
         {adding ? <DeploymentForm busy={save.busy} onCancel={() => setAdding(false)} onSave={(id, body) => saveDeployment(id, body, true)} />
           : <button onClick={() => { setAdding(true); setEditing(null); }}>Add a Claude or Codex account</button>}
       </Panel>

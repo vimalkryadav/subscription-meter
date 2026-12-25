@@ -116,7 +116,9 @@ class UsageOverviewTest {
         assertThat(JSON.readTree(read(PORTAL, viewerCookie, "7"))).isEqualTo(JSON.readTree(portal));
         var team = JSON.readTree(read(ADMIN, adminCookie, null));
         assertThat(JSON.readTree(read(ADMIN, adminCookie, "7"))).isEqualTo(team);
-        assertThat(team).isEqualTo(JSON.readTree("""
+        assertThat(portal).doesNotContain("daily");
+        assertThat(team.path("leaderboard").get(0).path("daily").size()).isEqualTo(3); // 31, 10 and 1 days ago
+        assertThat(withoutDaily(team)).isEqualTo(JSON.readTree("""
             {"own":[{"tier":"claude","requests":3,"tokens":810},
             {"tier":"codex","requests":2,"tokens":20},{"tier":"paid","requests":3,"tokens":1130},
             {"tier":"other","requests":1,"tokens":40}],"leaderboard":[
@@ -172,7 +174,7 @@ class UsageOverviewTest {
             {"tier":"claude","requests":1,"tokens":10}
             """));
         var admin = JSON.readTree(read(ADMIN, cookie(owner), null));
-        assertThat(admin.path("leaderboard")).isEqualTo(JSON.readTree("""
+        assertThat(withoutDaily(admin).path("leaderboard")).isEqualTo(JSON.readTree("""
             [{"label":"Group Owner","requests":3,"tokens":140,"you":false},
              {"label":"Member 2","requests":1,"tokens":35,"you":false}]
             """));
@@ -181,6 +183,23 @@ class UsageOverviewTest {
         var revoked = JSON.readTree(read(PORTAL, viewerCookie, null));
         assertThat(revoked.path("leaderboard").size()).isZero();
         assertThat(revoked.path("own")).isEqualTo(portal.path("own"));
+    }
+
+    /** Daily history must add up to the totals it explains. */
+    private static tools.jackson.databind.JsonNode withoutDaily(tools.jackson.databind.JsonNode report) {
+        for (var entry : report.path("leaderboard")) {
+            long requests = 0, tokens = 0, previous = Long.MIN_VALUE;
+            for (var day : entry.path("daily")) {
+                assertThat(day.path("day").asLong() % 86_400_000L).isZero();
+                assertThat(day.path("day").asLong()).isGreaterThan(previous);
+                previous = day.path("day").asLong();
+                requests += day.path("requests").asLong(); tokens += day.path("tokens").asLong();
+            }
+            assertThat(requests).isEqualTo(entry.path("requests").asLong());
+            assertThat(tokens).isEqualTo(entry.path("tokens").asLong());
+            ((tools.jackson.databind.node.ObjectNode) entry).remove("daily");
+        }
+        return report;
     }
 
     private Cookie cookie(Account account) { return new Cookie(PortalAuthFilter.COOKIE, sessions.create(account.id(), null)); }

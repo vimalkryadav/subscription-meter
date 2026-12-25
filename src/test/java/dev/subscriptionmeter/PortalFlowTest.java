@@ -483,6 +483,17 @@ class PortalFlowTest {
             input.put("allowedDeployments",List.of("claude-primary"));
             adminCall(admin,"PUT",url,input,200);
             adminCall(admin,"PUT",path,Map.of("profileId",pid),204);
+            // The profile lists keys of any member, not just managed ones, and only those assigned to it.
+            adminCall(user,"GET",url+"/keys",null,403);
+            adminCall(admin,"GET",base+"/missing/keys",null,404);
+            String listed=adminCall(admin,"GET",url+"/keys",null,200).getResponse().getContentAsString();
+            assertThat(listed).doesNotContain(extra.key(), original.key());
+            var uses=JSON.readTree(listed);
+            assertThat(uses.size()).isEqualTo(1);
+            assertThat(uses.get(0).path("memberId").asString()).isEqualTo(id);
+            assertThat(uses.get(0).path("id").asString()).isEqualTo(keyId);
+            assertThat(uses.get(0).path("profileId").asString()).isEqualTo(pid);
+            assertThat(uses.get(0).path("requests").asInt(-1)).isZero();
             assertThat(members.authenticate(original.key()).rpm()).isEqualTo(120);
             assertThat(members.authenticate(extra.key()).rpm()).isEqualTo(7);
             assertThat(members.authenticate(extra.key()).concurrency()).isNull();

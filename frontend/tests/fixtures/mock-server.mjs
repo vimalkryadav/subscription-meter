@@ -487,6 +487,22 @@ get('/portal/api/gateway-keys', ({ memberId }) => {
   const list = keys.get(memberId);
   return { keys: list.map(metadata), usage: list.map((k) => ({ gatewayKeyId: k.id, ...keyUsage(k, 30) })) };
 });
+get('/admin/api/profiles/:profileId/keys', ({ profileId }) =>
+  members.filter((m) => m.active).flatMap((m) =>
+    keys
+      .get(m.id)
+      .map((k) => ({ k, meta: metadata(k) }))
+      .filter(({ meta }) => meta.active && meta.profileId === profileId)
+      .map(({ k, meta }) => ({
+        memberId: m.id,
+        memberName: m.name,
+        ...meta,
+        createdAt: created.get(k.id),
+        lastUsedAt: requests.find((r) => r.gateway_key_id === k.id)?.started_at ?? null,
+        ...keyUsage(k, 7),
+      })),
+  ),
+);
 get('/admin/api/managed-keys', () =>
   members
     .filter((m) => m.managedByMe)
@@ -530,7 +546,9 @@ function overview(viewer) {
   const leaderboard = group(
     requests.filter((r) => !viewer || find(members, r.member_id).active),
     (r) => owner(r.member_id),
-    (id, items) => ({ label: find(members, id).name, ...totals(items), you: !!viewer && owner(viewer) === id }),
+    (id, items) => ({ label: find(members, id).name, ...totals(items), you: !!viewer && owner(viewer) === id,
+      // Only administrators receive the day-by-day history.
+      ...(!viewer && { daily: group(items, (r) => Math.floor(Date.parse(r.started_at) / 864e5) * 864e5, (day, rows) => ({ day: Number(day), ...totals(rows) })).sort((a, b) => a.day - b.day) }) }),
   ).sort((a, b) => b.tokens - a.tokens);
   return { own, leaderboard };
 }

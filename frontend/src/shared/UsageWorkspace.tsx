@@ -1,5 +1,5 @@
-import { ResponsiveTable } from '../shared/design';
-import { Pagination, usePagination } from './Pagination';
+import { Leaderboard, type LeaderboardEntry } from './Leaderboard';
+import { Figure } from './Figure';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from './api';
 
@@ -11,17 +11,11 @@ interface Usage {
   requests: number;
   tokens: number;
 }
-interface Entry {
-  label: string;
-  requests: number;
-  tokens: number;
-  you: boolean;
-}
 interface Overview {
   // TODO(stage 2): supply daily route and leaderboard counts alongside all-time totals.
   daily?: { time: number; claude: number; codex: number; paid: number }[];
   own: Usage[];
-  leaderboard: Entry[];
+  leaderboard: LeaderboardEntry[];
 }
 const tiers = [
   { id: 'claude', name: 'Claude subscription', icon: '✳', note: 'Included subscription usage' },
@@ -29,12 +23,6 @@ const tiers = [
   { id: 'paid', name: 'Paid API fallback', icon: '↳', note: 'Metered OpenAI API usage' },
   { id: 'other', name: 'Other / unattributed', icon: '·', note: 'Not assigned to a routing tier' },
 ] as const;
-const exact = new Intl.NumberFormat();
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-// Rounded for reading (1.2K, 3.7M); the exact figure stays available on hover.
-const Figure = ({ value }: { value: number }) => (
-  <span title={exact.format(value)}>{compact.format(value)}</span>
-);
 
 export default function UsageWorkspace({
   admin = false,
@@ -44,7 +32,6 @@ export default function UsageWorkspace({
   view?: 'usage' | 'leaderboard';
 }) {
   const [revision, setRevision] = useState(0);
-  const [metric, setMetric] = useState<'tokens' | 'requests'>('requests');
   const [result, setResult] = useState<{ revision: number; data?: Overview; error?: string }>();
   useEffect(() => {
     const controller = new AbortController();
@@ -65,8 +52,6 @@ export default function UsageWorkspace({
   const data = current?.data;
   const total = data?.own.reduce((sum, row) => sum + row.requests, 0);
   const daily = data?.daily;
-  const leaders = [...(data?.leaderboard ?? [])].sort((a, b) => b[metric] - a[metric]);
-  const paging = usePagination(leaders.length);
   const leaderboard = view === 'leaderboard';
   return (
     <section className="ux-usage" aria-label={leaderboard ? 'Usage leaderboard' : 'Usage by route'}>
@@ -97,68 +82,7 @@ export default function UsageWorkspace({
       ) : (
         data &&
         (leaderboard ? (
-          <>
-            <div className="ux-filters ux-ranking">
-              <div className="ux-segment" role="group" aria-label="Rank by">
-                {(['requests', 'tokens'] as const).map((value) => (
-                  <button
-                    type="button"
-                    key={value}
-                    aria-pressed={metric === value}
-                    onClick={() => {
-                      setMetric(value);
-                      paging.setPage(0);
-                    }}
-                  >
-                    {value === 'requests' ? 'Requests' : 'Tokens'}
-                  </button>
-                ))}
-              </div>
-            </div>
-            {leaders.length === 0 ? (
-              <p className="ux-state">No leaderboard activity yet.</p>
-            ) : (
-              <div className="ux-table" tabIndex={0} role="region" aria-label="Leaderboard results">
-                <ResponsiveTable>
-                  <thead>
-                    <tr>
-                      <th scope="col">Rank</th>
-                      <th scope="col">User</th>
-                      <th scope="col" aria-sort={metric === 'requests' ? 'descending' : 'none'}>
-                        Requests
-                      </th>
-                      <th scope="col" aria-sort={metric === 'tokens' ? 'descending' : 'none'}>
-                        Observed tokens
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {leaders.slice(paging.start, paging.end).map((entry, offset) => (
-                      <tr key={paging.start + offset} className={entry.you ? 'ux-you' : undefined}>
-                        <td>
-                          {paging.start + offset === 0 ||
-                          entry[metric] !== leaders[paging.start + offset - 1][metric]
-                            ? paging.start + offset + 1
-                            : leaders.findIndex((other) => other[metric] === entry[metric]) + 1}
-                        </td>
-                        <th scope="row">
-                          {entry.label}
-                          {entry.you && ' (You)'}
-                        </th>
-                        <td>
-                          <Figure value={entry.requests} />
-                        </td>
-                        <td>
-                          <Figure value={entry.tokens} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </ResponsiveTable>
-              </div>
-            )}
-            <Pagination total={leaders.length} paging={paging} label="Leaderboard" />
-          </>
+          <Leaderboard entries={data.leaderboard} />
         ) : (
           <>
             <div className="ux-tiers">

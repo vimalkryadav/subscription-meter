@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.usage;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
@@ -10,7 +11,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class UsageOverview {
     public record TierUsage(String tier, long requests, long tokens) {}
-    public record LeaderboardEntry(String label, long requests, long tokens, boolean you) {}
+    /** Totals for one UTC day; {@code day} is its start in epoch milliseconds. */
+    public record Daily(long day, long requests, long tokens) {}
+    /** Day-by-day history is for administrators only; members see each other's totals, never when they worked. */
+    public record LeaderboardEntry(String label, long requests, long tokens, boolean you,
+                                   @JsonInclude(JsonInclude.Include.NON_NULL) List<Daily> daily) {}
     public record Result(List<TierUsage> own, List<LeaderboardEntry> leaderboard) {}
 
     private static final List<String> TIERS = List.of("claude", "codex", "paid", "other");
@@ -23,7 +28,7 @@ public class UsageOverview {
         )
         """;
     private static final String SELECT = """
-        SELECT user_id, viewer_user_id, own_usage, ranked, tier, COUNT(*) AS requests, SUM(tokens) AS tokens,
+        SELECT user_id, viewer_user_id, own_usage, ranked, tier, epoch_day, COUNT(*) AS requests, SUM(tokens) AS tokens,
                CASE WHEN managed THEN (SELECT a.display_name FROM portal_accounts a WHERE a.id = usage_rows.user_id)
                     ELSE (SELECT MIN(a.display_name) FROM portal_key_requests k JOIN portal_accounts a ON a.id = k.account_id
                           WHERE k.member_id = usage_rows.user_id)
@@ -37,6 +42,7 @@ public class UsageOverview {
                     WHEN r.provider = 'openai' AND (r.upstream_account = 'codex' OR d.kind = 'codex') THEN 'codex'
                     ELSE 'other'
                 END AS tier,
+                %s AS epoch_day,
                 r.input_tokens + r.output_tokens + r.cache_creation_input_tokens + r.cache_read_input_tokens AS tokens
             FROM requests r
             JOIN members m ON m.id = r.member_id
@@ -45,14 +51,15 @@ public class UsageOverview {
             WHERE r.path = '/v1/messages' AND r.started_at < ?
             %s
         ) usage_rows
-        GROUP BY user_id, managed, viewer_user_id, own_usage, ranked, tier
+        GROUP BY user_id, managed, viewer_user_id, own_usage, ranked, tier, epoch_day
         """;
     // Own usage is not conditional on access still being active. The active-access check and the
     // selection of leaderboard rows share the same database snapshot, even during revocation.
     private static final String PORTAL = VIEWER + SELECT.formatted("v.user_id", "r.member_id = v.member_id", "v.can_view_team",
-            "CROSS JOIN viewer v",
+            "0", "CROSS JOIN viewer v",
             "AND (r.member_id = v.member_id OR (v.can_view_team AND m.active))");
-    private static final String ADMIN = SELECT.formatted("NULL", "TRUE", "TRUE", "", "");
+    private static final String ADMIN = SELECT.formatted("NULL", "TRUE", "TRUE",
+            "CAST(FLOOR(EXTRACT(EPOCH FROM r.started_at) / 86400) AS BIGINT)", "", "");
 
     private final JdbcTemplate jdbc;
 
@@ -75,6 +82,7 @@ public class UsageOverview {
         Timestamp through = Timestamp.from(Instant.now());
         var tiers = new HashMap<String, Totals>();
         var ranked = new HashMap<String, RankedUser>();
+        var days = new HashMap<String, TreeMap<Long, Totals>>();
         // Count one row per admitted request, regardless of outcome or whether usage was observed.
         // The normalized ledger counters keep cached and uncached input disjoint for both protocols.
         jdbc.query(admin ? ADMIN : PORTAL, rs -> {
@@ -83,6 +91,7 @@ public class UsageOverview {
             if (own) tiers.merge(rs.getString("tier"), usage, Totals::plus);
             if (rs.getBoolean("ranked")) {
                 String id = rs.getString("user_id");
+                if (admin) days.computeIfAbsent(id, k -> new TreeMap<>()).merge(rs.getLong("epoch_day"), usage, Totals::plus);
                 boolean you = id.equals(rs.getString("viewer_user_id"));
                 ranked.merge(id, new RankedUser(id, rs.getString("display_name"), you, usage),
                         (a, b) -> new RankedUser(a.id(), a.displayName(), a.you(), a.totals().plus(b.totals())));
@@ -101,7 +110,9 @@ public class UsageOverview {
         for (int i = 0; i < ordered.size(); i++) {
             var user = ordered.get(i);
             leaderboard.add(new LeaderboardEntry(user.displayName() == null ? "Member " + (i + 1) : user.displayName(),
-                    user.totals().requests(), user.totals().tokens(), user.you()));
+                    user.totals().requests(), user.totals().tokens(), user.you(),
+                    admin ? days.get(user.id()).entrySet().stream()
+                            .map(d -> new Daily(d.getKey() * 86_400_000L, d.getValue().requests(), d.getValue().tokens())).toList() : null));
         }
         return new Result(own, List.copyOf(leaderboard));
     }

@@ -7,11 +7,10 @@ import type { Session } from '../shared/api';
 import { Heading, Loading, Notice, Panel, pretty, text, useMutation, useResource } from './ui';
 import type { Row } from './ui';
 import { Header, Tabs } from '../shared/design/Shell';
-import { destinations, groups, resolvePage, tabs, usage, type Page } from './navigation';
+import { destinations, groups, link, resolveRoute, tabs, usage, type Page } from './navigation';
 const Broker = lazy(() => import('./Broker'));
 const VirtualKeyReviews = lazy(() => import('./VirtualKeyReviews'));
 const UsageWorkspace = lazy(() => import('../shared/UsageWorkspace'));
-const QuotaUsage = lazy(() => import('./QuotaUsage'));
 const AccountSummary = lazy(() => import('./QuotaUsage').then((module) => ({ default: module.AccountSummary })));
 const Metrics = lazy(() => import('./Metrics'));
 const RequestExplorer = lazy(() => import('./RequestExplorer'));
@@ -19,13 +18,21 @@ const Accounting = lazy(() => import('./Accounting'));
 const Operations = lazy(() => import('./Operations'));
 const Connectors = lazy(() => import('./Connectors'));
 const Profiles = lazy(() => import('./Profiles'));
-const MyKeys = lazy(() => import('./MyKeys'));
+const ProfileOverview = lazy(() => import('./MyKeys'));
+const ManagedKeys = lazy(() => import('./MyKeys').then((module) => ({ default: module.ManagedKeys })));
 const Members = lazy(() => import('./Management').then((module) => ({ default: module.Members })));
+const MemberDirectory = lazy(() => import('./Management').then((module) => ({ default: module.MemberDirectory })));
 const Approvals = lazy(() => import('./Management').then((module) => ({ default: module.Approvals })));
 const Accounts = lazy(() => import('./Management').then((module) => ({ default: module.Accounts })));
 const AdminGuide = lazy(() => import('./AdminGuide'));
 const Sessions = lazy(() => import('./Sessions').then((module) => ({ default: module.Sessions })));
 const Routing = lazy(() => import('./Routing'));
+/** Downloads the main tabs and charts while the browser is idle, so opening them needs only their data. */
+function preloadTabs() {
+  const load = () => void Promise.allSettled([import('../shared/UsageWorkspace'), import('../shared/charts/TimeLines'), import('./QuotaUsage'),
+    import('./Accounting'), import('./Metrics'), import('./MyKeys'), import('./Management'), import('./RequestExplorer')]);
+  if ('requestIdleCallback' in window) requestIdleCallback(load, { timeout: 4000 }); else setTimeout(load, 1500);
+}
 const OpenAIApi = lazy(() => import('./Sessions').then((module) => ({ default: module.OpenAIApi })));
 
 function Overview() {
@@ -73,18 +80,16 @@ function SettingsNav({ page }: { page: Page }) {
     </aside>
   );
 }
-function Content({ page }: { page: Page }) {
+function Content({ page, item }: { page: Page; item: string }) {
   switch (page) {
     case 'overview':
       return <Overview />;
     case 'requests':
       return <RequestExplorer />;
     case 'members':
-      return <Members />;
+      return <MemberDirectory />;
     case 'keys':
-      return <MyKeys />;
-    case 'usage/by-route':
-      return <UsageWorkspace admin />;
+      return <ProfileOverview item={item} />;
     case 'usage/leaderboard':
       return <UsageWorkspace admin view="leaderboard" />;
     case 'usage/sessions':
@@ -102,7 +107,11 @@ function Content({ page }: { page: Page }) {
     case 'settings/audit-log':
       return <Accounts view="actions" />;
     case 'settings/profiles':
-      return <Profiles />;
+      return <Profiles item={item} />;
+    case 'settings/members':
+      return <Members item={item} />;
+    case 'settings/managed-keys':
+      return <ManagedKeys item={item} />;
     case 'settings/virtual-keys':
       return (
         <>
@@ -112,7 +121,7 @@ function Content({ page }: { page: Page }) {
         </>
       );
     case 'settings/subscription-accounts':
-      return <Routing view="accounts" />;
+      return <Routing view="accounts" item={item} />;
     case 'settings/routing-rules':
       return <Routing view="rules" />;
     case 'settings/model-mapping':
@@ -143,10 +152,11 @@ export default function AdminApp() {
   const [session, setSession] = useState<Session | null>(null),
     [authError, setAuthError] = useState(''),
     [retry, setRetry] = useState(0),
-    [page, setPage] = useState(() => resolvePage(location.hash));
+    [{ page, item }, setRoute] = useState(() => resolveRoute(location.hash));
   const section = page.split('/')[0];
   // Both navigation entries edit one routing revision. Keep the draft mounted between them.
-  const routeKey = page === 'settings/model-mapping' ? 'settings/routing-rules' : page;
+  // Settings pages reopen for each linked item; Profiles just switches what it shows.
+  const routeKey = page === 'settings/model-mapping' ? 'settings/routing-rules' : section === 'settings' ? page + '/' + item : page;
   const logout = useMutation();
   useEffect(() => {
     let current = true;
@@ -160,6 +170,7 @@ export default function AdminApp() {
           return;
         }
         setSession(value);
+        preloadTabs();
       })
       .catch((failure) => {
         if (!current) return;
@@ -179,14 +190,14 @@ export default function AdminApp() {
     };
     const navigate = () => {
       if (keepKeysMounted()) return;
-      const next = resolvePage(location.hash);
+      const route = resolveRoute(location.hash), next = route.page, hash = link(next, route.item);
       if (next !== 'usage/plan-allowance' && new URLSearchParams(location.search).has('account')) {
         const url = new URL(location.href);
         url.searchParams.delete('account');
         history.replaceState(history.state, '', url);
       }
-      if (location.hash && location.hash !== '#/' + next) history.replaceState(history.state, '', '#/' + next);
-      setPage(next);
+      if (location.hash && location.hash !== hash) history.replaceState(history.state, '', hash);
+      setRoute(route);
     };
     navigate();
     addEventListener('control-usage:session-expired', expired);
@@ -227,7 +238,6 @@ export default function AdminApp() {
           {authError ? (
             <div className="cu-bar">
               <button onClick={() => setRetry((value) => value + 1)}>Retry session check</button>
-              <a href="/">Member portal</a>
             </div>
           ) : (
             <Loading />
@@ -243,7 +253,7 @@ export default function AdminApp() {
               <div>
                 <RouteErrorBoundary key={routeKey}>
                   <Suspense fallback={<Loading />}>
-                    <Content page={page} />
+                    <Content page={page} item={item} />
                   </Suspense>
                 </RouteErrorBoundary>
               </div>
@@ -270,7 +280,7 @@ function Connection({ setup }: { setup: boolean }) {
       <Notice error>{status.error || members.error}</Notice>
       {members.data && !members.data.some((member) => member.active) && (
         <Notice>
-          No active member keys. <a href="#/members">Create a member key</a> to send requests through the gateway.
+          No active member keys. <a href="#/settings/members">Create a member key</a> to send requests through the gateway.
         </Notice>
       )}
       {setup ? (

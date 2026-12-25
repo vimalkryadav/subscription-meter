@@ -303,7 +303,7 @@ Coordinate the gateway and separate broker release. Apply V028 first and keep th
 
 ## Admin-managed members
 
-In **Members**, select **Manage under Admin** for each member whose gateway keys you own. The checked login option disables every linked member portal account and expires its sessions. Ownership changes leave key profiles and limits unchanged. Admissions and usage are still recorded. The admin account always retains login access.
+In **Settings → Members & keys**, select **Manage under Admin** for each member whose gateway keys you own. The checked login option disables every linked member portal account and expires its sessions. Ownership changes leave key profiles and limits unchanged. Admissions and usage are still recorded. The admin account always retains login access.
 
 Open **My keys** to create, edit, rotate, or revoke keys. Copy a new or rotated key before dismissing it. Each member can have five active keys including the Default key. The table shows seven days of request and token counts, plus the most recent use across all retained requests. Legacy requests with no key ID count toward the Default key.
 

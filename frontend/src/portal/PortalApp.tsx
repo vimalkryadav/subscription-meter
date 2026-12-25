@@ -17,8 +17,6 @@ const tabs = [
   ['leaderboard', 'Leaderboard'],
   ['developer-api', 'Developer API'],
 ] as const;
-// The admin menu explicitly opens the member workspace. Ordinary admin sign-ins still go to /manage.
-const memberWorkspace = new URLSearchParams(location.search).get('workspace') === 'member';
 function currentView() {
   return tabs.find(([id]) => location.hash === '#/' + id)?.[0] ?? 'overview';
 }
@@ -135,7 +133,7 @@ export default function PortalApp() {
     setAccess(null);
     setCsrf(value.csrfToken);
     setSession(value);
-    if (value.user.role === 'admin' && !memberWorkspace) {
+    if (value.user.role === 'admin') {
       location.replace('/manage');
       return false;
     }
@@ -209,12 +207,11 @@ export default function PortalApp() {
       await refresh();
     });
   }
-  const redirect = session?.user.role === 'admin' && !memberWorkspace;
+  const redirect = session?.user.role === 'admin';
   const waiting = loading || redirect || Boolean(session && !access && busy);
   return (
     <>
       <Header
-        adminMember={session?.user.role === 'admin'}
         username={redirect ? undefined : session?.user.username}
         busy={busy || keysBusy}
         logout={() =>

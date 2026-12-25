@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { link } from './navigation';
 import { Heading, Loading, money, MultiSelect, Notice, Panel, Select, Table, useMutation, useResource } from './ui';
 
 const path = '/admin/api/profiles';
@@ -8,16 +9,20 @@ interface Policy extends Limits {
   name: string; description: string; accountMode: string; allowedDeployments: string[];
   paidFallbackEnabled: boolean; paidWeeklyBudgetUsd: number | null;
 }
-interface Profile extends Policy { id: string; keys: KeyRef[]; spentUsd: number; archivedAt: string | null }
+export interface Profile extends Policy { id: string; keys: KeyRef[]; spentUsd: number; archivedAt: string | null }
 interface Deployment { id: string; name: string; kind: string; enabled: boolean }
 const initial: Policy = { name: '', description: '', rpm: 120, concurrency: 10, accountMode: 'rotate',
   allowedDeployments: [], paidFallbackEnabled: false, paidWeeklyBudgetUsd: 100 };
-const limits = (p: Limits) => (p.rpm == null ? 'No RPM limit' : p.rpm + ' RPM') + ' · '
+export const limits = (p: Limits) => (p.rpm == null ? 'No RPM limit' : p.rpm + ' RPM') + ' · '
   + (p.concurrency == null ? 'No concurrency limit' : p.concurrency + ' concurrent');
 
-export default function Profiles() {
+export default function Profiles({ item }: { item: string }) {
   const profiles = useResource<Profile[]>(path), mutation = useMutation();
-  const [edit, setEdit] = useState<Profile | 'new'>();
+  const [edit, setEdit] = useState<Profile | 'new' | undefined>(item === 'new' ? 'new' : undefined);
+  const [opened, setOpened] = useState(!item || item === 'new');
+  const linked = profiles.data?.find(p => p.id === item && !p.archivedAt);
+  useEffect(() => { if (!opened && linked) { setEdit(linked); setOpened(true); } }, [opened, linked]);
+  function close() { setEdit(undefined); if (item) location.hash = link('settings/profiles'); }
   async function action(p: Profile, command: 'duplicate' | 'archive') {
     try {
       const copy = await mutation.run<Profile>(path + '/' + p.id + '/' + command, 'POST');
@@ -30,12 +35,13 @@ export default function Profiles() {
       <button className="cu-primary" disabled={!!edit || mutation.busy} onClick={() => setEdit('new')}>Create profile</button></div>
   </Heading>
     <Notice error>{profiles.error || mutation.error}</Notice>
-    {edit && <Editor profile={edit === 'new' ? undefined : edit} close={() => setEdit(undefined)} saved={profiles.refresh} />}
+    {!opened && profiles.data && !linked && <Notice error>That profile no longer exists or is archived.</Notice>}
+    {edit && <Editor key={edit === 'new' ? 'new' : edit.id} profile={edit === 'new' ? undefined : edit} close={close} saved={profiles.refresh} />}
     {profiles.loading && !profiles.data ? <Loading /> : <Panel title="Gateway key profiles">
-      <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#/members">Members</a>.</p>
+      <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#/settings/members">Members & keys</a>.</p>
       <Table headings={['Profile', 'Keys', 'Per key', 'Accounts', 'Paid this week', 'Actions']}>
         {profiles.data?.map(p => <tr key={p.id}><td><strong>{p.name}</strong>{p.archivedAt && ' · Archived'}<br />{p.description}</td>
-          <td>{p.keys.length}</td><td>{limits(p)}</td><td>{p.accountMode === 'rotate' ? 'Rotate' : 'In order'}<br />{p.allowedDeployments.join(' → ') || 'None'}</td>
+          <td>{p.archivedAt ? p.keys.length : <a href={link('keys', p.id)}>{p.keys.length}</a>}</td><td>{limits(p)}</td><td>{p.accountMode === 'rotate' ? 'Rotate' : 'In order'}<br />{p.allowedDeployments.join(' → ') || 'None'}</td>
           <td>{money(p.spentUsd)} / {p.paidWeeklyBudgetUsd == null ? 'No cap' : money(p.paidWeeklyBudgetUsd)}{!p.paidFallbackEnabled && ' · Off'}</td>
           <td>{!p.archivedAt && <div className="cu-bar">
             <button disabled={!!edit || mutation.busy} onClick={() => setEdit(p)}>Edit</button>
@@ -120,16 +126,15 @@ export function useAssignments(refresh: () => void) {
       </> : <span className="cu-muted">Tick keys to change their profile together.</span>}
     </div></>;
   function control(memberId: string, key: ProfileKey) {
-    // Revoked keys keep their history but cannot be reassigned.
-    if (key.active === false) return <span className="cu-muted">{key.profileName} · {limits(key)}</span>;
     const matches = (r: KeyRef) => r.memberId === memberId && r.keyId === key.id;
     const ref = { memberId, keyId: key.id };
     return <div className="cu-key-profile">
-      <input type="checkbox" aria-label={'Select ' + key.label} checked={selected.some(matches)}
-        onChange={e => setSelected(e.target.checked ? [...selected, ref] : selected.filter(r => !matches(r)))} />
+      {/* A revoked key can only be moved on its own, for example to free a profile for archiving. */}
+      {key.active !== false && <input type="checkbox" aria-label={'Select ' + key.label} checked={selected.some(matches)}
+        onChange={e => setSelected(e.target.checked ? [...selected, ref] : selected.filter(r => !matches(r)))} />}
       {items.length ? <Select label={"Profile for "+key.label} value={key.profileId} items={items} disabled={mutation.busy} onChange={id=>void assign(id,ref)}/> : <span>{key.profileName}</span>}
-      <span className="cu-muted">{limits(key)} · <a href="#/settings/profiles">Edit profile</a></span>
+      <span className="cu-muted">{limits(key)} · <a href={link('settings/profiles', key.profileId)}>Edit profile</a></span>
     </div>;
   }
-  return { toolbar, control, profiles: profiles.data };
+  return { toolbar, control };
 }

@@ -1,7 +1,8 @@
 import {Gauge} from '../shared/charts'
 import { useState } from 'react';
 import InvestigationRegion from './InvestigationRegion';
-import { count, date, money, Notice, Panel, Table, useResource } from './ui';
+import { count, date, money, Notice, Panel, Select, Table, useResource } from './ui';
+import { link } from './navigation';
 import { openRequestScope } from './search';
 import { quotaLabel, weeklyReset } from './quota';
 
@@ -83,24 +84,30 @@ const percent = (value: number | null) => value == null ? 'Unknown' : count(valu
 export default function QuotaUsage({ provider, revision, compact = false }: { provider: string; revision: number; compact?: boolean }) {
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider, refresh: String(revision) }));
   const [search, setSearch] = useState('');
-  const [focus, setFocus] = useState(() => compact ? '' : new URLSearchParams(location.search).get('account') ?? '');
+  const [account, setAccount] = useState(() => new URLSearchParams(location.search).get('account') ?? '');
+  // An account of another provider cannot match, so the provider filter wins.
+  const focus = !provider || account.startsWith(provider + '/') ? account : '';
   const shown = resource.data ? byAccount(resource.data).filter(g => !focus || accountKey(g.info.provider, g.info.account) === focus) : [];
-  const focused = focus && resource.data ? (resource.data.accounts ?? []).find(a => accountKey(a.provider, a.account) === focus)?.name ?? focus : '';
-  const showAll = () => { const url = new URL(location.href); url.searchParams.delete('account'); history.replaceState(history.state, '', url); setFocus(''); };
+  const choices = (resource.data ? allAccounts(resource.data) : []).map(({ info }) => ({ value: accountKey(info.provider, info.account), label: info.name + ' · ' + info.account }));
+  if (focus && !choices.some(c => c.value === focus)) choices.push({ value: focus, label: focus });
+  function chooseAccount(key: string) {
+    const url = new URL(location.href);
+    if (key) url.searchParams.set('account', key); else url.searchParams.delete('account');
+    history.replaceState(history.state, '', url); setAccount(key);
+  }
   return <Panel title={compact ? "Account limits" : "Session & weekly limits"}>
     {compact ? <p className="cu-muted">Latest stored observations, not a live balance. Claude and Codex accounts in routing order. A Codex plan with only a weekly limit shows no five-hour card.</p> : <>
     <p className="cu-muted">Provider-reported account usage and member activity in the corresponding reset windows. These windows are independent of the filters in Value & categories.</p>
     <Notice>Outside usage is unknown. A member’s gateway share measures reported tokens, not their percentage of the provider’s allowance. Model weighting, missing usage and activity outside this gateway prevent exact attribution.</Notice>
     <p className="cu-muted">The all-models weekly limit and Fable weekly limit are independent observations. Do not add their percentages. The Fable breakdown includes only recognized Fable requests.</p>
-    <div className="cu-toolbar"><label>Find a member in quota windows<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or member ID" /></label><span className="cu-muted">Filtering keeps the all-member denominator.</span></div>
+    <div className="cu-toolbar"><Select label="Account" value={focus} onChange={chooseAccount} items={[{ value: '', label: 'All accounts' }, ...choices]} /><label>Find a member in quota windows<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or member ID" /></label><span className="cu-muted">Filtering keeps the all-member denominator.</span></div>
     </>}
     <Notice error>{resource.error}</Notice>
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
-      {focused && <div className="cu-bar cu-account-focus"><span>Showing <strong>{focused}</strong> only</span><button className="sm" onClick={showAll}>Show all accounts</button></div>}
-      {focused && !shown.length && <Notice>No trusted quota observations for this account yet. Usage and resets are unknown.</Notice>}
+      {focus && !shown.length && <Notice>No trusted quota observations for this account yet. Usage and resets are unknown.</Notice>}
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
       {shown.map(group => <section key={group.info.provider + '/' + group.info.account}>
-        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor&&<span className="cu-badge">Legacy reservation · {group.info.reservedFor}{group.info.reservedExclusive?' only':' first, others when spare'}</span>}</div>
+        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor&&<span className="cu-badge">Legacy reservation · {group.info.reservedFor}{group.info.reservedExclusive?' only':' first, others when spare'}</span>}<a href={link('settings/subscription-accounts', group.info.account)} aria-label={'Configure ' + group.info.name}>Configure</a></div>
         <div className={compact?"cu-grid cu-quota-windows":"quota-list"}>{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
       </section>)}
       {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}
