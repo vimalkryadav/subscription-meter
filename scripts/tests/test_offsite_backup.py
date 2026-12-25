@@ -107,6 +107,25 @@ class OffsiteBackupTest(unittest.TestCase):
     def remote(self, archive, file=None):
         return self.drive / 'db-backups' / archive.stem / (file or archive.name)
 
+    def test_large_dumps_go_up_in_parts_and_only_a_bad_part_is_sent_again(self):
+        body = b'PGDMP' + bytes(range(256)) * 10
+        archive = self.archive(body=body)
+        # The second part was damaged by an earlier, interrupted run.
+        for number, data in enumerate((body[:1000], b'damaged')):
+            path = self.remote(archive, f'{archive.name}.part{number:03d}')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        offsite.save_state(self.store, {'schemaVersion': 1, 'backups': {archive.stem: {'state': 'failed', 'attempts': 1}}})
+        before = self.snapshot()
+        with patch.object(offsite, 'PART_BYTES', 1000):
+            self.assertEqual({'uploaded': 1, 'alreadyOffsite': 0, 'failed': 0, 'localUnverified': 0}, offsite.run(self.store))
+        parts = sorted(self.remote(archive).parent.glob('*.part*'))
+        self.assertEqual(body, b''.join(p.read_bytes() for p in parts))
+        sent = [call[1].rsplit('/', 1)[1] for call in self.calls() if call[0] == 'rcat']
+        self.assertEqual([f'{archive.name}.part001', f'{archive.name}.part002', archive.stem + '.json', offsite.OFFSITE_MANIFEST], sent)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(3, offsite.load_state(self.store)['backups'][archive.stem]['parts'])
+
     def report(self):
         return json.loads(offsite.report_path().read_text())
 

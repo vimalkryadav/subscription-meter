@@ -74,6 +74,36 @@ class ContinuousBackupTest(unittest.TestCase):
         with patch.object(c.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, listing)):
             self.assertEqual('base-20261225T000000Z', c.newest_base(ID))
 
+    def age(self, path, days):
+        stamp = c.time.time() - days * 86400
+        c.os.utime(path, (stamp, stamp))
+
+    def test_clean_removes_only_old_files_that_still_match_off_site(self):
+        c.ship(ID)
+        folder = self.store / 'shipped' / ID / '0000000100000005'
+        self.age(folder / SEGMENTS[0], 4)
+        self.broken = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            c.clean_local(ID)
+        self.assertEqual(SEGMENTS, self.names('shipped'))
+        self.broken = False
+        self.calls.clear()
+        self.assertEqual(1, c.clean_local(ID))
+        self.assertEqual([('check', f'archive:db-wal/{ID}/0000000100000005', SEGMENTS[:1])], self.calls)
+        self.assertEqual(SEGMENTS[1:], self.names('shipped'))
+        self.assertEqual(0, c.clean_local(ID))
+
+    def test_clean_keeps_the_newest_base_and_any_that_was_never_verified(self):
+        for day, verified in (('01', True), ('02', False), ('03', True)):
+            base = self.store / 'base' / f'base-202612{day}T000000Z'
+            base.mkdir(parents=True)
+            (base / 'base.tar.gz.part000').write_text('x')
+            if verified:
+                (base / 'offsite.json').write_text(json.dumps({'identity': ID}))
+            self.age(base, 10)
+        self.assertEqual(2, c.clean_local(ID))
+        self.assertEqual(['base-20261202T000000Z', 'base-20261203T000000Z'], sorted(p.name for p in (self.store / 'base').iterdir()))
+
 
 class MonitorChecksTest(unittest.TestCase):
     NOW = 1800000000
