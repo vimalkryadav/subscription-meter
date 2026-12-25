@@ -1,5 +1,6 @@
 package dev.subscriptionmeter.accounting;
 
+import dev.subscriptionmeter.persistence.ChartBucket;
 import java.math.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -175,9 +176,9 @@ public class AccountingService {
     public Map<String,Object> report(Instant from,Instant to,String member,String provider) {
         String where="r.started_at>=? AND r.started_at<? AND (?='' OR r.member_id=?) AND (?='' OR r.provider=?)";
         Object[] args={Timestamp.from(from),Timestamp.from(to),member,member,provider,provider};
-        // Hours for a day or two, otherwise UTC days.
+        // Hours for a day or two, otherwise India days.
         int step=Duration.between(from,to).toHours()<=48?3600:86400;
-        String bucket="CAST(FLOOR(EXTRACT(EPOCH FROM r.started_at)/"+step+") AS BIGINT)*"+step;
+        String bucket=ChartBucket.startSql(step);
         // One pass over the ledger supplies the member and category tables and the timeline.
         var cells=jdbc.queryForList("""
             SELECT r.member_id AS "memberId",m.name,COALESCE(a.manual_category,a.category,'unknown') AS category,%s AS bucket,COUNT(*) AS requests,

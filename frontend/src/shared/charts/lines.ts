@@ -1,3 +1,5 @@
+import { indiaTime } from '../format.ts';
+
 export type Series = { name: string; color?: string; points: { time: number; value: number | null }[] };
 
 // For additive counts only. Percentiles cannot be summed across models.
@@ -51,7 +53,7 @@ export function lineRows(series: Series[], stepSeconds: number) {
 
 export type LineRow = { time: number; end: number; values: (number | null)[] };
 
-// Keep epoch-aligned source buckets intact. Only their covered time range is clipped.
+// Keep source buckets intact. Only their covered time range is clipped.
 export function intervalRows(series: Series[], stepSeconds: number, from: number, to: number): LineRow[] {
   const step = stepSeconds * 1000;
   return lineRows(series, stepSeconds)
@@ -64,22 +66,22 @@ export function isolated(rows: LineRow[], index: number, series: number) {
     rows[index - 1]?.values[series] == null && rows[index + 1]?.values[series] == null;
 }
 
-export function utcTime(time: number) {
-  const iso = new Date(time).toISOString();
+export function istTime(time: number) {
+  const iso = indiaTime(time);
   return iso.slice(0, 10) + ' ' + iso.slice(11, time % 1000 ? 23 : time % 60000 ? 19 : 16);
 }
 
 export function intervalLabel({ time, end }: LineRow, stepSeconds: number) {
   const partial = end - time < stepSeconds * 1000;
-  const start = utcTime(time);
-  if (!partial && stepSeconds === 86400) return start.slice(0, 10) + ' UTC';
-  const stop = utcTime(end);
+  const start = istTime(time);
+  if (!partial && stepSeconds === 86400) return start.slice(0, 10) + ' IST';
+  const stop = istTime(end);
   const sameDay = start.slice(0, 10) === stop.slice(0, 10);
-  return start + ' – ' + (sameDay ? stop.slice(11) : stop) + ' UTC' + (partial ? ' (partial)' : '');
+  return start + ' – ' + (sameDay ? stop.slice(11) : stop) + ' IST' + (partial ? ' (partial)' : '');
 }
 
 export function axisTime(time: number, stepSeconds: number, span: number) {
-  const label = utcTime(time);
-  if (stepSeconds >= 86400) return label.slice(5, 10) + ' UTC';
-  return label.slice(span >= 86400000 ? 5 : 11) + ' UTC';
+  const label = istTime(time);
+  if (stepSeconds >= 86400) return label.slice(5, 10) + ' IST';
+  return label.slice(span >= 86400000 ? 5 : 11) + ' IST';
 }

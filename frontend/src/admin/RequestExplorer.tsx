@@ -1,12 +1,13 @@
+import { bucketStart } from '../shared/format.ts';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { categories, count, date, duration, Heading, Loading, Notice, options, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
+import { categories, figure, date, duration, Heading, Loading, Notice, options, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
 import type { Row } from './ui';
-import { activityParams, captureMessages, emptyFilters, localDateInput, persistFilters, presetWindow, readFilters, searchParams, searchWindow } from './search';
+import { activityParams, captureMessages, emptyFilters, inputInstant, localDateInput, persistFilters, presetWindow, readFilters, searchParams, searchWindow } from './search';
 import type { Filters } from './search';
 import RequestDetail, { Outcome } from './RequestDetail';
 import { Strip } from './parts';
-import { Figure } from '../shared/Figure';
+import { Figure, short } from '../shared/Figure';
 import './investigation.css';
 import InvestigationRegion from './InvestigationRegion';
 
@@ -92,7 +93,7 @@ export default function RequestExplorer() {
     {listed && <>
       <div className="rq-filters">
         <Select label="Member" value={filters.memberId} onChange={value => change('memberId', value)} items={choices('All members', people, filters.memberId)} />
-        <Select label="Model" value={filters.model} onChange={value => change('model', value)} items={choices('All models', (activity.data?.models ?? []).map(m => ({ value: m.value, label: m.value + ' (' + count(m.requests) + ')' })), filters.model)} />
+        <Select label="Model" value={filters.model} onChange={value => change('model', value)} items={choices('All models', (activity.data?.models ?? []).map(m => ({ value: m.value, label: m.value + ' (' + short(m.requests) + ')' })), filters.model)} />
         <Select label="Account" value={filters.upstreamAccount} onChange={value => change('upstreamAccount', value)} items={choices('All accounts', accounts, filters.upstreamAccount)} />
         <Select label="Category" value={filters.category} onChange={value => change('category', value)} items={choices('All categories', options(categories), filters.category)} />
         <button type="button" aria-expanded={more} aria-controls="more-request-filters" onClick={() => setMore(!more)}>More filters</button>
@@ -103,7 +104,7 @@ export default function RequestExplorer() {
         <Select label="Capture" value={draft.captureState} onChange={value => setDraft({ ...draft, captureState: value })} items={[{ value: '', label: 'All captures' }, ...options(Object.keys(captureMessages))]} />
         <Select label="Usage reporting" value={draft.usageSeen} onChange={value => setDraft({ ...draft, usageSeen: value })} items={[{ value: '', label: 'Any coverage' }, { value: 'true', label: 'Usage reported' }, { value: 'false', label: 'Usage missing' }]} />
         {typed.map(item => <label key={item.key}>{labels[item.key]}<input value={draft[item.key]} onChange={event => setDraft({ ...draft, [item.key]: event.target.value })} type={item.type || 'text'} min={item.min} max={item.max} maxLength={item.length} /></label>)}
-        {(['from', 'to'] as const).map(key => <label key={key}>{labels[key]} (your timezone)<input type="datetime-local" step="0.001" value={localDateInput(draft[key])} onChange={event => setDraft({ ...draft, [key]: event.target.value ? new Date(event.target.value).toISOString() : '' })} /></label>)}
+        {(['from', 'to'] as const).map(key => <label key={key}>{labels[key]} (IST)<input type="datetime-local" step="0.001" value={localDateInput(draft[key])} onChange={event => setDraft({ ...draft, [key]: inputInstant(event.target.value) })} /></label>)}
       </div><div className="cu-bar"><button className="cu-primary" type="submit">Apply filters</button></div></form>}
       {active.length > 0 && <div className="rq-chips" aria-label="Active filters">{active.map(key => <button key={key} type="button" onClick={() => change(key, '')} aria-label={'Remove filter ' + labels[key]}><span className="cu-muted">{labels[key]}</span> <span className="cu-clip">{chipValue(key)}</span> <span aria-hidden="true">✕</span></button>)}
         <button type="button" className="cu-link" onClick={() => apply({ ...emptyFilters(), days: filters.days })}>Clear all</button></div>}
@@ -120,7 +121,7 @@ export default function RequestExplorer() {
             <td>{row.usage_seen === false ? <span className="cu-muted">Not reported</span> : <Figure value={tokens} />}</td>
             <td>{duration(row.duration_ms)}<span className="rq-meter" aria-hidden="true"><i style={{ width: 100 * (Number(row.duration_ms) || 0) / slowest + '%' }} /></span></td></tr>;
         })}</Table></div>
-        <div className="cu-bar"><button disabled={cursors.length === 1} onClick={() => setCursors(current => current.slice(0, -1))}>Previous</button><button disabled={!result.data.nextCursor} onClick={() => { if (result.data?.nextCursor) setCursors(current => [...current, result.data!.nextCursor!]); }}>Next</button><span className="cu-muted">Page {cursors.length} · {rows.length} requests · {date(window.from)} – {date(window.to)}</span></div>
+        <div className="cu-bar"><button disabled={cursors.length === 1} onClick={() => setCursors(current => current.slice(0, -1))}>Previous</button><button disabled={!result.data.nextCursor} onClick={() => { if (result.data?.nextCursor) setCursors(current => [...current, result.data!.nextCursor!]); }}>Next</button><span className="cu-muted">Page {cursors.length} · {figure(rows.length)} requests · {date(window.from)} – {date(window.to)}</span></div>
       </>}</InvestigationRegion>
     </>}
     {detail && <RequestDetail id={detail} onClose={closeDetail} tab={tab} setTab={setTab}
@@ -132,22 +133,22 @@ function ActivityPanel({ data, state, choose }: { data: Activity; state: string;
   const step = data.stepSeconds * 1000, from = Date.parse(data.from), to = Date.parse(data.to);
   const found = new Map(data.points.map(point => [Date.parse(point.time), point]));
   const times: number[] = [];
-  for (let time = Math.floor(from / step) * step; time < to; time += step) times.push(time);
+  for (let time = bucketStart(from, step); time < to; time += step) times.push(time);
   const line = (field: 'completed' | 'failed') => times.map(time => ({ time, value: found.get(time)?.[field] ?? 0 }));
   return <section className="cu-panel rq-activity" aria-label="Activity">
     <Strip items={[['Requests', <Figure value={data.requests} />], ['Failed', data.requests ? (100 * data.failed / data.requests).toFixed(1) + '%' : '—'],
       ['Average time', duration(data.averageDurationMs)], ['Tokens', <Figure value={data.tokens} />]]} />
     <div className="rq-outcomes" role="group" aria-label="Outcome">
       <button type="button" className="sm" aria-pressed={!state} onClick={() => choose('')}>All outcomes</button>
-      {data.states.map(item => <button type="button" className="sm" key={item.value} aria-pressed={state === item.value} onClick={() => choose(state === item.value ? '' : item.value)}>{words(item.value)} <span>{count(item.requests)}</span></button>)}
+      {data.states.map(item => <button type="button" className="sm" key={item.value} aria-pressed={state === item.value} onClick={() => choose(state === item.value ? '' : item.value)}>{words(item.value)} <span>{figure(item.requests)}</span></button>)}
     </div>
-    {data.requests > 0 && <Suspense fallback={<p>Loading trend…</p>}><TimeLines height={150} title="Requests over time" from={from} to={to} stepSeconds={data.stepSeconds} format={count}
+    {data.requests > 0 && <Suspense fallback={<p>Loading trend…</p>}><TimeLines height={150} title="Requests over time" from={from} to={to} stepSeconds={data.stepSeconds}
       series={[{ name: 'Completed', color: '#3fb950', points: line('completed') }, { name: 'Failed', color: '#f85149', points: line('failed') }]} /></Suspense>}
   </section>;
 }
 function MemberUsage({ days }: { days: string }) {
   const analytics = useResource<{ rows: Row[] }>('/admin/analytics?days=' + days);
-  return <Panel title="Usage by member and model"><p className="cu-muted">Last {days} days. Request filters and custom dates don’t apply here.</p><Notice error>{analytics.error}</Notice>{analytics.loading ? <Loading /> : analytics.data && <Table headings={['Member / model', 'State', 'Requests', 'Input', 'Output', 'Cache write', 'Cache read']} empty={!analytics.data.rows.length}>{analytics.data.rows.map((row, i) => <tr key={i}><td>{text(row.name)} / {text(row.model)}</td><td>{text(row.state)}</td>{['requests', 'input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].map(key => <td key={key}>{count(row[key])}</td>)}</tr>)}</Table>}</Panel>;
+  return <Panel title="Usage by member and model"><p className="cu-muted">Last {days} days. Request filters and custom dates don’t apply here.</p><Notice error>{analytics.error}</Notice>{analytics.loading ? <Loading /> : analytics.data && <Table headings={['Member / model', 'State', 'Requests', 'Input', 'Output', 'Cache write', 'Cache read']} empty={!analytics.data.rows.length}>{analytics.data.rows.map((row, i) => <tr key={i}><td>{text(row.name)} / {text(row.model)}</td><td>{text(row.state)}</td>{['requests', 'input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'].map(key => <td key={key}>{figure(row[key])}</td>)}</tr>)}</Table>}</Panel>;
 }
 function GatewayAccess({ days, inspect }: { days: string; inspect: (id: string) => void }) {
   const access = useResource<Row[]>('/admin/access?days=' + days);

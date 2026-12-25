@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { categories, Code, count, date, duration, LazyDetails, Loading, money, Notice, options, pretty, Segments, Select, text, useMutation, useResource } from './ui';
+import { categories, Code, figure, date, duration, LazyDetails, Loading, money, Notice, options, pretty, Segments, Select, text, useMutation, useResource } from './ui';
 import type { Row } from './ui';
 import { Drawer } from './parts';
 import { api, getSession } from '../shared/api';
@@ -69,9 +69,9 @@ function Summary({ data }: { data: Row }) {
     <section className="rq-block"><h3>Time <span>{duration(data.duration_ms)}</span></h3>
       {total > 0 && <div className="rq-split" aria-hidden="true"><i style={{ flexGrow: first, background: '#d29922' }} /><i style={{ flexGrow: total - first, background: 'var(--accent)' }} /></div>}
       <dl className="rq-legend"><div><dt><i style={{ background: '#d29922' }} />First response byte</dt><dd>{duration(data.first_byte_ms)}</dd></div><div><dt><i style={{ background: 'var(--accent)' }} />Receiving the answer</dt><dd>{data.first_byte_ms == null || data.duration_ms == null ? '—' : duration(total - first)}</dd></div></dl></section>
-    <section className="rq-block"><h3>Tokens <span>{count(sum)}</span></h3>
+    <section className="rq-block"><h3>Tokens <span>{figure(sum)}</span></h3>
       {sum > 0 && <div className="rq-split" aria-hidden="true">{tokens.map(([label, value], i) => <i key={label} className={'rq-t' + i} style={{ flexGrow: Number(value) || 0 }} />)}</div>}
-      <dl className="rq-legend">{tokens.map(([label, value], i) => <div key={label}><dt><i className={'rq-t' + i} />{label}</dt><dd>{count(value)}</dd></div>)}</dl>
+      <dl className="rq-legend">{tokens.map(([label, value], i) => <div key={label}><dt><i className={'rq-t' + i} />{label}</dt><dd>{figure(value)}</dd></div>)}</dl>
       {data.usage_seen === false && <p className="cu-muted">The provider reported no usage, so these zeros mean unknown.</p>}</section>
     <dl className="cu-request-facts">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     <LazyDetails summary="All request metadata">{() => <Code value={data} />}</LazyDetails></>;
@@ -86,12 +86,12 @@ function Bubble({ message }: { message: Message }) {
 }
 function Clipped({ value }: { value: string }) {
   const [full, setFull] = useState(false), long = value.length > CLIP;
-  return <div className="rq-text">{long && !full ? value.slice(0, CLIP) + '…' : value}{long && <> <button className="cu-link" onClick={() => setFull(!full)}>{full ? 'Show less' : 'Show all ' + count(value.length) + ' characters'}</button></>}</div>;
+  return <div className="rq-text">{long && !full ? value.slice(0, CLIP) + '…' : value}{long && <> <button className="cu-link" onClick={() => setFull(!full)}>{full ? 'Show less' : <>Show all {figure(value.length)} characters</>}</button></>}</div>;
 }
 /** The newest messages explain a request; earlier history loads on demand so long sessions open quickly. */
 function Conversation({ messages }: { messages: Message[] }) {
   const [shown, setShown] = useState(SHOWN), start = Math.max(0, messages.length - shown);
-  return <>{start > 0 && <button onClick={() => setShown(shown + 50)}>Show {Math.min(50, start)} earlier messages ({count(start)} hidden)</button>}
+  return <>{start > 0 && <button onClick={() => setShown(shown + 50)}>Show {Math.min(50, start)} earlier messages ({figure(start)} hidden)</button>}
     {messages.slice(start).map((message, i) => <Bubble key={start + i} message={message} />)}</>;
 }
 
@@ -111,7 +111,7 @@ function CaptureContent({ id, section, startedAt, eventCount }: { id: string; se
       : section === 'output' && !body && eventCount > 0 ? <Streamed id={id} />
       : <>{readable && <Segments label="Format" value={raw ? 'raw' : 'readable'} onChange={value => setRaw(value === 'raw')} values={[{ value: 'readable', label: 'Readable' }, { value: 'raw', label: 'Raw JSON' }]} />}
         {!readable || raw ? <Code value={body} /> : input ? <>
-          <p className="cu-muted">{count(input.messages.length)} {input.messages.length === 1 ? 'message' : 'messages'}{input.tools.length ? ' · ' + input.tools.length + ' tools available' : ''}</p>
+          <p className="cu-muted">{figure(input.messages.length)} {input.messages.length === 1 ? 'message' : 'messages'}{input.tools.length ? <> · {figure(input.tools.length)} tools available</> : ''}</p>
           {input.tools.length > 0 && <LazyDetails summary="Tools offered to the model">{() => <p>{input.tools.join(', ')}</p>}</LazyDetails>}
           <Conversation messages={input.messages} /></> : <Bubble message={output!} />}</>)}
     {resource.error && <p className="cu-muted">This capture may have expired or changed. Refresh detail to load its current summary.</p>}
@@ -138,7 +138,7 @@ function Streamed({ id }: { id: string }) {
     return () => controller.abort();
   }, [id, wanted]);
   const message = useMemo(() => streamedMessage(events), [events]);
-  return <><p className="cu-muted">Streamed answer, rebuilt from {count(events.length)} stored events. The Events tab has the originals.</p><Notice error>{error}</Notice>
+  return <><p className="cu-muted">Streamed answer, rebuilt from {figure(events.length)} stored events. The Events tab has the originals.</p><Notice error>{error}</Notice>
     {message ? <Bubble message={message} /> : state === 'done' && <Notice>These events contain no readable answer. See the Events tab.</Notice>}
     {state === 'loading' ? <Loading /> : state === 'more' && <button onClick={() => setWanted(wanted + 1)}>Load more of the answer</button>}</>;
 }
@@ -147,7 +147,7 @@ function Events({ id, eventCount }: { id: string; eventCount: unknown }) {
   const events = useResource<Row[]>('/admin/requests/' + encodeURIComponent(id) + '/events?after=' + pages.at(-1) + '&limit=100');
   const rows = events.data || [];
   return <><Notice error>{events.error}</Notice>{events.loading ? <Loading /> : events.data && <>
-    <p className="cu-muted">{rows.length ? 'Sequences ' + text(rows[0].sequence) + '–' + text(rows.at(-1)?.sequence) : 'No events on this page. Non-streaming responses use Response.'} · {count(eventCount)} reported stored events</p>
+    <p className="cu-muted">{rows.length ? 'Sequences ' + text(rows[0].sequence) + '–' + text(rows.at(-1)?.sequence) : 'No events on this page. Non-streaming responses use Response.'} · {figure(eventCount)} reported stored events</p>
     {rows.map(row => <LazyDetails key={text(row.sequence)} summary={<>#{text(row.sequence)} · {text(row.event_type)} · {duration(row.elapsed_ms)}{row.truncated ? ' · incomplete frame' : ''}</>}>{() => <Code value={row.event_data} />}</LazyDetails>)}
     <div className="cu-bar"><button disabled={pages.length === 1} onClick={() => setPages(current => current.slice(0, -1))}>Previous events</button><button disabled={rows.length < 100} onClick={() => setPages(current => [...current, Number(rows.at(-1)?.sequence)])}>Next events</button></div></>}</>;
 }

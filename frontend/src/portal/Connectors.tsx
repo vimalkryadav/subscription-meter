@@ -1,3 +1,4 @@
+import { Figure } from '../shared/Figure';
 import { Select } from '../shared/Select';
 import { useEffect, useState } from 'react';
 import { api } from '../shared/api';
@@ -43,7 +44,7 @@ export default function Connectors({ revision }: { revision: number }) {
       : !catalog ? <p role="status">Loading connectors…</p>
       : !entries.length ? <p>No connectors are enabled.</p> : <>
       <label><input type="checkbox" checked={all} onChange={() => setSelected(all ? [] : entries.map(entry => entry.id))} />
-        Select all ({chosen.length} of {entries.length})</label>
+        Select all (<Figure value={chosen.length} /> of <Figure value={entries.length} />)</label>
       {[...new Set(entries.map(entry => entry.category))].map(category => <section key={category}>
         <h3>{category}</h3>
         {google?.category === category && <p className="connector-help"><strong>Experimental per Google.</strong>{' '}

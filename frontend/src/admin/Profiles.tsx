@@ -1,3 +1,4 @@
+import { Figure, short } from '../shared/Figure';
 import { useEffect, useState } from 'react';
 import { link } from './navigation';
 import { Drawer, Meter, usageTone } from './parts';
@@ -42,15 +43,15 @@ export default function Profiles({ item }: { item: string }) {
     {!opened && profiles.data && !linked && <Notice error>That profile no longer exists or is archived.</Notice>}
     {edit && <Editor key={edit === 'new' ? 'new' : edit.id} profile={edit === 'new' ? undefined : edit} close={close} saved={profiles.refresh} />}
     {profiles.loading && !profiles.data ? <Loading /> : <div className="cu-cards">{profiles.data?.filter(p => !p.archivedAt).map(p => <article className="cu-item" key={p.id} aria-label={p.name}>
-      <div className="cu-split"><h2>{p.name}</h2><a href={link('keys', p.id)} aria-label={p.keys.length + ' keys on ' + p.name}>{p.keys.length} {p.keys.length === 1 ? 'key' : 'keys'}</a></div>
+      <div className="cu-split"><h2>{p.name}</h2><a href={link('keys', p.id)} aria-label={short(p.keys.length) + ' keys on ' + p.name}><Figure value={p.keys.length} /> {p.keys.length === 1 ? 'key' : 'keys'}</a></div>
       <p className="cu-muted">{p.description || 'No description'}</p>
       <dl className="cu-facts"><div><dt>Each key</dt><dd>{limits(p)}</dd></div><div><dt>Accounts · {p.accountMode === 'rotate' ? 'rotate' : 'in order'}</dt><dd>{p.allowedDeployments.map(id => names.get(id) ?? id).join(p.accountMode === 'rotate' ? ', ' : ' → ') || 'None'}</dd></div>
         <div><dt>Paid fallback</dt><dd>{!p.paidFallbackEnabled ? 'Off' : money(p.spentUsd) + (p.paidWeeklyBudgetUsd == null ? ' this week · no cap' : ' of ' + money(p.paidWeeklyBudgetUsd) + ' this week')}</dd></div></dl>
       {p.paidFallbackEnabled && Boolean(p.paidWeeklyBudgetUsd) && <Meter percent={100 * p.spentUsd / p.paidWeeklyBudgetUsd!} tone={usageTone(100 * p.spentUsd / p.paidWeeklyBudgetUsd!)} />}
       <div className="cu-bar"><button disabled={mutation.busy} onClick={() => setEdit(p)}>Edit</button><button disabled={mutation.busy} onClick={() => void action(p, 'duplicate')}>Duplicate</button>
         <button disabled={mutation.busy || p.id === 'default' || !!p.keys.length} title={p.id === 'default' ? 'Default cannot be archived' : p.keys.length ? 'Move its keys first' : undefined} onClick={() => void action(p, 'archive')}>Archive</button></div></article>)}</div>}
-    {archived.length > 0 && <details><summary>Archived profiles ({archived.length})</summary><ul>{archived.map(p => <li key={p.id}>{p.name} <span className="cu-muted">· {limits(p)} · {money(p.spentUsd)} this week</span></li>)}</ul></details>}
-    <p className="cu-muted">Weekly spend includes pending reservations and resets Monday at 00:00 UTC. Assign keys in <a href="#/settings/members">Members & keys</a>.</p>
+    {archived.length > 0 && <details><summary>Archived profiles (<Figure value={archived.length} />)</summary><ul>{archived.map(p => <li key={p.id}>{p.name} <span className="cu-muted">· {limits(p)} · {money(p.spentUsd)} this week</span></li>)}</ul></details>}
+    <p className="cu-muted">Weekly spend includes pending reservations and resets Monday 5:30 AM IST. Assign keys in <a href="#/settings/members">Members & keys</a>.</p>
   </>;
 }
 
@@ -122,9 +123,9 @@ export function useAssignments(refresh: () => void) {
   const toolbar = <><Notice error>{profiles.error || mutation.error}</Notice>
     <div className={'cu-bulk-bar' + (count ? ' is-active' : '')} role="region" aria-label="Change profile for selected keys">
       {count ? <>
-        <strong>{count} {count === 1 ? 'key' : 'keys'} selected</strong>
+        <strong><Figure value={count} /> {count === 1 ? 'key' : 'keys'} selected</strong>
         <Select label="Apply profile" value={target} items={[{ value: '', label: 'Choose profile' }, ...items]} onChange={setTarget} />
-        <button className="cu-primary" disabled={!target || mutation.busy} onClick={() => void assign(target)}>{mutation.busy ? 'Applying…' : 'Apply to ' + count}</button>
+        <button className="cu-primary" disabled={!target || mutation.busy} onClick={() => void assign(target)}>{mutation.busy ? 'Applying…' : <>Apply to <Figure value={count} /></>}</button>
         <button onClick={() => setSelected([])}>Clear</button>
       </> : <span className="cu-muted">Tick keys to change their profile together.</span>}
     </div></>;

@@ -1,3 +1,4 @@
+import { Figure } from './Figure';
 import { Select } from './Select';
 import { useState } from 'react';
 import { pageSizes, pageWindow, type PageSize } from './pageWindow';
@@ -14,7 +15,7 @@ export function usePagination(total: number) {
 export function Pagination({ total, paging, label }: { total: number; paging: ReturnType<typeof usePagination>; label: string }) {
   if (total <= pageSizes[0]) return null;
   return <nav className="workspace-pagination" aria-label={label + ' pagination'}>
-    <span aria-live="polite">{paging.start + 1}–{paging.end} of {total.toLocaleString()} · Page {paging.page + 1} of {paging.pages}</span>
+    <span aria-live="polite">{paging.start + 1}–{paging.end} of <Figure value={total} /> · Page {paging.page + 1} of {paging.pages}</span>
     <div className="workspace-pagination-controls">
       <Select label="Rows per page" value={String(paging.size)} items={pageSizes.map(size => ({ value: String(size), label: String(size) }))} onChange={value => {
         const size = pageSizes.find(n => n === Number(value));

@@ -1,3 +1,4 @@
+import { bucketStart } from '../shared/format.ts';
 import { topFive } from '../shared/charts/lines.ts';
 
 type Session = { lastRequestAt: string; category: string | null };
@@ -7,7 +8,7 @@ export function sessionTrend(records: Session[], visible: Session[], days: numbe
   const stepSeconds = days === 1 ? 3600 : 86400;
   const step = stepSeconds * 1000;
   const from = to - days * 86400000;
-  const first = Math.floor(from / step) * step;
+  const first = bucketStart(from, step);
   // The server limits the newest records before local member, category and search filters.
   const capped = records.length >= sessionLimit;
   const oldest = capped ? Math.min(...records.map(row => Date.parse(row.lastRequestAt))) : from;

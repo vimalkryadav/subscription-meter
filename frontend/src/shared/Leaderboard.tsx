@@ -1,6 +1,7 @@
+import { bucketStart } from './format';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { ResponsiveTable, Segmented } from './design';
-import { Figure, short } from './Figure';
+import { Figure } from './Figure';
 import { Pagination, usePagination } from './Pagination';
 import { palette } from './charts/palette';
 import { DAY, movement, ranks, toggleSlot, track, type LeaderboardEntry, type Metric } from './ranking';
@@ -31,7 +32,7 @@ export function Leaderboard({ entries }: { entries: LeaderboardEntry[] }) {
   const [running, setRunning] = useState(true);
   // Daily history is only sent to administrators, so only they can compare people over time.
   const compare = entries.length > 0 && entries.every((e) => e.daily);
-  const today = Math.floor(Date.now() / DAY) * DAY;
+  const today = bucketStart(Date.now(), DAY);
   const place = ranks(entries.map((e) => e[metric])), moved = movement(entries, metric, today);
   const order = entries.map((_, i) => i).sort((a, b) => entries[b][metric] - entries[a][metric] || a - b);
   const [slots, setSlots] = useState<(number | null)[]>(() => Array.from({ length: 6 }, (_, i) => (i < 5 ? (order[i] ?? null) : null)));
@@ -48,13 +49,13 @@ export function Leaderboard({ entries }: { entries: LeaderboardEntry[] }) {
 
   function next(id: number) {
     const ahead = order.filter((other) => entries[other][metric] > entries[id][metric]).at(-1);
-    return ahead === undefined ? 'Leading' : short(entries[ahead][metric] - entries[id][metric]) + ' behind ' + entries[ahead].label;
+    return ahead === undefined ? 'Leading' : <><Figure value={entries[ahead][metric] - entries[id][metric]} /> behind {entries[ahead].label}</>;
   }
   function change(id: number) {
     const by = moved[id];
     if (!by) return by === null ? null : <span className="cu-muted" title="Same place as 7 days ago">–</span>;
     return <span className={'lb-move ' + (by > 0 ? 'up' : 'down')} title={(by > 0 ? 'Up ' : 'Down ') + Math.abs(by) + ' since 7 days ago'}>
-      {by > 0 ? '▲' : '▼'} {Math.abs(by)}<span className="sr-only"> {by > 0 ? 'up' : 'down'} since 7 days ago</span></span>;
+      {by > 0 ? '▲' : '▼'} <Figure value={Math.abs(by)} /><span className="sr-only"> {by > 0 ? 'up' : 'down'} since 7 days ago</span></span>;
   }
   if (!entries.length) return <p className="ux-state">No leaderboard activity yet.</p>;
   return <>

@@ -17,8 +17,7 @@ test('weekly quota labels remain distinct and Fable drilldowns preserve family s
  const quota=await readFile(new URL('../src/admin/quota.ts',import.meta.url),'utf8');
  const {quotaLabel}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(quota)).toString('base64'));
  assert.equal(quotaLabel('seven_day'),'Weekly — all models');assert.equal(quotaLabel('seven_day_fable'),'Weekly — Fable');
- const search=await readFile(new URL('../src/admin/search.ts',import.meta.url),'utf8');
- const {readFilters,searchParams}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(search)).toString('base64'));
+ const {readFilters,searchParams}=await import('../src/admin/search.ts');
  const filters=readFilters('?rq_modelFamily=fable&rq_memberId=alice');assert.equal(filters.modelFamily,'fable');
  assert.equal(searchParams(filters,{from:'2026-11-01T00:00:00Z',to:'2026-11-08T00:00:00Z'}).get('modelFamily'),'fable');
 });

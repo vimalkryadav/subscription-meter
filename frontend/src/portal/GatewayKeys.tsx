@@ -1,3 +1,4 @@
+import { Figure } from '../shared/Figure';
 import { whileIssuingKey } from '../shared/keyNavigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../shared/api';
@@ -122,7 +123,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
   }
 
   return <section className="card gateway-keys" aria-labelledby="gateway-keys-title" aria-busy={busy || loading}>
-    <div className="row"><h2 id="gateway-keys-title">Gateway keys</h2>{data && <span className="muted">{activeCount} of {limit} active</span>}</div>
+    <div className="row"><h2 id="gateway-keys-title">Gateway keys</h2>{data && <span className="muted"><Figure value={activeCount} /> of {limit} active</span>}</div>
     <p>Use a separate key for each device or project.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div role="status">{status && <p className="notice">{status}</p>}</div>
@@ -144,7 +145,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
             <td role="cell" data-label="Key prefix"><code>{key.keyPrefix || '—'}</code></td>
             <td role="cell" data-label="Request limits">{key.rpm == null ? 'No RPM limit' : key.rpm + ' RPM'} · {key.concurrency == null ? 'No concurrency limit' : key.concurrency + ' concurrent'}</td>
             <td role="cell" data-label="Profile">{key.profileName}</td>
-            <td role="cell" data-label="Requests (30 days)">{(data.usage.find(row => row.gatewayKeyId === key.id)?.requests ?? 0).toLocaleString()}</td>
+            <td role="cell" data-label="Requests (30 days)">{<Figure value={data.usage.find(row => row.gatewayKeyId === key.id)?.requests ?? 0} />}</td>
             <td role="cell" className="gateway-key-actions" data-label="Actions">{key.active && <div className="actions">
               <button type="button" className="secondary" aria-label={`Edit ${key.label}`} disabled={locked} onClick={() => setEdit({ key, label: key.label })}>Edit</button>
               <button type="button" className="secondary" aria-label={`Rotate ${key.label}`} disabled={locked} onClick={() => setConfirm({ key, action: 'rotate' })}>Rotate</button>
@@ -153,7 +154,7 @@ export default function GatewayKeys({ legacyToken, revision, onLegacyTokenChange
           </tr>;
         })}</tbody>
       </table></div>}
-      {unattributed > 0 && <p className="muted">{unattributed.toLocaleString()} requests from the last 30 days were not attributed to a key.</p>}
+      {unattributed > 0 && <p className="muted">{<Figure value={unattributed} />} requests from the last 30 days were not attributed to a key.</p>}
       {data.keys.some(key => key.legacy && key.active) && (legacyToken ? <details className="token-reveal" open={showLegacy} onToggle={event => setShowLegacy(event.currentTarget.open)}>
         <summary>Show original key</summary>
         {showLegacy && <><p>Paste this key at the setup command’s hidden prompt. Keep it private.</p><pre tabIndex={0} aria-label="Original gateway key">{legacyToken}</pre><button type="button" onClick={() => copy(legacyToken)}>Copy original key</button></>}

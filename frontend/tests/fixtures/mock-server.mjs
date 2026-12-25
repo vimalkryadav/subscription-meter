@@ -1,3 +1,4 @@
+import { bucketStart } from '../../src/shared/format.ts';
 // Local QA only. Restart to reset all changes. Never proxies requests or reads credentials.
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
@@ -552,7 +553,7 @@ function overview(viewer) {
     (r) => owner(r.member_id),
     (id, items) => ({ label: find(members, id).name, ...totals(items), you: !!viewer && owner(viewer) === id,
       // Only administrators receive the day-by-day history.
-      ...(!viewer && { daily: group(items, (r) => Math.floor(Date.parse(r.started_at) / 864e5) * 864e5, (day, rows) => ({ day: Number(day), ...totals(rows) })).sort((a, b) => a.day - b.day) }) }),
+      ...(!viewer && { daily: group(items, (r) => bucketStart(Date.parse(r.started_at), day), (day, rows) => ({ day: Number(day), ...totals(rows) })).sort((a, b) => a.day - b.day) }) }),
   ).sort((a, b) => b.tokens - a.tokens);
   return { own, leaderboard };
 }
@@ -608,7 +609,7 @@ get('/admin/request-search/activity', ({ q }) => {
   return {
     from: q.from, to: q.to, stepSeconds: step, requests: rows.length, failed: number(rows, 'failed'), pending: number(rows, 'pending'), tokens: sum(rows, tokens),
     averageDurationMs: rows.length ? Math.round(sum(rows, (r) => r.duration_ms) / rows.length) : null,
-    points: group(rows, (r) => Math.floor(Date.parse(r.started_at) / step / 1000) * step * 1000, (time, items) => ({ time: iso(Number(time)), completed: number(items, 'completed'), failed: number(items, 'failed'), pending: number(items, 'pending') })).sort((a, b) => a.time.localeCompare(b.time)),
+    points: group(rows, (r) => bucketStart(Date.parse(r.started_at), step * 1000), (time, items) => ({ time: iso(Number(time)), completed: number(items, 'completed'), failed: number(items, 'failed'), pending: number(items, 'pending') })).sort((a, b) => a.time.localeCompare(b.time)),
     states: facet(all({ ...q, state: '' }), 'state'), models: facet(all({ ...q, model: '' }), 'model'),
   };
 });
@@ -1203,7 +1204,7 @@ get('/admin/accounting', ({ q }) => {
       }),
     ),
     stepSeconds: q.days === '1' ? 3600 : 86400,
-    timeline: group(rows, (r) => (q.days === '1' ? r.started_at.slice(0, 13) + ':00Z' : r.started_at.slice(0, 10)) + '|' + r.work_category, (key, list) => ({ bucket: Date.parse(key.split('|')[0]) / 1000, category: list[0].work_category, requests: list.length, reportedTokens: sum(list, tokens), knownValueUsd: sum(list, value) })),
+    timeline: group(rows, (r) => bucketStart(Date.parse(r.started_at), q.days === '1' ? hour : day) + '|' + r.work_category, (key, list) => ({ bucket: Number(key.split('|')[0]) / 1000, category: list[0].work_category, requests: list.length, reportedTokens: sum(list, tokens), knownValueUsd: sum(list, value) })),
     quota: { state: 'available', snapshots },
     notes: [
       'Member percentages are shares of recorded tokens, not shares of subscription allowance.',
@@ -1227,7 +1228,7 @@ get('/admin/metrics', ({ q }) => {
   const hours = Number(q.hours || 6),
     stepSeconds = { 1: 60, 6: 300, 24: 900, 168: 3600 }[hours] || 900;
   const rows = recent(hours / 24).reverse();
-  const bucket = (r) => Math.floor(Date.parse(r.started_at) / 1000 / stepSeconds) * stepSeconds;
+  const bucket = (r) => bucketStart(Date.parse(r.started_at), stepSeconds * 1000) / 1000;
   const top = (items) => items.sort((a, b) => b.requests - a.requests).slice(0, 10);
   const {
     input_tokens,

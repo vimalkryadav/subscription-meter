@@ -48,6 +48,7 @@ test('tooltip preserves zero and caller units, marks missing values and breaks g
     tooltipValue(0, (v) => v + ' ms'),
     '0 ms',
   );
+  assert.equal(tooltipValue(12345), (12345).toLocaleString());
   for (const value of [null, undefined, NaN, Infinity]) assert.equal(tooltipValue(value), 'No sample');
   assert.deepEqual(
     lineRows(
@@ -81,10 +82,10 @@ test('dense counts and percentiles keep each source interval, including partial 
   assert.deepEqual(rows[0], { time: 12345, end: step, values: [0, 20] });
   assert.deepEqual(rows[1], { time: step, end: 2 * step, values: [1, 900] });
   assert.deepEqual(rows.at(-1), { time: 96 * step, end: 96 * step + 12345, values: [96, 20] });
-  assert.equal(intervalLabel(rows[0], 900), '1970-01-01 00:00:12.345 – 00:15 UTC (partial)');
-  assert.equal(intervalLabel(rows[95], 900), '1970-01-01 23:45 – 1970-01-02 00:00 UTC');
-  assert.equal(axisTime(step, 900, 86400000), '01-01 00:15 UTC');
-  assert.equal(axisTime(0, 86400, 7 * 86400000), '01-01 UTC');
+  assert.equal(intervalLabel(rows[0], 900), '1970-01-01 05:30:12.345 – 05:45 IST (partial)');
+  assert.equal(intervalLabel(rows[95], 900), '1970-01-02 05:15 – 05:30 IST');
+  assert.equal(axisTime(step, 900, 86400000), '01-01 05:45 IST');
+  assert.equal(axisTime(0, 86400, 7 * 86400000), '01-01 IST');
 });
 
 test('markers are per series, including zero, lone points and both sides of missing intervals', () => {
@@ -107,10 +108,10 @@ test('session cap precedes filtering and leaves unavailable buckets blank', () =
   assert.equal(trend.capped, true);
   assert.deepEqual(trend.series[0].points.slice(-4).map(p => p.value), [null, null, 0, 1]);
   const rows = intervalRows(trend.series, trend.stepSeconds, trend.from, trend.to);
-  assert.equal(intervalLabel(rows.at(-1), 3600), '1970-01-02 00:00 – 00:30 UTC (partial)');
+  assert.equal(intervalLabel(rows.at(-1), 3600), '1970-01-02 05:30 – 06:00 IST (partial)');
   assert.equal(sessionTrend(records, records, 1, to).series[0].points[22].value, 1);
   assert.equal(sessionTrend(records.slice(1), [records[0]], 1, to).series[0].points[0].value, 0);
   const daily = sessionTrend(records, records, 7, to);
   assert.equal(daily.stepSeconds, 86400);
-  assert.deepEqual(daily.series[0].points.slice(-3).map(p => p.value), [null, 1, 499]);
+  assert.deepEqual(daily.series[0].points.slice(-3).map(p => p.value), [null, null, 500]);
 });

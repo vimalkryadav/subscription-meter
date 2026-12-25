@@ -1,3 +1,4 @@
+import { Figure } from '../shared/Figure';
 import RouteErrorBoundary from '../shared/RouteErrorBoundary';
 import { keepKeysMounted } from '../shared/keyNavigation';
 import { ResponsiveTable } from '../shared/design';
@@ -466,15 +467,15 @@ export default function PortalApp() {
                     <dl className="usage-summary">
                       <div>
                         <dt>Requests</dt>
-                        <dd>{totals.requests.toLocaleString()}</dd>
+                        <dd>{<Figure value={totals.requests} />}</dd>
                       </div>
                       <div>
                         <dt>Input tokens</dt>
-                        <dd>{totals.input.toLocaleString()}</dd>
+                        <dd>{<Figure value={totals.input} />}</dd>
                       </div>
                       <div>
                         <dt>Output tokens</dt>
-                        <dd>{totals.output.toLocaleString()}</dd>
+                        <dd>{<Figure value={totals.output} />}</dd>
                       </div>
                     </dl>
                     <details>
@@ -504,7 +505,7 @@ export default function PortalApp() {
                                   row.cache_creation_input_tokens,
                                   row.cache_read_input_tokens,
                                 ].map((value, i) => (
-                                  <td key={i}>{typeof value === 'number' ? value.toLocaleString() : value}</td>
+                                  <td key={i}>{typeof value === 'number' ? <Figure value={value} /> : value}</td>
                                 ))}
                               </tr>
                             ))}

@@ -5,7 +5,7 @@ import { openRequestScope } from './search';
 import './investigation.css';
 import { sessionLimit, sessionTrend } from './sessionTrend';
 import { useMemo, useState } from 'react';
-import { categories, count, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Table, useMutation, useResource } from './ui';
+import { categories, figure, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Table, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
 
 
@@ -38,9 +38,9 @@ export function Sessions() {
       <Select label="Member" value={member} onChange={setMember} items={[{ value: '', label: 'All members' }, ...members.map(([value, label]) => ({ value, label }))]} />
       <Select label="Category" value={category} onChange={setCategory} items={[{ value: '', label: 'All categories' }, ...options(categories)]} />
       <label className="cu-search-field">Search summaries<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Project, task or member" /></label></div>
-    {visible && <section className="cu-panel"><Strip items={[['Sessions', count(visible.length), capped ? 'Newest ' + sessionLimit + ' only' : undefined], ['Members', count(new Set(visible.map(row => row.memberId)).size)], ['Requests', count(visible.reduce((sum, row) => sum + row.requestCount, 0))],
-      ['Summarized', visible.length ? Math.round(100 * done / visible.length) + '%' : '—'], ['Most common', busiest?.[0] ?? '—', busiest ? count(busiest[1]) + ' sessions' : undefined]]} /></section>}
-    {top.length > 0 && <Chart title={`Sessions by category per UTC ${period}`} series={top} from={from} to={to} stepSeconds={stepSeconds} />}
+    {visible && <section className="cu-panel"><Strip items={[['Sessions', figure(visible.length), capped ? 'Newest ' + sessionLimit + ' only' : undefined], ['Members', figure(new Set(visible.map(row => row.memberId)).size)], ['Requests', figure(visible.reduce((sum, row) => sum + row.requestCount, 0))],
+      ['Summarized', visible.length ? Math.round(100 * done / visible.length) + '%' : '—'], ['Most common', busiest?.[0] ?? '—', busiest ? <>{figure(busiest[1])} sessions</> : undefined]]} /></section>}
+    {top.length > 0 && <Chart title={`Sessions by category per ${period}`} series={top} from={from} to={to} stepSeconds={stepSeconds} />}
     {capped && <p className="cu-muted">Earlier history is unavailable, so the oldest {period} may be incomplete.</p>}
     {sessions.loading && !sessions.data ? <Loading /> : <Table label="Sessions" headings={['Session', 'Category', 'Requests', 'Last active', '']} empty={!visible?.length}>{visible?.map(row => {
       const name = row.memberName ?? row.memberId, lasted = Date.parse(row.lastRequestAt) - Date.parse(row.firstRequestAt);
@@ -48,7 +48,7 @@ export function Sessions() {
         <td className="ss-main"><Avatar name={name} /><div><strong>{row.summary ?? <span className="cu-muted">Not summarized yet</span>}</strong><span className="cu-muted">{name} · <span className="cu-mono" title={row.sessionId}>{row.sessionId.slice(0, 8)}</span></span>
           {row.status !== 'ok' && <StatusLabel status={row.status === 'failed' ? 'crit' : 'warn'}>{statusLabels[row.status] ?? row.status}</StatusLabel>}{row.lastError && <span className="cu-muted">{row.lastError}</span>}</div></td>
         <td>{row.category ? <button className="cu-badge" onClick={() => setCategory(row.category!)}>{row.category}</button> : '—'}</td>
-        <td>{count(row.requestCount)}</td>
+        <td>{figure(row.requestCount)}</td>
         <td title={date(row.firstRequestAt) + ' – ' + date(row.lastRequestAt)}>{ago(row.lastRequestAt)}<br /><span className="cu-muted">{lasted >= 60000 ? 'lasted ' + span(row.firstRequestAt, Date.parse(row.lastRequestAt)) : 'under a minute'}</span></td>
         <td><button className="sm" aria-label={'View requests from ' + name + ' during session ' + row.sessionId.slice(0, 8)} onClick={() => openRequestScope({ memberId: row.memberId }, row.firstRequestAt, new Date(Date.parse(row.lastRequestAt) + 1000).toISOString())}>View requests</button></td></tr>;
     })}</Table>}
@@ -86,7 +86,7 @@ export function OpenAIApi() {
         <label>Output $ / 1M tokens<input required type="number" min="0" max="1000" step="0.000001" value={values.outputUsdPerMTok} onChange={event => change('outputUsdPerMTok', event.target.value)} /></label>
         <div className="cu-bar"><button className="cu-primary" disabled={save.busy || !form}>{save.busy ? 'Saving…' : 'Save settings'}</button>{form && <button type="button" onClick={() => setForm(null)}>Discard changes</button>}</div>
       </form><p className="cu-muted">This inner limit applies only to summaries and is checked before the broker’s own budgets. Choosing a model fills in the broker’s prices for it. The summaries virtual key must allow the chosen model. Changes are recorded in the admin action log.</p></Panel>
-      <Panel title="Recent summary calls"><Table headings={['Time', 'Purpose', 'Model', 'Result', 'Tokens in / out', 'Cost']} empty={!data.recent.length}>{data.recent.map((row, index) => <tr key={index}><td>{date(row.createdAt)}</td><td>{row.purpose.replaceAll('_', ' ')}</td><td>{row.model}</td><td>{row.state}</td><td>{count(row.inputTokens)} / {count(row.outputTokens)}</td><td>{money(row.state === 'settled' ? row.costUsd : row.reservedUsd)}{row.state !== 'settled' && row.state !== 'failed' && <span className="cu-muted"> (reserved)</span>}</td></tr>)}</Table></Panel>
+      <Panel title="Recent summary calls"><Table headings={['Time', 'Purpose', 'Model', 'Result', 'Tokens in / out', 'Cost']} empty={!data.recent.length}>{data.recent.map((row, index) => <tr key={index}><td>{date(row.createdAt)}</td><td>{row.purpose.replaceAll('_', ' ')}</td><td>{row.model}</td><td>{row.state}</td><td>{figure(row.inputTokens)} / {figure(row.outputTokens)}</td><td>{money(row.state === 'settled' ? row.costUsd : row.reservedUsd)}{row.state !== 'settled' && row.state !== 'failed' && <span className="cu-muted"> (reserved)</span>}</td></tr>)}</Table></Panel>
     </>}
   </>;
 }

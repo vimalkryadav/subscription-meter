@@ -15,7 +15,7 @@ export function movement(entries: LeaderboardEntry[], metric: Metric, today: num
   const then = ranks(before), now = ranks(entries.map((e) => e[metric]));
   return entries.map((_, i) => (before[i] ? then[i] - now[i] : null));
 }
-/** One point per UTC day, filling quiet days, as daily counts or a running total. */
+/** One point per India day, filling quiet days, as daily counts or a running total. */
 export function track(daily: Daily[], metric: Metric, from: number, today: number, running: boolean) {
   const byDay = new Map(daily.map((d) => [d.day, d[metric]]));
   const points: { time: number; value: number }[] = [];
