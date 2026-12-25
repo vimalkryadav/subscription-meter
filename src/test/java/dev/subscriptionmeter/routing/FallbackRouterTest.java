@@ -177,6 +177,33 @@ class FallbackRouterTest {
         assertThat(broker.bodies).isEmpty();
     }
 
+    @Test void oneRefusedRequestNeverBlocksTheAccountForOthers() throws Exception {
+        deployments.add(new Deployment("claude-second", "Second", "anthropic", "second", 1, 100, true, null, null, null));
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary", "claude-second"), true, false, null);
+        anthropic.status = 429; claude2.status = 429; // no limit headers, as for a plain API call
+        try (var reply = send("plain", "claude-opus-5-5")) {
+            assertThat(reply.status()).isEqualTo(429);
+            assertThat(body(reply)).contains("Claude refused this request").doesNotContain("Usage limit reached");
+        }
+        assertThat(anthropic.calls).hasSize(1);
+        assertThat(claude2.calls).hasSize(1);
+        anthropic.status = 200; claude2.status = 200;
+        try (var reply = send("someone-else", "claude-opus-5-5")) { assertThat(reply.status()).isEqualTo(200); }
+
+        // The same call is answered by Codex when the profile has it.
+        anthropic.status = 429; claude2.status = 429;
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary", "claude-second", "codex-primary"), false, false, null);
+        try (var reply = send("plain", "claude-opus-5-5")) { assertThat(reply.routedAccount()).isEqualTo("codex"); }
+
+        // A real limit still blocks the account until its reset.
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary"), true, false, null);
+        claudeOutOfQuota();
+        try (var reply = send("s1", "claude-opus-5-5")) { assertThat(body(reply)).contains("Usage limit reached"); }
+        int calls = anthropic.calls.size();
+        try (var reply = send("s2", "claude-opus-5-5")) { assertThat(reply.status()).isEqualTo(429); }
+        assertThat(anthropic.calls).hasSize(calls);
+    }
+
     @Test void profileAllowsPaidAfterSaturationButNeverAfterContextOrSizeRefusal() throws Exception {
         deployments.set(0, new Deployment("claude-primary","Claude","anthropic","primary",1,100,true,1,null,null));
         profile = new KeyProfiles.Policy("test",List.of("claude-primary"),false,true,null);

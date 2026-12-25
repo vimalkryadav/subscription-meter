@@ -415,7 +415,7 @@ The gateway prefers the session’s current subscription while it remains eligib
 
 Global priority, strategy and reservations do not override the profile order. **Settings → Model mapping** determines which OpenAI model handles a Claude model request on an OpenAI route. Explicit GPT selections require the global GPT option and use eligible Codex subscriptions only.
 
-A provider 429 can block that account until reset or a retry interval. Repeated transient failures can put it into cooldown. The router can try another account before streaming starts. It does not switch accounts halfway through a reply. Token counting can use a local estimate.
+A provider 429 with limit headers blocks that account until its reset. Claude also answers 429, without those headers, to single requests it won't serve on a subscription, such as plain API calls that don't come from Claude Code. Such a request moves to the profile's next account and never blocks others; give keys used by scripts a profile that includes Codex. Repeated transient failures can put it into cooldown. The router can try another account before streaming starts. It does not switch accounts halfway through a reply. Token counting can use a local estimate.
 
 ### When the profile runs out of accounts
 
