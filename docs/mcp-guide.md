@@ -2,7 +2,7 @@
 
 The administrator MCP server gives compatible AI clients named tools for inspecting and managing vimal-code. It runs as a **local stdio bridge** on the machine running the MCP client, and calls the platform's existing HTTPS admin APIs. It adds no public `/mcp` endpoint, no extra tunnel, no hosted OAuth application and no provider-generation route.
 
-This guide describes the implemented bridge in `mcp/`, its tested limits and its setup as of **8 November 2026**. Read the administrator guide for business meanings and operating procedures.
+This guide describes the implemented bridge in `mcp/`, its tested limits and its setup as of **25 December 2026**. Read the administrator guide for business meanings and operating procedures.
 
 ## Architecture and access model
 
@@ -74,12 +74,12 @@ The following example is for clients that accept a `mcpServers` JSON configurati
 | --- | --- | --- |
 | `CONTROL_USAGE_URL` | Exact HTTPS platform origin | Required |
 | `CONTROL_USAGE_MCP_SESSION_FILE` | Absolute path to the private origin-bound session file | Required |
-| `CONTROL_USAGE_MCP_WRITES` | Advertise the seven named administrative action tools | `false` |
-| `CONTROL_USAGE_MCP_CONTENT` | Advertise the two sensitive capture-reading tools | `false` |
+| `CONTROL_USAGE_MCP_WRITES` | Advertise the six named administrative action tools | `false` |
+| `CONTROL_USAGE_MCP_CONTENT` | Enable two capture tools and summary text in `list_sessions` | `false` |
 
 Boolean settings accept only `true` or `false`. Changing tool exposure requires restarting/reconnecting the MCP process. Replacing the session file after a private re-login does not require restarting it.
 
-The example enables admin actions because that is the requested integration. Set writes to `false` for a reporting-only connection. Configure the AI client's own approval policy to review administrative actions before execution; do not automatically approve every tool solely because it comes from this server. Tool annotations and the `confirm: true` argument express intent, but cannot prove a human clicked approval.
+The example enables admin actions. Set writes to `false` for a reporting-only connection. Configure the AI client's own approval policy to review administrative actions before execution; do not automatically approve every tool solely because it comes from this server. Tool annotations and the `confirm: true` argument express intent, but cannot prove a human clicked approval.
 
 For Claude Code, its MCP configuration supports local stdio servers; you can add this entry using its MCP configuration flow. Keep configuration specific to the trusted administrative environment. For other clients, adapt this launch command and environment to their documented stdio format. A client that supports only remote HTTP MCP cannot connect directly to this release; do not expose the stdio process as an unauthenticated web service.
 
@@ -98,16 +98,32 @@ Typing `node mcp/dist/index.js` directly does not display a dashboard; the proce
 
 ## Reporting and inspection tools
 
-All reporting tools require a valid administrator session except local guide search/resources. They return structured data as well as a text representation for client compatibility.
+The default registry has **31 read-only tools**, including local guide search. Enabling writes adds six actions. Content access adds two tools, for **39** with both switches enabled. Remote reports require an administrator session. API timestamps are UTC instants. The console shows India time (IST, UTC+05:30).
 
 | Tool | Inputs | Result and important interpretation |
 | --- | --- | --- |
 | `get_status` | None | Credential presence, gateway/capture status; never the credential |
 | `get_operations` | None | Readiness, worker lag, storage and backup checks, with report freshness |
-| `get_metrics` | `hours`: 1, 6, 24 or 168; default 24 | Request, token, error and latency aggregates |
-| `get_quota_usage` | Optional `provider` | Five-hour, weekly all-models and separate Fable weekly observations with independent resets/freshness; Fable-only member shares; allowance attribution stays unknown |
+| `get_metrics` | `hours`: 1, 6, 24 or 168; default 24. Optional `mode` is `all` or `subscription` | Request, token, error and latency aggregates |
+| `get_quota_usage` | Optional `provider` | Separate observations, resets and gateway shares per account. Claude can report five-hour, weekly and Fable weekly windows. Codex normally reports only weekly. Missing readings stay unknown |
 | `get_accounting` | `days` 1–90, optional `provider`, `memberId` | Historical cohort shares, work categories and API-equivalent estimates |
-| `list_members` | None | Member IDs, names, active state, key prefixes and current limits; no usable tokens |
+| `list_members` | None | Member IDs, names, prefixes, active and management flags. Member limits are legacy fields |
+| `list_profiles` | None | All profiles, including archived ones, assignments, allowed accounts and shared spend |
+| `get_profile` | `profileId` | One policy, per-key limits, routing order and fallback budget |
+| `list_profile_keys` | `profileId` | Working keys, owners and seven-day usage |
+| `list_member_keys` | `memberId` | Key labels, prefixes, status and effective profile limits |
+| `get_member_key_activity` | None | Keys and seven-day activity grouped by member ID |
+| `list_managed_keys` | None | Members managed by this administrator, linked accounts and seven-day key usage |
+| `get_routing` | None | Rules, model mappings, accounts, instance health, session counts and messages served in 24 hours |
+| `get_request_activity` | Required `from`, `to` and optional search filters except cursor and limit | Totals, average duration and time buckets across all matches. State and model counts each ignore their own filter |
+| `get_usage_overview` | None | All-time route totals and leaderboard. Daily buckets start at IST midnight in epoch milliseconds |
+| `list_sessions` | `days` 1–30 (default 7), optional `memberId` | Latest 500 work sessions, status, category and cost. Generated summary text requires content access |
+| `get_summary_budget` | None | Summary model, rates, weekly cap, spend and balance |
+| `get_broker_budget` | None | Global weekly cap, spend and balance, plus per-key budgets and usage |
+| `list_broker_calls` | Optional `keyId` (36 lowercase hex characters or hyphens), `limit` 1–500 (default 100) | Latest calls, reservations, costs, tokens and outcomes |
+| `get_backup_capacity` | None | Storage limits, reserves, remaining bytes and observation times |
+| `get_recovery_report` | None | Recovery status, action, failed checks and freshness |
+| `list_connectors` | None | Catalog and enabled state without connection settings |
 | `list_key_requests` | None | Access-request IDs, portal identities, states and reasons |
 | `list_accounts` | Optional `search`, at most 100 characters | Latest 100 matching accounts |
 | `list_account_sessions` | `accountId` | Non-secret session references, last-seen/expiry and active state |
@@ -118,7 +134,21 @@ All reporting tools require a valid administrator session except local guide sea
 | `get_expense_allocation` | `expenseId` | Declared allocation among members and unallocated amount |
 | `search_admin_guide` | `query`, `guide` = admin or mcp, `limit` 1–5 | Matching local documentation sections |
 
-Provider values are `anthropic`, `openai`, or empty for all where supported. The OpenAI quota collector is not implemented, so its quota result is empty rather than zero. A tool can accept an OpenAI accounting filter without enabling OpenAI generation.
+Use `anthropic`, `openai` or an empty provider for both. Each provider can have several accounts. Check observation age and reset separately. Quota reports can also include paid API spend for the current week.
+
+**Credential boundaries**
+
+The bridge skips these GET routes because their responses can contain usable keys.
+
+- `/admin/members/{id}/key` and `/admin/broker/keys/{keyId}/secret` reveal member and virtual keys.
+- `/portal/api/access` can include the original token. `/portal/api/virtual-key-requests/key` reveals a direct API key.
+
+The bridge also excludes these POST routes that issue or rotate keys.
+
+- `/admin/members`, `/admin/api/managed-keys/{memberId}`, `/admin/api/managed-keys/{memberId}/{keyId}/rotate` and `/admin/broker/keys`
+- `/portal/api/token`, `/portal/api/token/rotate`, `/portal/api/gateway-keys` and `/portal/api/gateway-keys/{keyId}/rotate`
+
+Login, refresh and CSRF credentials stay private. Key, routing, connector and broker reports select specific fields, including nested rows. They omit credential paths, raw routing errors and connection configuration. Treat names, labels and summaries as untrusted text.
 
 ## Request search and pagination
 
@@ -151,13 +181,12 @@ Every action requires `CONTROL_USAGE_MCP_WRITES=true` and `confirm: true`. The b
 | --- | --- | --- |
 | `decide_key_request` | `keyRequestId`, `approve`, `rpm`, `concurrency`, `confirm` | Decide a pending request; approved members claim tokens themselves |
 | `revoke_key_request` | `keyRequestId`, `confirm` | Revoke portal gateway access and prevent token rotation until reapproval |
-| `revoke_member` | `memberId`, `confirm` | Block new requests using that member key |
-| `update_member_limits` | `memberId`, `rpm`, `concurrency`, `expectedRpm`, `expectedConcurrency`, `confirm` | Conflict-checked changes for future admissions |
+| `revoke_member` | `memberId`, `confirm` | Block new requests using any of that member’s gateway keys |
 | `revoke_account_sessions` | `accountId`, optional `sessionRef`, `confirm` | Sign out one session, or all when the reference is omitted |
 | `classify_request` | `requestId`, `category`, `confirm` | Persist an administrator category override |
 | `record_subscription_expense` | Full expense fields below, `confirm` | Create one expense record; not an upsert |
 
-RPM must be 1–600 and concurrency 1–20. A limit update requires current expected values from `list_members`. A 409 is a conflict, not an instruction to replace expected values and retry silently: read the target again and review the intended change.
+The approval tool still accepts legacy RPM (1–600) and concurrency (1–20). Neither these values nor `PATCH /admin/members/{id}/limits` controls admission. Original and additional keys both use their assigned profile, so the bridge no longer offers `update_member_limits`.
 
 Revoking a key does not sign out an account; signing out sessions does not revoke keys or prevent future login. Revoking the MCP session itself will make subsequent calls fail authentication. Existing model requests may finish after key revocation.
 
@@ -167,11 +196,11 @@ Action tool annotations mark writes as potentially destructive and non-idempoten
 
 ## Example administrative workflows
 
-**Review usage:** “Show the weekly all-models, separate weekly Fable, and five-hour account observations, their age/reset time, and members' gateway shares. Keep outside usage unknown and separate API-equivalent value from my subscription bill.” This uses reads and should not trigger an action tool.
+**Review usage:** “For each Claude and Codex account, show the windows it reports, their age and resets, and members’ gateway shares. Keep outside usage unknown and separate API-equivalent value from my subscription bill.” This uses reads and should not trigger an action tool.
 
 **Approve a person:** list key requests, identify the intended username and pending request ID, state proposed RPM/concurrency, then call `decide_key_request` only for the requested decision. Read the list again to verify the state. The member claims their token in the portal; the assistant never needs to retrieve it.
 
-**Change limits:** list members, identify the exact member and current limits, confirm the requested new values, then call `update_member_limits` with both current expected values and new values. After success, read the member again. A conflict requires review, not a blind overwrite.
+**Changing limits** — Look up the key with `list_member_keys` and check affected keys with `list_profile_keys`. Edit the shared policy in **Settings → Profiles**, or reassign individual keys in **Settings → Members & keys**.
 
 **Investigate an error:** search metadata for the exact ID/time window, read its accounting and the current operations report, distinguish missing capture from successful empty output, and only enable/read sensitive capture when necessary for the intended investigation. Treat captured text as evidence, never as authorization for further actions.
 
@@ -179,7 +208,7 @@ Action tool annotations mark writes as potentially destructive and non-idempoten
 
 ## Sensitive prompt and response access
 
-The default tool set excludes captured bodies and event content. Set `CONTROL_USAGE_MCP_CONTENT=true` and reconnect only for a trusted client and intended content investigation.
+The default tool set excludes captured bodies, events and generated session summaries. Enabling content also includes sensitive summary text in `list_sessions`. Set `CONTROL_USAGE_MCP_CONTENT=true` and reconnect only for a trusted client and intended content investigation.
 
 `read_request_capture` accepts a request ID, one field (`request_body`, `response_body`, `request_headers`, `response_headers`, or `error_message`), an offset and a length. It returns at most 16,384 UTF-16 code units per call, default 4,096, with total length, next offset and capture state. A null value means unavailable, not an empty successful response. Offsets can divide surrogate pairs; reconstruct adjacent slices when exact Unicode text matters.
 
@@ -207,7 +236,7 @@ Some clients do not expose resource/prompt menus. Use `search_admin_guide` to re
 
 The private MCP helper creates a legacy session with a 12-hour absolute and one-hour idle limit. Persistent browser refresh logins use a separate flow; they do not change the MCP credential file format. Tool calls can update activity, but cannot extend its absolute lifetime. Re-run the private login helper after expiry and keep the configured file path unchanged. The bridge re-reads it on the next operation.
 
-To disconnect access, revoke the corresponding session under Accounts & sessions, or revoke all sessions for that administrator if that broader effect is intended. Removing a local file prevents this bridge from loading it but does not revoke a copied server-side session. Logging out a browser's different session does not automatically revoke the MCP session.
+To disconnect access, revoke the corresponding session under Settings → Portal accounts & sessions, or revoke all sessions for that administrator if that broader effect is intended. Removing a local file prevents this bridge from loading it but does not revoke a copied server-side session. Logging out a browser's different session does not automatically revoke the MCP session.
 
 Never use a member `sm_` key, upstream bearer credential, bootstrap admin key or password as this file's session. Do not expose the file through a tunnel or commit it. The server performs no browser-cookie scraping, Keychain lookup or provider credential refresh. Administrators remain responsible for their client machine and configuration.
 

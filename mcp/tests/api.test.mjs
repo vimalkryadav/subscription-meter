@@ -25,7 +25,7 @@ test('credentials are private, origin-bound and reloaded; symlinks and unsafe mo
 test('writes obtain fresh CSRF and send only one mutation with same credential',async()=>{
  const f=await fixture(),calls=[];try{
   const api=new HttpAdminApi(f.settings,async(url,options)=>{calls.push({url,options});return url.endsWith('/portal/api/session')?json({user:{role:'admin'},csrfToken:csrf}):json({saved:true});});
-  assert.deepEqual(await api.request('PATCH','/admin/members/m/limits',{rpm:20}),{saved:true});
+  assert.deepEqual(await api.request('PATCH','/admin/requests/r/classification',{category:'testing'}),{saved:true});
   assert.equal(calls.length,2);assert.equal(calls[0].url,base+'/portal/api/session');assert.equal(calls[1].options.headers['X-CSRF-Token'],csrf);
   assert.equal(calls[1].options.headers.Cookie,'meter_session='+token);assert.equal(calls[1].options.redirect,'manual');
   assert.equal(calls[1].options.headers['X-Control-Usage-Client'],'mcp');

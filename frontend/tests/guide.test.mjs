@@ -35,3 +35,17 @@ test('Overview uses only a future all-models weekly reset', async () => {
   assert.equal(weeklyReset([...others, {bucket: 'seven_day', resetsAt: invalid}], now), null);
  }
 });
+
+test('admin procedures and MCP reports remain searchable by chapter', async () => {
+  for (const [book, query, chapter] of [
+    ['admin', 'Codex rotate', 'routing-with-key-profiles'],
+    ['admin', 'idle-account', 'session-and-weekly-limits'],
+    ['admin', 'recover_workspace.sh', 'retention-backups-and-recovery'],
+    ['admin', 'continuous backup', 'retention-backups-and-recovery'],
+    ['mcp', 'get_broker_budget', 'reporting-and-inspection-tools'],
+    ['mcp', 'list_profile_keys', 'reporting-and-inspection-tools'],
+  ]) {
+    const raw = await readFile(new URL('../../docs/' + book + '-guide.md', import.meta.url), 'utf8');
+    assert.ok(filterGuide(guideSections(raw), query).some(section => section.id === chapter), query);
+  }
+});
