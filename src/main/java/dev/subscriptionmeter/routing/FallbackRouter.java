@@ -90,6 +90,9 @@ public class FallbackRouter {
         return json(status, Map.of("type", "error", "error", Map.of("type", type, "message", message)), "local", "gateway", null);
     }
 
+    /** For a refusal that carried no limit headers: saying the member's limit is used up would be wrong. */
+    static final String REFUSED_MESSAGE = "Claude refused this request. Send it from Claude Code, or try again later.";
+
     static Routed sessionLimitExhausted() { return limit(SESSION_LIMIT_MESSAGE); }
 
     public static Routed keyLimit() { return limit("Usage limit reached for your key. Please try again later."); }
@@ -134,7 +137,7 @@ public class FallbackRouter {
                 || text.contains("maximum context length") || text.contains("too many tokens");
     }
 
-    enum Kind { SUCCESS, QUOTA, TRANSIENT, CONTEXT, FATAL, SKIPPED, BUSY }
+    enum Kind { SUCCESS, QUOTA, REFUSED, TRANSIENT, CONTEXT, FATAL, SKIPPED, BUSY }
     record Outcome(Kind kind, Routed reply) {}
 
     public UpstreamTransport.Reply route(UpstreamTransport anthropic, String method, String path, Map<String, String> headers, byte[] body)
@@ -204,7 +207,7 @@ public class FallbackRouter {
         }
 
         Routed claudeRefusal = null, lastFailure = null, tooLong = null;
-        boolean busy = false, paidCapped = false;
+        boolean busy = false, paidCapped = false, refused = false;
         var pending = new ArrayDeque<>(order);
         var deferred = new ArrayList<Deployment>();
         boolean rechecking = false;
@@ -233,6 +236,7 @@ public class FallbackRouter {
             switch (o.kind()) {
                 case SUCCESS -> { if (!explicit) state.assign(sessionKey, d.id(), clock.get()); return o.reply(); }
                 case QUOTA -> { if (d.anthropic()) claudeRefusal = o.reply(); else lastFailure = o.reply(); }
+                case REFUSED -> { claudeRefusal = o.reply(); refused = true; }
                 case TRANSIENT -> { if (o.reply() != null) lastFailure = o.reply(); }
                 case CONTEXT -> {
                     if (o.reply() != null) lastFailure = o.reply();
@@ -249,7 +253,7 @@ public class FallbackRouter {
             if (tooLong != null) return tooLong;
             if (paidCapped) return sessionLimitExhausted();
             if (lastFailure != null && lastFailure.status() != 429 && !busy && claudeRefusal == null) return lastFailure;
-            return keyLimit();
+            return refused ? limit(REFUSED_MESSAGE) : keyLimit();
         }
         // Precedence when nothing served: busy (503) first, since a subscription may free up within seconds; then a
         // subscription's "prompt is too long" (400), which lets Claude Code compact; then, if the paid key was the only
@@ -367,6 +371,13 @@ public class FallbackRouter {
             if (status == 429) {
                 Long reset = number(first(replyHeaders, "anthropic-ratelimit-unified-reset"));
                 Instant now = clock.get();
+                if (reset == null && !"rejected".equals(first(replyHeaders, "anthropic-ratelimit-unified-status"))) {
+                    // Claude also answers 429 to a single request it won't serve on a subscription (such as a plain API
+                    // call). Without its limit headers that says nothing about the account, so nobody else is blocked.
+                    health.otherFailure(d.id(), "HTTP 429 without limit headers");
+                    LOG.warn("Deployment {} refused one request with HTTP 429 and no limit headers", d.id());
+                    return new Outcome(Kind.REFUSED, buffered);
+                }
                 health.quotaExhausted(d.id(), reset != null ? Instant.ofEpochSecond(reset) : now.plusSeconds(retryAfter != null ? retryAfter : 30),
                         "quota: " + Objects.requireNonNullElse(first(replyHeaders, "anthropic-ratelimit-unified-representative-claim"), "rate limit"));
                 return new Outcome(Kind.QUOTA, buffered);
