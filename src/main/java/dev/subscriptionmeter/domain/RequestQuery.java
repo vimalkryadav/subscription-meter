@@ -17,6 +17,10 @@ public interface RequestQuery {
     enum CaptureSection { INPUT, OUTPUT, HEADERS }
     record CaptureContent(Instant startedAt, CaptureSection section, String body,
                           String requestHeaders, String responseHeaders) {}
+    /** Totals for one interval, outcome and model. {@code timed} counts the requests that have a duration. */
+    record Cell(long bucket, String state, String model, long requests, long tokens, long durationMs, long timed) {}
+    /** Counts every request the filter selects, except that its state and model are left to the caller. */
+    List<Cell> activity(Filter filter, int stepSeconds);
     List<Map<String,Object>> search(Filter filter, Position before, int limit);
     Optional<Map<String,Object>> summary(String id);
     Optional<CaptureContent> content(String id, Instant startedAt, CaptureSection section);

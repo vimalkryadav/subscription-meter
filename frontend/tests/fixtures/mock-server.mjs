@@ -594,6 +594,20 @@ function search(q) {
   };
 }
 get('/admin/request-search', ({ q }) => search(q));
+get('/admin/request-search/activity', ({ q }) => {
+  const all = (query) => search({ ...query, cursor: 0, limit: 1e9 }).items;
+  const rows = all(q), seconds = (Date.parse(q.to) - Date.parse(q.from)) / 1000;
+  const step = [60, 300, 900, 3600, 14400, 86400].find((size) => seconds / size <= 100) ?? 604800;
+  const kind = (r) => (r.state === 'complete' ? 'completed' : r.state === 'pending' ? 'pending' : 'failed');
+  const number = (items, k) => items.filter((r) => kind(r) === k).length;
+  const facet = (items, field) => group(items, (r) => r[field], (value, found) => ({ value, requests: found.length })).sort((a, b) => b.requests - a.requests);
+  return {
+    from: q.from, to: q.to, stepSeconds: step, requests: rows.length, failed: number(rows, 'failed'), pending: number(rows, 'pending'), tokens: sum(rows, tokens),
+    averageDurationMs: rows.length ? Math.round(sum(rows, (r) => r.duration_ms) / rows.length) : null,
+    points: group(rows, (r) => Math.floor(Date.parse(r.started_at) / step / 1000) * step * 1000, (time, items) => ({ time: iso(Number(time)), completed: number(items, 'completed'), failed: number(items, 'failed'), pending: number(items, 'pending') })).sort((a, b) => a.time.localeCompare(b.time)),
+    states: facet(all({ ...q, state: '' }), 'state'), models: facet(all({ ...q, model: '' }), 'model'),
+  };
+});
 const transport = { method: 'POST', protocol: 'HTTP/2', peer_address: '127.0.0.1', query_string: null };
 const headers = JSON.stringify({ 'content-type': 'application/json', authorization: '[redacted]' });
 get('/admin/access', ({ q }) =>
@@ -669,7 +683,7 @@ get('/admin/request-search/:requestId/content', ({ requestId, q }) => {
   return {
     startedAt: d.started_at,
     section,
-    body: section === 'HEADERS' ? null : section === 'INPUT' ? d.request_body : d.response_body,
+    body: section === 'HEADERS' ? null : section === 'INPUT' ? d.request_body : d.id.endsWith('0') ? '' : d.response_body, // Some answers stream: their text is only in the events.
     requestHeaders: section === 'HEADERS' ? headers : null,
     responseHeaders: section === 'HEADERS' ? d.response_headers : null,
   };

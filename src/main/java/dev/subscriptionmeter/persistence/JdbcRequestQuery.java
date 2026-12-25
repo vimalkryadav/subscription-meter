@@ -48,9 +48,18 @@ public class JdbcRequestQuery implements RequestQuery {
                 +"d.truncated,d.upstream_mode,d.first_byte_ms,COALESCE(a.manual_category,a.category,'unknown') AS work_category,"+CAPTURE+" AS capture_status"+JOIN
                 +"WHERE r.started_at>=? AND r.started_at<?");
         args.add(Timestamp.from(f.from())); args.add(Timestamp.from(f.to()));
-        equal(sql,args,"r.member_id",f.memberId()); equal(sql,args,"r.model",f.model());
+        equal(sql,args,"r.model",f.model());equal(sql,args,"r.state",f.state());
+        narrow(sql,args,f);
+        if(before!=null){sql.append(" AND (r.started_at<? OR (r.started_at=? AND r.id<?))");
+            args.add(Timestamp.from(before.startedAt()));args.add(Timestamp.from(before.startedAt()));args.add(before.id());}
+        sql.append(" ORDER BY r.started_at DESC,r.id DESC LIMIT ?");args.add(limit);
+        return jdbc.queryForList(sql.toString(),args.toArray());
+    }
+    /** Every filter except the window, model and state. */
+    private void narrow(StringBuilder sql,List<Object> args,Filter f){
+        equal(sql,args,"r.member_id",f.memberId());
         equal(sql,args,"r.id",f.requestId()); equal(sql,args,"r.upstream_request_id",f.upstreamRequestId());
-        equal(sql,args,"r.state",f.state()); equal(sql,args,"r.status_code",f.status());
+        equal(sql,args,"r.status_code",f.status());
         equal(sql,args,"r.usage_seen",f.usageSeen());
         if("fable".equals(f.modelFamily()))sql.append(" AND r.provider='anthropic' AND (LOWER(r.model)='fable' OR LOWER(r.model) LIKE 'claude-fable-%')");
         equal(sql,args,"r.provider",f.provider()); equal(sql,args,"r.upstream_account",f.upstreamAccount());
@@ -62,10 +71,19 @@ public class JdbcRequestQuery implements RequestQuery {
             sql.append(" AND (").append(CAPTURE).append(")=?");
             args.add(expiredBefore());args.add(f.captureState());
         }
-        if(before!=null){sql.append(" AND (r.started_at<? OR (r.started_at=? AND r.id<?))");
-            args.add(Timestamp.from(before.startedAt()));args.add(Timestamp.from(before.startedAt()));args.add(before.id());}
-        sql.append(" ORDER BY r.started_at DESC,r.id DESC LIMIT ?");args.add(limit);
-        return jdbc.queryForList(sql.toString(),args.toArray());
+    }
+    public List<Cell> activity(Filter f,int stepSeconds){
+        var args=new ArrayList<Object>(List.of(Timestamp.from(f.from()),Timestamp.from(f.to())));
+        // Captures are large in number, so they are joined only when the filter asks about them.
+        boolean capture=f.captureState()!=null&&!f.captureState().isBlank(),category=f.category()!=null&&!f.category().isBlank();
+        var sql=new StringBuilder("SELECT CAST(FLOOR(EXTRACT(EPOCH FROM r.started_at)/"+stepSeconds+") AS BIGINT) AS bucket,r.state,r.model,COUNT(*) AS requests,"
+                +"SUM(r.input_tokens+r.output_tokens+r.cache_creation_input_tokens+r.cache_read_input_tokens) AS tokens,"
+                +"SUM(r.duration_ms) AS duration_ms,COUNT(r.duration_ms) AS timed"
+                +(capture||category?JOIN:" FROM requests r ")+"WHERE r.started_at>=? AND r.started_at<?");
+        narrow(sql,args,f);
+        sql.append(" GROUP BY 1,r.state,r.model");
+        return jdbc.query(sql.toString(),(rs,row)->new Cell(rs.getLong("bucket")*stepSeconds,rs.getString("state"),rs.getString("model"),
+                rs.getLong("requests"),rs.getLong("tokens"),rs.getLong("duration_ms"),rs.getLong("timed")),args.toArray());
     }
     private static void equal(StringBuilder sql,List<Object> args,String column,Object value){
         if(value!=null&&!(value instanceof String s&&s.isBlank())){sql.append(" AND ").append(column).append("=?");args.add(value);}

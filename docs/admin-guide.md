@@ -148,7 +148,9 @@ An error rate is only as complete as the requests visible to the gateway. A brow
 
 ## Find requests and preserve an investigation
 
-Request explorer supports a time range plus member, model, model family, request ID, upstream request ID, request state, HTTP status, capture state, minimum/maximum duration, usage presence, provider, upstream account, client family, key prefix and work category.
+The **Requests** page filters by time range, member, model, account and work category as soon as you choose a value. **More filters** adds provider, model family, request ID, upstream request ID, HTTP status, capture state, minimum/maximum duration, usage presence, client family, key prefix and custom dates. Active filters appear as chips; select one to remove it.
+
+The totals and chart above the list count every request the filters select, not only the page shown. Select an outcome, such as **upstream error**, to list only those requests.
 
 Start with a narrow time range and an exact request ID when possible. Add member or provider filters if the ID is unknown. A model filter is an exact value, not a general description such as “fast model.” Duration filters are milliseconds.
 
@@ -180,11 +182,11 @@ Credential redaction is best effort. Known authentication fields and common secr
 
 ## Request inspection and search scope
 
-**Search requests** applies the selected time window and every active filter. **Open ID directly** opens one exact internal request ID across all remaining request metadata, independently of those filters. A missing record is reported as unavailable; an older record may retain metadata after its captured content expires. Upstream provider IDs remain an explicit search filter.
+**Open a request by ID** opens one exact internal request ID across all remaining request metadata, independently of the filters and window. A missing record is reported as unavailable; an older record may retain metadata after its captured content expires. Upstream provider IDs remain an explicit search filter.
 
-Opening a request loads its metadata summary first. Input, Output and Headers load only when selected; each section is pinned to the summary’s capture timestamp without losing sub-millisecond precision. If retention removes that capture before a tab opens, refresh detail rather than assuming an empty response. Events and Usage & category remain separately loaded. Download JSON retains the existing full retained-capture export.
+Select a row to open the request beside the list. The arrow buttons move to the newer or older request on the page and Escape closes the panel. The metadata summary loads first. Conversation, Response and Headers load only when selected; each section is pinned to the summary’s capture timestamp without losing sub-millisecond precision. If retention removes that capture before a tab opens, refresh detail rather than assuming an empty response. **Conversation** and **Response** show readable messages, newest last; **Raw JSON** shows the capture itself. A streamed answer is rebuilt from its stored events, and the Events tab keeps the originals. Events and Usage & category remain separately loaded. Download JSON retains the existing full retained-capture export.
 
-Recent member usage and recent gateway access are collapsed initially and load on demand. Their labels show their own rolling window; they do not use custom search dates or detailed filters. Gateway request IDs link directly to inspection, but an admission rejection may have no corresponding captured request. Closing detail returns keyboard focus to its opening control when it remains on the page.
+**By member & model** and **Gateway access** are separate views that load on demand. Each states its own rolling window; they do not use custom search dates or detailed filters. Gateway request IDs link directly to inspection, but an admission rejection may have no corresponding captured request. Closing detail returns keyboard focus to its opening control when it remains on the page.
 
 ## One-time terminal setup
 
@@ -226,7 +228,7 @@ The Session & weekly limits cards show the last reported account utilization, pr
 
 Each bucket has its own percentage, reset and freshness. Do not add the two weekly percentages or subtract Fable from the all-models limit. A missing Fable observation stays Unknown, with no borrowed reset or invented member window. Fable readings may be absent when the retained traffic uses other models.
 
-The Fable member breakdown counts only Anthropic requests whose requested model is `fable` or begins `claude-fable-` (case-insensitive). Other or unrecognized model IDs are excluded. Its member links preserve a **Fable only** model-family filter in Request explorer. The all-models breakdown includes all recorded models, including Fable; the two breakdowns are overlapping views, not additive costs or quotas.
+The Fable member breakdown counts only Anthropic requests whose requested model is `fable` or begins `claude-fable-` (case-insensitive). Other or unrecognized model IDs are excluded. Its member links preserve a **Fable only** model-family filter on the Requests page. The all-models breakdown includes all recorded models, including Fable; the two breakdowns are overlapping views, not additive costs or quotas.
 
 The member breakdown derives its start from the reported reset minus five hours or seven days. Its end is the earlier of report generation and reset, exclusive. Requests are assigned by their start time. This convention does not establish how the provider accounts for a request that crosses a reset. Invalid intervals have no member breakdown.
 

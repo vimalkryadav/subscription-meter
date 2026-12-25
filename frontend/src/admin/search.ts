@@ -15,6 +15,13 @@ export function searchWindow(filters: Filters, now = Date.now()): { from: string
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) throw new Error('Choose a start before the end of the search window.');
   return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
+/** The same filters without paging, for the totals above the list. */
+export function activityParams(filters: Filters, window: { from: string; to: string }) {
+  const params = searchParams(filters, window); params.delete('limit'); return params;
+}
+export function outcome(state: string): { tone: 'good' | 'warn' | 'crit'; icon: string } {
+  return state === 'complete' ? { tone: 'good', icon: '✓' } : state === 'pending' ? { tone: 'warn', icon: '…' } : { tone: 'crit', icon: '✕' };
+}
 export function searchParams(filters: Filters, window: { from: string; to: string }, cursor = '') {
   const params = new URLSearchParams({ ...window, limit: '25' });
   for (const key of filterNames) if (filters[key].trim()) params.set(key, filters[key].trim());

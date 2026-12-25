@@ -53,6 +53,24 @@ class RequestSearchTest {
         assertThatThrownBy(()->page(first.nextCursor(),1,"","")).hasMessageContaining("400");
         assertThatThrownBy(()->page("",25,"","unknown")).hasMessageContaining("400");
     }
+    @Test void activityCountsWhatTheListShowsAndKeepsOtherChoicesOpen(){
+        request("a",time,"model");request("b",time,"model");request("c",time.plusSeconds(20),"other");request("d",time,"model");
+        jdbc.update("UPDATE requests SET state='upstream_error',status_code=429,duration_ms=NULL WHERE id='b'");
+        jdbc.update("UPDATE requests SET input_tokens=7,output_tokens=3 WHERE id='a'");jdbc.update("UPDATE requests SET state='pending' WHERE id='d'");
+        var all=activity("","","","");
+        assertThat(all).extracting("requests","failed","pending","tokens","averageDurationMs","stepSeconds").containsExactly(4L,1L,1L,10L,120L,60);
+        assertThat(all.points().stream().mapToLong(p->p.completed()+p.failed()+p.pending()).sum()).isEqualTo(4);
+        var failed=activity("model","upstream_error","","");
+        assertThat(failed).extracting("requests","failed","averageDurationMs").containsExactly(1L,1L,null);
+        assertThat(failed.states()).extracting("value").containsExactly("complete","pending","upstream_error");
+        assertThat(activity("model","complete","","").models()).extracting("value").containsExactly("model","other");
+        assertThat(activity("","","unavailable","unknown").requests()).isEqualTo(4);
+        assertThat(activity("","","available","").requests()).isZero();
+        assertThatThrownBy(()->activity("","","nonsense","")).hasMessageContaining("400");
+    }
+    private RequestSearchController.Activity activity(String model,String state,String capture,String category){
+        return controller.activity(time.minusSeconds(1),time.plusSeconds(60),"",model,"","",state,null,capture,null,null,null,"","","","",category,"",new MockHttpServletResponse());
+    }
     @Test void legacyTimestampMismatchAndBoundedEventExportRemainReadable() throws Exception {
         request("a",time,"model");Instant captureTime=time.minusMillis(3);
         jdbc.update("INSERT INTO request_details(request_id,started_at,member_id,upstream_mode,method,path,request_body,capture_state,event_count,truncated) VALUES('a',?,'member','subscription','POST','/v1/messages','<script>untrusted</script>','complete',2,TRUE)",Timestamp.from(captureTime));

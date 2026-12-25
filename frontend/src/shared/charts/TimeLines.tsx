@@ -16,6 +16,7 @@ import { DataTable, palette } from './Frame';
 import { axisTime, intervalLabel, intervalRows, isolated, type LineRow, toggle, tooltipMode, tooltipValue, type Series } from './lines';
 
 type Props = {
+  height?: number;
   title: string;
   series: Series[];
   from: number;
@@ -65,7 +66,7 @@ export function TimeLines(props: Props) {
   return <Plot key={JSON.stringify(props.series.map((s) => s.name))} {...props} />;
 }
 
-function Plot({ title, series, from, to, stepSeconds, axisFormat, format }: Props) {
+function Plot({ height = 260, title, series, from, to, stepSeconds, axisFormat, format }: Props) {
   const [width, setWidth] = useState(0);
   const [legend, setLegend] = useState<HTMLDivElement | null>(null);
   const [hidden, setHidden] = useState<number[]>([]);
@@ -110,7 +111,7 @@ function Plot({ title, series, from, to, stepSeconds, axisFormat, format }: Prop
       }}
     >
       {multiple && <div ref={setLegend} />}
-      <ResponsiveContainer width="100%" height={260} minWidth={0} onResize={(w) => setWidth(w)}>
+      <ResponsiveContainer width="100%" height={height} minWidth={0} onResize={(w) => setWidth(w)}>
         <LineChart
           data={data}
           accessibilityLayer
