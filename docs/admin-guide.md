@@ -60,28 +60,28 @@ If the dashboard redirects unexpectedly, sign in again and reload it. A 403 usua
 
 ## Dashboard navigation
 
-Use the six tabs across the top of the admin console. Type a page name in **Jump to…** and press Enter to open the first match. The account menu contains **Member portal** and **Sign out**.
+Use the six tabs across the top of the admin console. **Overview**, **Usage**, **Members** and **Profiles** only show information; every change is made in **Settings**. Links such as **Configure**, **Edit this profile** and **Change profile** open the exact item there. Type a page name in **Jump to…** and press Enter to open the first match. The account menu contains **Member portal** and **Sign out**.
 
 | Tab | What you can do |
 | --- | --- |
-| Overview | Check team activity by route and refresh Codex limits. |
+| Overview | Check team activity by route, plus each account’s limit and weekly reset. |
 | Requests | Search requests, inspect captures and events, download JSON, and correct work categories. |
-| Usage | Choose **By route**, **Leaderboard**, **Plan allowance**, **Value & categories**, **Sessions**, or **Metrics**. Select a member or category in a report to inspect matching requests. |
-| Members | Create member keys, assign profiles, take over key management, and revoke access. |
-| Keys | Create, edit, rotate, or revoke keys for members you manage. |
+| Usage | Choose **Leaderboard**, **Plan allowance**, **Value & categories**, **Sessions**, or **Metrics**. Select a member or category in a report to inspect matching requests. |
+| Members | See who has access, their keys and each key’s profile, and open their requests. |
+| Profiles | Pick a profile to see the accounts it can reach and every key that uses it. |
 | Settings | Choose a section in the sidebar or open **Settings section** on smaller screens. |
 
 | Settings group | Pages |
 | --- | --- |
 | Access | Access requests, Portal accounts & sessions, Audit log |
-| Keys & policy | Profiles, Virtual keys (including direct API requests) |
+| Keys & policy | Profiles, Members & keys, Managed keys, Virtual keys (including direct API requests) |
 | Routing | Subscription accounts, Routing rules, Model mapping |
 | Paid API | Budget & spend (including recent calls), Model prices, Session summaries |
 | Integrations | Connectors, Claude Code setup |
 | System | Health, Backups & recovery, Diagnostics, Gateway status |
 | Help | Admin guide & MCP |
 
-Bookmark a page such as `/manage#/usage/leaderboard` or `/manage#/settings/profiles`. Earlier `#view/` links still open their corresponding pages. Request filters and the selected guide chapter stay in the URL.
+Bookmark a page such as `/manage#/usage/leaderboard` or `/manage#/settings/profiles`. Adding an ID, as in `/manage#/settings/profiles/default`, opens that item. Earlier `#view/` links still open their corresponding pages. Request filters and the selected guide chapter stay in the URL.
 
 On phones, swipe the tab row to reach more pages. Tables stack into cards. Long lists offer 10, 25, or 50 rows per page. Requests uses Previous and Next to load results from the server and fetches retained input and output when opened. Use the arrow keys to inspect chart intervals, or expand **View data**.
 
@@ -102,15 +102,15 @@ Do not assume the account ID, access-request ID and member ID are interchangeabl
 
 ## Keys, limits and offboarding
 
-**Original key:** In **Members**, administrators can use **Create member key** or retrieve an available original key with **Show key**. Each administrator reveal is logged as `member.key.reveal`. If the sealed copy is unavailable, rotate the key and repeat setup. For self-service onboarding, approve the request and let the member claim the token privately.
+**Original key:** In **Settings → Members & keys**, administrators can use **Create member key** or retrieve an available original key with **Show key**. Each administrator reveal is logged as `member.key.reveal`. If the sealed copy is unavailable, rotate the key and repeat setup. For self-service onboarding, approve the request and let the member claim the token privately.
 
-**Additional keys:** In **Keys**, copy each additional key immediately after creation or rotation. Once the reveal is dismissed or the member leaves the page, the key cannot be shown again. Rotate it if the copy is lost.
+**Additional keys:** In **Settings → Managed keys** (or a member’s own **Keys** page), copy each additional key immediately after creation or rotation. Once the reveal is dismissed or the member leaves the page, the key cannot be shown again. Rotate it if the copy is lost.
 
 **Rotation:** a portal member can rotate an active token. The old token stops working and the member ID is retained, preserving attribution across rotations. Revoked access blocks rotation until a new access request is approved.
 
 The gateway counts each key’s admissions across all instances. RPM counts requests admitted in a rolling 60-second window. Concurrency counts requests still in progress. Reaching either limit returns HTTP 429. Either limit can be unlimited. The gateway still records admissions, and infrastructure capacity checks still apply.
 
-Open **Settings → Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Members** or **Keys**, choose a profile beside a key or check multiple keys and choose **Apply profile to selected keys**. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
+Open **Settings → Profiles** to create, duplicate or edit a policy. Changes apply to every assigned key on subsequent requests. In **Settings → Members & keys**, choose a profile beside a key, or tick several keys and apply one profile to all of them. Only signed-in administrators can make these changes. Members see the profile name and limits in **Gateway keys**. Rotation preserves the assignment and counters. Changing who manages a member leaves assignments unchanged.
 
 New keys start on **Default**, initially 120 RPM and 10 concurrent requests per key. V028 assigns **Admin** to existing keys of managed members, initially with both limits unlimited. Admin is a key profile and grants no portal privileges. Before archiving a profile, reassign all keys, including revoked keys. Default cannot be archived. Look for `profile.create`, `profile.update`, `profile.duplicate`, `profile.archive` and `member.key.profile.assign` in the action log.
 

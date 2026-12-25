@@ -5,6 +5,8 @@ import { ApiError } from '../shared/api';
 import type { FormEvent } from 'react';
 import { Confirm, date, Heading, Loading, Notice, Panel, Select, Table, text, useMutation, useResource } from './ui';
 import type { Row } from './ui';
+import { link } from './navigation';
+import { openRequestScope } from './search';
 
 interface Member { id: string; name: string; keyPrefix: string; rpm: number; concurrency: number; active: boolean; managed: boolean; managedByMe: boolean; loginDisabled: boolean }
 function useMemberDefaults(rpm=120, concurrency=10) {
@@ -19,13 +21,32 @@ function useMemberDefaults(rpm=120, concurrency=10) {
   </details>
   return {values,valid,fields}
 }
-export function Members() {
+/** Members tab: who has access and what they use. Every change happens in Settings. */
+export function MemberDirectory() {
+  const members = useResource<Member[]>('/admin/members');
+  const [search, setSearch] = useState(''), [state, setState] = useState('active');
+  const visible = filterMembers(members.data, search, state);
+  function requests(id: string) { const now = Date.now(); openRequestScope({ memberId: id }, new Date(now - 7 * 86400000).toISOString(), new Date(now).toISOString()); }
+  return <><Heading title="Members" subtitle="Who has access, the keys they hold and the profile on each key."><div className="cu-heading-actions"><button onClick={members.refresh} disabled={members.loading}>Refresh</button><a className="cu-button" href={link('settings/members')}>Configure members</a></div></Heading>
+    <Notice error>{members.error}</Notice>
+    <Panel title="Members"><MemberFilters {...{ search, setSearch, state, setState }} />{members.loading && !members.data ? <Loading /> : <Table headings={['Name', 'Keys & profiles', 'Status', '']} empty={!visible?.length}>{visible?.map(member => <tr key={member.id}><td><strong>{member.name}</strong></td><td><MemberKeys member={member} /></td><td><MemberStatus member={member} /></td>
+      <td><div className="cu-bar"><button onClick={() => requests(member.id)} aria-label={'View requests from ' + member.name}>View requests</button><a className="cu-button" href={link('settings/members', member.id)} aria-label={'Configure ' + member.name}>Configure</a></div></td></tr>)}</Table>}</Panel>
+  </>;
+}
+const filterMembers = (members: Member[] | undefined, search: string, state: string) => members?.filter(member => (state === 'all' || member.active === (state === 'active')) && (member.name + ' ' + member.keyPrefix).toLowerCase().includes(search.toLowerCase()));
+function MemberFilters({ search, setSearch, state, setState }: { search: string; setSearch: (v: string) => void; state: string; setState: (v: string) => void }) {
+  return <div className="cu-toolbar"><label className="cu-search-field">Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or key prefix" /></label><Select label="Access" value={state} onChange={setState} items={[{ value: 'active', label: 'Active' }, { value: 'revoked', label: 'Revoked' }, { value: 'all', label: 'All members' }]} /></div>;
+}
+function MemberStatus({ member }: { member: Member }) {
+  return <><StatusLabel status={member.active?'good':'crit'}>{member.active?'Active':'Revoked'}</StatusLabel>{member.managed && <span className="cu-badge">Managed by Admin</span>}{member.loginDisabled && <StatusLabel status="warn">Login disabled</StatusLabel>}</>;
+}
+export function Members({ item }: { item: string }) {
   const defaults=useMemberDefaults();
   const members = useResource<Member[]>('/admin/members'), create = useMutation(), revoke = useMutation();
   const [name, setName] = useState('');
   const assignments = useAssignments(members.refresh);
   const [showCreate, setShowCreate] = useState(false), [search, setSearch] = useState(''), [state, setState] = useState('active');
-  const visibleMembers = members.data?.filter(member => (state === 'all' || member.active === (state === 'active')) && (member.name + ' ' + member.keyPrefix).toLowerCase().includes(search.toLowerCase()));
+  const visibleMembers = item ? members.data?.filter(member => member.id === item) : filterMembers(members.data, search, state);
   const [issued, setIssued] = useState(''), [copyMessage, setCopyMessage] = useState('');
   const [revoking, setRevoking] = useState<Member | null>(null);
   const manage = useMutation(), [claim, setClaim] = useState<Member | null>(null), [disableLogin, setDisableLogin] = useState(true);
@@ -40,13 +61,13 @@ export function Members() {
   async function showKey(member: Member) {
     setRevealNote(''); setShown(null);
     try { const result = await reveal.run<{ key: string }>('/admin/members/' + encodeURIComponent(member.id) + '/key', 'GET'); if (result) setShown({ name: member.name, key: result.key }); }
-    catch (failure) { reveal.clearError(); setRevealNote(failure instanceof ApiError && failure.status === 409 ? member.name + '’s current key is unavailable. Rotate the key in Keys or through the member portal to get a replacement.' : 'Could not load the key. Try again.'); }
+    catch (failure) { reveal.clearError(); setRevealNote(failure instanceof ApiError && failure.status === 409 ? member.name + '’s current key is unavailable. Rotate the key in Managed keys or through the member portal to get a replacement.' : 'Could not load the key. Try again.'); }
   }
   async function submit(event: FormEvent) {
     event.preventDefault(); setIssued(''); setCopyMessage('');
     try { const result = await create.run<{ key: string }>('/admin/members', 'POST', { name: name.trim(), ...defaults.values }); if (result) { setIssued(result.key); setName(''); members.refresh(); } } catch { /* hook renders error */ }
   }
-  return <><Heading title="Members" subtitle="Create keys, assign profiles, and revoke member access."><div className="cu-heading-actions"><button onClick={members.refresh} disabled={members.loading}>Refresh</button><button className="cu-primary" aria-expanded={showCreate} aria-controls="create-member" onClick={() => setShowCreate(!showCreate)}>{showCreate ? 'Close creation' : 'Create member key'}</button></div></Heading>
+  return <><Heading title="Members & keys" subtitle="Create keys, assign profiles, and revoke member access."><div className="cu-heading-actions"><button onClick={members.refresh} disabled={members.loading}>Refresh</button><button className="cu-primary" aria-expanded={showCreate} aria-controls="create-member" onClick={() => setShowCreate(!showCreate)}>{showCreate ? 'Close creation' : 'Create member key'}</button></div></Heading>
     <Notice error>{members.error || revoke.error || manage.error}</Notice><Notice>{revealNote}</Notice>
     {shown && <div className="cu-secret"><p>{shown.name}’s current key. This view was recorded in the admin action log.</p><code>{shown.key}</code><div className="cu-bar"><button onClick={async () => { try { await navigator.clipboard.writeText(shown.key); setRevealNote('Key copied.'); } catch { setRevealNote('Clipboard unavailable. Select and copy the key directly.'); } }}>Copy key</button><button onClick={() => setShown(null)}>Hide key</button></div></div>}
     {showCreate && <section id="create-member"><Panel title="Create a member key"><form onSubmit={submit} className="cu-bar"><label>Name<input autoFocus required maxLength={100} value={name} onChange={event => setName(event.target.value)} /></label><span>New keys start on Default.</span>{defaults.fields}<button className="cu-primary" disabled={create.busy||!defaults.valid}>Create member key</button></form><Notice error>{create.error}</Notice><p className="cu-muted">The new key is displayed once. Members can also request their own key through the member portal.</p>
@@ -56,17 +77,17 @@ export function Members() {
       <label><input autoFocus type="checkbox" checked={disableLogin} onChange={event => setDisableLogin(event.target.checked)} />Disable this member’s portal login</label>
       <button className="cu-primary" disabled={manage.busy}>Manage under Admin</button><button type="button" disabled={manage.busy} onClick={() => setClaim(null)}>Cancel</button>
     </form></Panel>}
-    <Panel title="Members"><div className="cu-toolbar"><label className="cu-search-field">Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or key prefix" /></label><Select label="Access" value={state} onChange={setState} items={[{ value: 'active', label: 'Active' }, { value: 'revoked', label: 'Revoked' }, { value: 'all', label: 'All members' }]} /></div>{assignments.toolbar}{members.loading ? <Loading /> : <Table headings={['Name', 'Gateway keys & limits', 'Status', '']} empty={!visibleMembers?.length}>{visibleMembers?.map(member => <tr key={member.id}><td>{member.name}</td><td><MemberKeys member={member} control={assignments.control} /></td><td><StatusLabel status={member.active?'good':'crit'}>{member.active?'Active':'Revoked'}</StatusLabel>{member.managed && <span className="cu-badge">Managed by Admin</span>}{member.loginDisabled && <StatusLabel status="warn">Login disabled</StatusLabel>}</td><td><div className="cu-bar"><button disabled={!member.active || reveal.busy} onClick={() => void showKey(member)}>Show key</button>{member.managedByMe ? <button disabled={manage.busy} onClick={() => void changeOwner(member)}>Stop managing</button> :
+    <Panel title="Members">{item ? <div className="cu-bar cu-account-focus"><span>Showing <strong>{visibleMembers?.[0]?.name ?? 'one member'}</strong> only</span><a className="cu-button" href={link('settings/members')}>Show all members</a></div> : <MemberFilters {...{ search, setSearch, state, setState }} />}{assignments.toolbar}{members.loading ? <Loading /> : <Table headings={['Name', 'Gateway keys & limits', 'Status', '']} empty={!visibleMembers?.length}>{visibleMembers?.map(member => <tr key={member.id}><td>{member.name}</td><td><MemberKeys member={member} control={assignments.control} /></td><td><MemberStatus member={member} /></td><td><div className="cu-bar"><button disabled={!member.active || reveal.busy} onClick={() => void showKey(member)}>Show key</button>{member.managedByMe && <a className="cu-button" href={link('settings/managed-keys', member.id)}>Manage keys</a>}{member.managedByMe ? <button disabled={manage.busy} onClick={() => void changeOwner(member)}>Stop managing</button> :
       !member.managed && <button disabled={manage.busy} onClick={() => { setClaim(member); setDisableLogin(true); }}>Manage under Admin</button>}<button disabled={!member.active} onClick={() => setRevoking(member)}>Revoke</button></div></td></tr>)}</Table>}</Panel>
     {revoking && <Confirm title={'Revoke access for ' + revoking.name + '?'} description="New gateway requests will be blocked. In-flight requests may finish." busy={revoke.busy} onClose={() => setRevoking(null)} onConfirm={async () => { try { await revoke.run('/admin/members/' + encodeURIComponent(revoking.id), 'DELETE'); setRevoking(null); members.refresh(); } catch { setRevoking(null); } }} />}
   </>;
 }
 interface GatewayKey extends ProfileKey { keyPrefix: string; active: boolean }
-function MemberKeys({ member, control }: { member: Member; control: ReturnType<typeof useAssignments>['control'] }) {
+function MemberKeys({ member, control }: { member: Member; control?: ReturnType<typeof useAssignments>['control'] }) {
   const keys = useResource<GatewayKey[]>('/admin/api/members/' + encodeURIComponent(member.id) + '/keys');
   return <><Notice error>{keys.error}</Notice>{keys.loading && !keys.data ? <Loading /> : keys.data?.map(key =>
     <div key={key.id}><strong>{key.label}</strong> · <code>{key.keyPrefix}</code>{!key.active && ' · Revoked'}
-      {control(member.id, key)}
+      {control ? control(member.id, key) : <> · <a href={link('keys', key.profileId)}>{key.profileName}</a></>}
     </div>)}</>;
 }
 
@@ -75,7 +96,7 @@ export function Approvals() {
   const resource = useResource<Approval[]>('/admin/key-requests');
   const [filter, setFilter] = useState('pending'), [search, setSearch] = useState('');
   const items = resource.data?.filter(item => (filter === 'all' || (filter === 'pending' ? item.state === 'pending' : item.state !== 'pending')) && (item.request.displayName + ' ' + item.request.username + ' ' + item.request.reason).toLowerCase().includes(search.toLowerCase()));
-  return <><Heading title="Access requests" subtitle="Approve requests so members can retrieve their own platform token."><button onClick={resource.refresh} disabled={resource.loading}>Refresh requests</button></Heading><Notice error>{resource.error}</Notice><Panel title="Requests"><div className="cu-toolbar"><label className="cu-search-field">Search requests<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, username or reason" /></label><Select label="Status" value={filter} onChange={setFilter} items={[{ value: 'pending', label: 'Pending approval' }, { value: 'reviewed', label: 'Reviewed' }, { value: 'all', label: 'All requests' }]} /></div><p className="cu-muted">New keys start on Default. Change profiles in Members.</p>{resource.loading ? <Loading /> : <Table headings={['User', 'Request / date', 'Status', 'Member defaults', 'Actions']} empty={!items?.length}>{items?.map(item => <ApprovalRow key={item.request.id + ':' + item.state} item={item} refresh={resource.refresh} />)}</Table>}</Panel></>;
+  return <><Heading title="Access requests" subtitle="Approve requests so members can retrieve their own platform token."><button onClick={resource.refresh} disabled={resource.loading}>Refresh requests</button></Heading><Notice error>{resource.error}</Notice><Panel title="Requests"><div className="cu-toolbar"><label className="cu-search-field">Search requests<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, username or reason" /></label><Select label="Status" value={filter} onChange={setFilter} items={[{ value: 'pending', label: 'Pending approval' }, { value: 'reviewed', label: 'Reviewed' }, { value: 'all', label: 'All requests' }]} /></div><p className="cu-muted">New keys start on Default. Change profiles in Members & keys.</p>{resource.loading ? <Loading /> : <Table headings={['User', 'Request / date', 'Status', 'Member defaults', 'Actions']} empty={!items?.length}>{items?.map(item => <ApprovalRow key={item.request.id + ':' + item.state} item={item} refresh={resource.refresh} />)}</Table>}</Panel></>;
 }
 function ApprovalRow({ item, refresh }: { item: Approval; refresh: () => void }) {
   const request = item.request, mutation = useMutation();

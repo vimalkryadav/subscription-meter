@@ -2,6 +2,7 @@ import {Gauge} from '../shared/charts'
 import { useState } from 'react';
 import InvestigationRegion from './InvestigationRegion';
 import { count, date, money, Notice, Panel, Table, useResource } from './ui';
+import { link } from './navigation';
 import { openRequestScope } from './search';
 import { quotaLabel, weeklyReset } from './quota';
 
@@ -100,7 +101,7 @@ export default function QuotaUsage({ provider, revision, compact = false }: { pr
       {focused && !shown.length && <Notice>No trusted quota observations for this account yet. Usage and resets are unknown.</Notice>}
       {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
       {shown.map(group => <section key={group.info.provider + '/' + group.info.account}>
-        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor&&<span className="cu-badge">Legacy reservation · {group.info.reservedFor}{group.info.reservedExclusive?' only':' first, others when spare'}</span>}</div>
+        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor&&<span className="cu-badge">Legacy reservation · {group.info.reservedFor}{group.info.reservedExclusive?' only':' first, others when spare'}</span>}<a href={link('settings/subscription-accounts', group.info.account)} aria-label={'Configure ' + group.info.name}>Configure</a></div>
         <div className={compact?"cu-grid cu-quota-windows":"quota-list"}>{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
       </section>)}
       {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}

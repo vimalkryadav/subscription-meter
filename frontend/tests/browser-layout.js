@@ -18,11 +18,13 @@ async (page) => {
     ['Usage', '/admin/sessions?', 'Sessions'],
     ['Usage', '/admin/metrics?', 'Metrics'],
     ['Members', '/admin/members'],
-    ['Profiles', '/admin/api/managed-keys'],
+    ['Profiles', '/admin/api/profiles'],
     ['Settings', '/admin/key-requests'],
     ['Settings', '/admin/accounts?', 'Portal accounts & sessions'],
     ['Settings', '/admin/action-log?', 'Audit log'],
     ['Settings', '/admin/api/profiles', 'Profiles'],
+    ['Settings', '/admin/members', 'Members & keys'],
+    ['Settings', '/admin/api/managed-keys', 'Managed keys'],
     ['Settings', '/admin/virtual-key-requests?', 'Virtual keys'],
     ['Settings', '/admin/routing', 'Subscription accounts'],
     ['Settings', '/admin/routing', 'Routing rules'],
@@ -41,7 +43,7 @@ async (page) => {
   const titles = {
     Overview: 'Team usage by route',
     Requests: 'Request explorer',
-    Usage: 'Team usage by route',
+    Usage: 'Usage leaderboard',
     Leaderboard: 'Usage leaderboard',
     Settings: 'Access requests',
   };
@@ -72,7 +74,7 @@ async (page) => {
         const view = section || tab;
         const destination = link(root, view);
         const hash = !section && settings ? '#/settings/access-requests'
-          : view === 'Usage' ? '#/usage/by-route' : await destination.getAttribute('href');
+          : view === 'Usage' ? '#/usage/leaderboard' : await destination.getAttribute('href');
         await destination.click();
         await page.waitForURL((url) => url.hash === hash);
         await page.locator('main').getByRole('heading', {
