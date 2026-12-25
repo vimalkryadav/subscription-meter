@@ -1,0 +1,17 @@
+[Unit]
+Description=Continuously save control-usage database changes
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+User=coder
+WorkingDirectory=/home/coder
+ExecStartPre=-/usr/bin/sudo -n /usr/bin/docker rm -f control-usage-wal-receive
+ExecStart=/usr/bin/sudo -n /usr/bin/docker run --rm --name control-usage-wal-receive --network container:subscription-meter-timescaledb-1 --user 1000:1000 --memory 256m --mount type=bind,src=/home/coder/control-usage-wal/incoming,dst=/wal --entrypoint pg_receivewal timescale/timescaledb:latest-pg18@sha256:0fcff5761363809d1242f2261a3482197b5a5337407f8b97a976fb174206d579 -h 127.0.0.1 -U meter -D /wal -S control_usage_wal -Z gzip:1 --no-loop
+ExecStop=/usr/bin/sudo -n /usr/bin/docker stop -t 20 control-usage-wal-receive
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

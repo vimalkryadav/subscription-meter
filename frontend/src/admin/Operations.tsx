@@ -11,6 +11,8 @@ const explanations: Record<string, string> = {
   prometheus: 'Confirms metrics can be collected from a serving gateway.',
   worker_ready: 'Confirms the audit consumer is polling and its database is available.',
   worker_lag: 'Records waiting for projection. A sustained backlog above 1,024 needs attention.',
+  wal_backup: 'Minutes since the latest database changes were copied to Google Drive and read back. Runs every two minutes; fails after 20 minutes or when the weekly restore test fails.',
+  codex_logins: 'Hours until the first Codex login expires. Renewal starts at 48 hours, so under 24 means it has been failing.',
   offsite_archive: 'Hours since the nightly off-site archive of days older than 30 succeeded. Fails after 48 hours, or while any day is exported but not verified.',
   worker_backlog: 'Warns well before the gateway would refuse audit records (at 500,000 waiting, or two minutes without worker progress): the backlog has not drained below 1,024 in 15 minutes, or exceeds 50,000.',
   audit_guard: 'Confirms the gateway can admit audited requests within its safety limits.',

@@ -1,0 +1,15 @@
+[Unit]
+Description=Weekly physical database copy for continuous backup
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=coder
+WorkingDirectory=/home/coder/control-usage-deploy
+Environment=CONTROL_USAGE_DOCKER_SUDO=1
+Environment=CONTROL_USAGE_WAL_DIR=/home/coder/control-usage-wal
+ExecStart=/usr/bin/python3 /home/coder/control-usage-deploy/scripts/continuous_backup.py base
+TimeoutStartSec=14400
+UMask=0077
+Nice=10

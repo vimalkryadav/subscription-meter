@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bounded local-only operational snapshot. Logs fixed check IDs, never dependency bodies."""
+import base64
 import datetime as dt
 import fcntl
 import json
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORT_DIR = ROOT / 'deploy/operations'
 CHECKS = ('gateway', 'prometheus', 'worker_ready', 'worker_lag', 'worker_backlog', 'audit_guard', 'upstream_auth', 'disk', 'backup', 'restore', 'backup_capacity',
           'body_integrity', 'growth_runway',
-          'offsite_backup', 'offsite_archive')
+          'offsite_backup', 'offsite_archive', 'wal_backup', 'codex_logins')
 # Alert when either budget is projected to run out within this many days.
 RUNWAY_ALERT_DAYS = 14
 RUNWAY_MIN_HISTORY_HOURS = 24
@@ -126,6 +127,28 @@ def archive_check(data, now):
     healthy = age <= ARCHIVE_MAX_HOURS and data.get('stuckExported') == 0
     return ('ok' if healthy else 'failed', round(age, 2), 'hours')
 
+# Continuous backup (scripts/continuous_backup.py) ships every two minutes, and a restore from it is rehearsed weekly.
+WAL_MAX_MINUTES = 20
+
+def wal_check(data, now):
+    minutes = age_hours(data.get('lastSuccessAt') or '', now) * 60
+    healthy = minutes <= WAL_MAX_MINUTES and data.get('waiting', 0) == 0 and data.get('lastRestoreState') != 'failed'
+    return ('ok' if healthy else 'failed', round(minutes, 1), 'minutes')
+
+# Renewal starts 48 hours before expiry, so less than 24 left means it has been failing for a day.
+LOGIN_MIN_HOURS = 24
+
+def logins_check(now, folders=None):
+    """Hours until the first published Codex access token expires. Reads only the expiry claim."""
+    if folders is None:
+        runtime = Path(os.environ.get('CONTROL_USAGE_RUNTIME_ROOT', ROOT))
+        folders = [ROOT.parent/'control-usage-openai/gateway-token', *sorted((runtime/'secrets/extra-credentials').glob('codex-*'))]
+    hours = []
+    for folder in folders:
+        payload = (folder/'access-token').read_text().split('.')[1]
+        hours.append((json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))['exp'] - now) / 3600)
+    return ('ok' if min(hours) >= LOGIN_MIN_HOURS else 'failed', round(max(0, min(hours)), 1), 'hours left')
+
 def backlog_check(now):
     """Failed when the worker is falling behind: its backlog never drained in the window, or it is already high."""
     lowest = query('max(min_over_time(control_usage_audit_worker_records_lag[' + BACKLOG_WINDOW + '])' + WORKER_UP, now)
@@ -188,6 +211,8 @@ def collect(now):
         metric('body_integrity', 'sum(increase(meter_capture_compactor_rows_total{result=~"mismatch|error"}[1h])) or vector(0)', lambda v: v == 0, 'rows / hour')
     else:
         result['body_integrity'] = ('unknown', None, 'rows / hour')
+    check('wal_backup', lambda: wal_check(read_json(REPORT_DIR/'wal-backup.json'), now))
+    check('codex_logins', lambda: logins_check(now))
     check('offsite_backup', lambda: offsite_check(read_json(REPORT_DIR/'offsite-backup.json'), now))
     return result
 
@@ -212,6 +237,27 @@ def report(checks, previous, now):
     status = 'ok' if all(c['state'] == 'ok' for c in rows) else ('alert' if any(c['alerting'] for c in rows) else 'degraded')
     return {'schemaVersion': 1, 'generatedAt': dt.datetime.fromtimestamp(now, dt.timezone.utc).isoformat(), 'status': status, 'checks': rows}, transitions
 
+LABELS = {'gateway': 'The gateway is not ready', 'prometheus': 'Metrics collection stopped', 'worker_ready': 'The audit worker is not ready',
+          'worker_lag': 'Audit records are piling up', 'worker_backlog': 'The audit worker is falling behind',
+          'audit_guard': 'The gateway may refuse requests: audit storage is not ready', 'upstream_auth': 'A provider is rejecting our login',
+          'disk': 'The disk is nearly full', 'backup': 'The daily database backup failed or is late', 'restore': 'The weekly restore test failed or is late',
+          'backup_capacity': 'Backup space is running low', 'body_integrity': 'A stored request body failed its check',
+          'growth_runway': 'Storage will run out within two weeks', 'offsite_backup': 'The Google Drive backup copy failed or is late',
+          'offsite_archive': 'The nightly Google Drive archive failed or is late',
+          'wal_backup': 'Continuous backup stopped, or its restore test failed', 'codex_logins': 'A Codex login is about to expire'}
+
+def notify(transitions, path=None):
+    """Post alerts to the operator's chat webhook, when one is configured. Fixed wording only."""
+    path = path or Path(os.environ.get('CONTROL_USAGE_ALERT_WEBHOOK_FILE', '/home/coder/recovery/alert-webhook'))
+    if not transitions or not path.is_file(): return False
+    url = path.read_text().strip()
+    if not url.startswith('https://'): raise ValueError('webhook must use https')
+    lines = [('\u26a0\ufe0f ' if kind == 'ALERT' else '\u2705 Fixed: ') + LABELS[key] for kind, key in (t.split(' ', 1) for t in transitions)]
+    text = 'vimal-code\n' + '\n'.join(lines)
+    body = json.dumps({'content' if 'discord.com/' in url else 'text': text}).encode()
+    request = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json', 'User-Agent': 'operations-monitor'})
+    with urllib.request.urlopen(request, timeout=10): return True
+
 def main():
     os.umask(0o077)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
@@ -225,6 +271,8 @@ def main():
         temporary.chmod(0o644)  # Fixed, sanitized metadata readable by the app's read-only mount.
         os.replace(temporary, target)
         for transition in transitions: print('control-usage operations ' + transition, flush=True)
+        try: notify(transitions)
+        except Exception as failure: print('control-usage operations alert not delivered: ' + type(failure).__name__, flush=True)
         print('control-usage operations status=' + result['status'], flush=True)
 
 if __name__ == '__main__':

@@ -1,0 +1,15 @@
+[Unit]
+Description=Copy new database changes to encrypted off-site storage
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=coder
+WorkingDirectory=/home/coder/control-usage-deploy
+Environment=CONTROL_USAGE_DOCKER_SUDO=1
+Environment=CONTROL_USAGE_WAL_DIR=/home/coder/control-usage-wal
+ExecStart=/usr/bin/python3 /home/coder/control-usage-deploy/scripts/continuous_backup.py ship
+TimeoutStartSec=3600
+UMask=0077
+Nice=10
