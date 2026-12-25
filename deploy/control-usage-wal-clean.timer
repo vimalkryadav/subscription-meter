@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily local clean-up for continuous backup
+
+[Timer]
+OnCalendar=*-*-* 22:30:00 UTC
+Persistent=true
+Unit=control-usage-wal-clean.service
+
+[Install]
+WantedBy=timers.target

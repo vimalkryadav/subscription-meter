@@ -7,7 +7,9 @@ compares it, then moves the local file to <store>/shipped. ``base`` (weekly) add
 for the log to be replayed onto. ``verify`` (weekly) downloads the newest base and the log after it,
 replays them in an isolated container and compares the row counts with the live database.
 
-Local and off-site copies are never deleted here. Reports hold timestamps and counts only.
+Off-site copies are never deleted. A local file is removed only when it is over three days old, and only after
+its off-site copy is read back and compared once more. The newest base copy always stays. Reports hold
+timestamps and counts only.
 """
 import argparse
 from datetime import datetime, timedelta, timezone
@@ -31,6 +33,8 @@ RECEIVER = 'control-usage-wal-receive'
 SEGMENT = re.compile(r'([0-9A-F]{16})[0-9A-F]{8}\.gz|[0-9A-F]{8}\.history(\.gz)?')
 BASE = re.compile(r'base-\d{8}T\d{6}Z')
 MAX_FILES = 200
+# Approved by the owner on 2026-12-25 for local copies that are verified off-site.
+KEEP_LOCAL_SECONDS = 3 * 86400
 # Google Drive often rejects multi-gigabyte uploads part-way; small parts are retried one at a time.
 PART_BYTES = 256 * 1024**2
 COUNTS = "SELECT (SELECT count(*) FROM requests)||'|'||(SELECT count(*) FROM members)||'|'||(SELECT count(*) FROM routing_deployments)"
@@ -109,6 +113,41 @@ def ship(identity):
         values['newestChangeAt'] = datetime.fromtimestamp(newest, timezone.utc).isoformat()
     update_report(**values)
     return sent
+
+
+def compare_offsite(folder, names, target):
+    """Raise unless every named file reads back from off-site storage identical to the local one."""
+    listing = STORE / ('.files-' + uuid.uuid4().hex)
+    listing.write_text(''.join(name + '\n' for name in names))
+    try:
+        rclone('check', '--one-way', '--download', '--files-from=' + str(listing), str(folder), target, timeout=4 * 3600)
+    finally:
+        listing.unlink()
+
+
+def clean_local(identity):
+    """Free local space held by old files whose off-site copies still match."""
+    cutoff = time.time() - KEEP_LOCAL_SECONDS
+    removed = 0
+    shipped = STORE / 'shipped' / identity
+    for folder in sorted(shipped.iterdir()) if shipped.is_dir() else []:
+        old = [p for p in finished(folder) if p.stat().st_mtime < cutoff]
+        if old:
+            compare_offsite(folder, [p.name for p in old], f'{REMOTE}/{identity}/{folder.name}')
+            for path in old:
+                path.unlink()
+                removed += 1
+    bases = sorted(p for p in (STORE / 'base').glob('base-*') if BASE.fullmatch(p.name) and (p / 'offsite.json').is_file())
+    for folder in bases[:-1]:
+        if folder.stat().st_mtime >= cutoff or json.loads((folder / 'offsite.json').read_text()).get('identity') != identity:
+            continue
+        names = sorted(p.name for p in folder.iterdir() if p.name != 'offsite.json')
+        compare_offsite(folder, names, f'{REMOTE_BASE}/{identity}/{folder.name}')
+        for name in [*names, 'offsite.json']:
+            (folder / name).unlink()
+            removed += 1
+        folder.rmdir()
+    return removed
 
 
 def split(path):
@@ -224,7 +263,7 @@ exec gosu postgres postgres -D $D -c listen_addresses= -c archive_timeout=0 -c s
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('action', choices=('ship', 'base', 'verify'))
+    parser.add_argument('action', choices=('ship', 'base', 'verify', 'clean'))
     action = parser.parse_args(argv).action
     os.umask(0o077)
     if STORE.is_symlink() or not (STORE / 'incoming').is_dir():
@@ -240,6 +279,8 @@ def main(argv=None):
             identity = system_id(container)
             if action == 'ship':
                 print(f'Shipped and checked {ship(identity)} files.')
+            elif action == 'clean':
+                print(f'Removed {clean_local(identity)} old local files that are verified off-site.')
             elif action == 'base':
                 print('Stored and checked ' + base_backup(container, image, identity))
             else:

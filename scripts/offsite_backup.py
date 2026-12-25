@@ -36,6 +36,9 @@ OFFSITE_MANIFEST = 'offsite-manifest.json'
 # Stop starting new transfers after this long; the next run continues.
 RUN_SECONDS = 5 * 3600
 COOLDOWN_SECONDS = 10 * 60
+# Google Drive often rejects multi-gigabyte uploads part-way, so large dumps are sent as <name>.dump.part000, ...
+PART_BYTES = 256 * 1024**2
+PART_ATTEMPTS = 5
 RCLONE_PACING_FLAGS = ['--drive-chunk-size=256M', '--tpslimit=2', '--tpslimit-burst=2', '--low-level-retries=10']
 
 
@@ -78,7 +81,7 @@ def remote_hash(path, deadline):
 
 def remote_matches(folder, expected, deadline):
     # Small files first, so a missing copy is found before downloading the dump.
-    for name in sorted(expected, key=lambda n: n.endswith('.dump')):
+    for name in sorted(expected, key=lambda n: '.dump' in n):
         try:
             if remote_hash(folder + '/' + name, deadline) != expected[name]:
                 return False
@@ -130,6 +133,37 @@ def remote_files(name, archive, manifest_bytes, meta):
     return {name + '.json': manifest_bytes, OFFSITE_MANIFEST: offsite_bytes}
 
 
+def parts(archive):
+    """Numbered pieces that concatenate back to the dump. One is held in memory at a time."""
+    with archive.open('rb') as source:
+        for number in range(1000):
+            chunk = source.read(PART_BYTES)
+            if not chunk:
+                return
+            yield f'{archive.name}.part{number:03d}', chunk
+    raise RuntimeError('The dump needs too many parts')
+
+
+def upload_parts(archive, folder, resume, deadline):
+    """Send and read back each part, retrying only the one that failed. Returns the verified part count."""
+    count = 0
+    for file, chunk in parts(archive):
+        expected = {file: sha256(chunk)}
+        if not (resume and remote_matches(folder, expected, deadline)):
+            for attempt in range(1, PART_ATTEMPTS + 1):
+                try:
+                    rclone(['rcat', folder + '/' + file], deadline, data=chunk)
+                    if remote_matches(folder, expected, deadline):
+                        break
+                    raise VerificationError('Remote part differs from the local backup')
+                except (subprocess.CalledProcessError, VerificationError):
+                    if attempt == PART_ATTEMPTS:
+                        raise
+                    sleep(60 * attempt)
+        count += 1
+    return count
+
+
 def upload(name, archive, manifest, entry, deadline):
     manifest_bytes = manifest.read_bytes()
     meta = json.loads(manifest_bytes)
@@ -137,6 +171,14 @@ def upload(name, archive, manifest, entry, deadline):
     expected = {name + '.dump': meta['sha256']}
     expected.update({file: sha256(body) for file, body in small.items()})
     folder = REMOTE + '/' + name
+    if archive.stat().st_size > PART_BYTES:
+        entry['parts'] = upload_parts(archive, folder, entry.get('attempts', 0) > 1, deadline)
+        # The manifests go last: a copy without them is unfinished.
+        for file, body in small.items():
+            rclone(['rcat', folder + '/' + file], deadline, data=body)
+        if not remote_matches(folder, {file: sha256(body) for file, body in small.items()}, deadline):
+            raise VerificationError('Remote manifest differs from the local backup')
+        return meta
     # An interrupted earlier run may already have finished the upload; then only verify.
     if not (entry.get('attempts', 0) > 1 and remote_matches(folder, expected, deadline)):
         # --ignore-times: a corrupt copy of the same size and age must still be replaced.

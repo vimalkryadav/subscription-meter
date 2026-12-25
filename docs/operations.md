@@ -35,7 +35,8 @@ each one back and compares it. PostgreSQL closes a file at least every two minut
 losing the whole disk costs about five minutes of data. `control-usage-wal-base.timer` stores a full
 physical copy in `archive:db-base/` every week, and `control-usage-wal-verify.timer` then restores
 from the off-site copies alone, in a container without a network, and compares row counts with the live database.
-Nothing here deletes a local or off-site copy. If the receiver is down, PostgreSQL holds up to 20 GB
+Off-site copies are never deleted. `control-usage-wal-clean.timer` removes local files over three days old each
+day, but only after their off-site copies are read back and compared again; the newest base copy always stays. If the receiver is down, PostgreSQL holds up to 20 GB
 of changes for it; past that, take a new base copy (`continuous_backup.py base`).
 
 ## Alerts
@@ -125,6 +126,9 @@ the dump's time limit or marks the backup itself as failed.
 whose dump still matches the SHA-256 in its manifest, the check a restore drill
 makes before it starts. A dump that no longer matches is skipped and reported in
 the journal, never copied. Newest backups are sent first.
+
+**Large dumps** are stored as 256 MB pieces named `<backup name>.dump.part000`, `.part001` and so on. Join them
+with `cat <backup name>.dump.part* > <backup name>.dump`, then check the result against `sha256` in the manifest.
 
 **Where.** `archive:db-backups/<backup name>/` holds three files:
 `<backup name>.dump`, its original `<backup name>.json` manifest (needed by the
