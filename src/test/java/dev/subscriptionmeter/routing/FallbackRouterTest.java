@@ -418,6 +418,8 @@ class FallbackRouterTest {
     @Test void preferredDeploymentAndStickySessionsAreIsolatedByKey() throws Exception {
         values = values.strategy("balanced");
         String model = "claude-opus-5-5";
+        // New sessions compare measured response times too, so give Claude a clear lead instead of a tie.
+        used.put("claude-primary", 10.0); used.put("codex-primary", 50.0);
         var legacy = headers("same-session");
         var keyA = headers("same-session");
         keyA.put(FallbackRouter.GATEWAY_KEY, "key-a");
