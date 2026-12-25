@@ -9,6 +9,8 @@ public interface MemberRepository {
     Optional<Member> findActiveByKeyHash(String keyHash);
     List<Member> list();
     boolean revoke(String id);
+    /** Turns a revoked member's original key back on. False when it was removed or the member is active. */
+    boolean restore(String id);
     Optional<Member> findById(String id);
     boolean replaceKey(String id, String keyHash, String keySealed, String keyPrefix, int rpm, int concurrency, boolean requireActive);
     Optional<String> sealedKey(String id);

@@ -120,6 +120,8 @@ New keys start on **Default**, initially 120 RPM and 10 concurrent requests per 
 
 **Offboarding:** revoke the member's gateway access to block new model requests. In-flight requests may finish. If you also want to sign out portal sessions, do that separately under **Settings → Portal accounts & sessions**. Signing out sessions alone does not revoke a gateway key or prevent a later login. Preserve existing usage records for attribution rather than deleting history.
 
+**Restore access:** in **Settings → Members & keys**, set **Access** to **Revoked**, open the member and choose **Restore access**. The original key works again on the same profile, so the member has nothing to set up. Additional keys stay revoked. A key that was removed individually cannot be restored; create a new one.
+
 ## Connect Claude Code
 
 Use a terminal session dedicated to this gateway when an existing local provider login should remain untouched. Replace placeholders with the current platform origin and the member's own platform key:
@@ -286,7 +288,7 @@ Session lists show last-seen time, expiry, active/idle state and a non-secret re
 
 The administrative action list records selected changes and key reveals. It does not cover every read, provider call or failed attempt. It includes member creation/revocation, access approval/rejection/revocation, limit changes, session revocations, category overrides and subscription expense creation. New approval/key records carry the verified actor and a diagnostic client label; that label is not authentication evidence. Older operations are not backfilled into a fabricated history.
 
-Useful exact action filters include `member.create`, `member.revoke`, `key_request.approve`, `key_request.reject`, `key_request.revoke`, `profile.update`, `sessions.revoke`, `sessions.revoke_all`, `classification.override` and `subscription_expense.create`. Record metadata excludes usable keys, cookies and provider credentials.
+Useful exact action filters include `member.create`, `member.revoke`, `member.restore`, `key_request.approve`, `key_request.reject`, `key_request.revoke`, `profile.update`, `sessions.revoke`, `sessions.revoke_all`, `classification.override` and `subscription_expense.create`. Record metadata excludes usable keys, cookies and provider credentials.
 
 ## Operations and latency diagnosis
 

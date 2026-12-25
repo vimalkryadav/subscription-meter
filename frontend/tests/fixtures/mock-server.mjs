@@ -193,6 +193,12 @@ del('/admin/members/:memberId', ({ memberId }) => {
   revoke(memberId);
   return { revoked: memberId, note: 'New requests blocked; in-flight requests may finish.' };
 });
+post('/admin/members/:memberId/restore', ({ memberId }) => {
+  find(members, memberId).active = true;
+  keys.get(memberId)[0].active = true;
+  for (const r of approvals) if (r.memberId === memberId) r.state = 'active';
+  return { restored: memberId };
+});
 patch('/admin/members/:memberId/limits', ({ memberId, body: { rpm, concurrency } }) => {
   Object.assign(find(members, memberId), { rpm, concurrency });
   return { state: 'updated' };

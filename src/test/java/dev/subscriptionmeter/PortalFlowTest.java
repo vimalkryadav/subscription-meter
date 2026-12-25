@@ -368,6 +368,16 @@ class PortalFlowTest {
             assertThat(result.getResponse().getStatus()).isEqualTo(200);
             assertThat(members.find(memberId).active()).isFalse();
             assertThat(jdbc.queryForObject("SELECT actor_id FROM admin_action_log WHERE target_id=? AND action='member.revoke'",String.class,memberId)).isEqualTo(owner.id());
+            // Restoring needs an administrator, brings the same key back, and works once.
+            String prefix=members.find(memberId).keyPrefix(),restore=revoke+"/restore";
+            assertThat(mvc.perform(post(restore).cookie(user.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",user.csrf())).andReturn().getResponse().getStatus()).isEqualTo(403);
+            jdbc.update("UPDATE portal_key_requests SET state='revoked' WHERE member_id=?",memberId);
+            for(int expected:new int[]{200,409})
+                assertThat(mvc.perform(post(restore).cookie(owner.cookie()).header("X-Portal-Request","1").header("X-CSRF-Token",owner.csrf())).andReturn().getResponse().getStatus()).isEqualTo(expected);
+            assertThat(members.find(memberId).active()).isTrue();
+            assertThat(members.authenticate(members.currentKey(memberId).orElseThrow()).keyPrefix()).isEqualTo(prefix);
+            assertThat(jdbc.queryForObject("SELECT state FROM portal_key_requests WHERE member_id=?",String.class,memberId)).isEqualTo("active");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_action_log WHERE target_id=? AND action='member.restore'",Integer.class,memberId)).isEqualTo(1);
         } finally { jdbc.update("UPDATE portal_accounts SET role='member' WHERE id=?",owner.id()); }
     }
     @Test void rejectionCanBeResubmittedAndLimitsAreValidated() throws Exception {

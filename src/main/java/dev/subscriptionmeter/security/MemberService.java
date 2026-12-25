@@ -52,6 +52,11 @@ public class MemberService {
     public void revoke(String id) {
         if (!members.revoke(id)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
+    public void restore(String id) {
+        find(id);
+        if (!members.restore(id)) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "This member is already active, or the original key was removed and cannot be restored.");
+    }
     public List<GatewayKey> gatewayKeys(String memberId) { return members.gatewayKeys(memberId); }
     public List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since) { return members.gatewayKeyUsage(memberId, since); }
     public IssuedGatewayKey createGatewayKey(String memberId, String label, String preferredDeployment) {
