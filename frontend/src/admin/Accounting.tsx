@@ -1,41 +1,55 @@
 import { useState } from 'react';
-import { count, date, Heading, money, Notice, Panel, pretty, providers, Select, Stat, Table, text, useResource } from './ui';
+import { count, date, Heading, money, Notice, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
 import type { Row } from './ui';
+import { Meter, Strip } from './parts';
+import { Chart } from './Charts';
+import { topFive } from '../shared/charts/lines';
+import { Figure } from '../shared/Figure';
 import { openRequestScope } from './search';
-import QuotaUsage from './QuotaUsage';
 import InvestigationRegion from './InvestigationRegion';
-import { quotaLabel } from './quota';
 import './investigation.css';
 
-interface Report { from: string; to: string; generatedAt: string; summary: Row; members: Row[]; categories: Row[]; quota: { state: string; snapshots: Row[] }; notes: string[] }
-export default function Accounting({view}:{view:'usage'|'allowance'}) {
-  const [provider, setProvider] = useState(''), [days, setDays] = useState('7'), [member, setMember] = useState(''), [memberFilter, setMemberFilter] = useState('');
-  const resource = useResource<Report>('/admin/accounting?' + new URLSearchParams({ days, provider, memberId: memberFilter }));
-  const [revision, setRevision] = useState(0);
-  const report = resource.data, summary = report?.summary;
-  // TODO(stage 2): add daily request counts by work category.
-  const ranked = [...(report?.categories ?? [])].sort((a,b) => Number(b.requests) - Number(a.requests));
-  return <><Heading title={view==='usage'?'Value & categories':'Plan allowance'} subtitle="Member shares, work categories, and transparent value estimates."><button disabled={resource.loading} onClick={() => { resource.refresh(); setRevision(value => value + 1); }}>Refresh</button></Heading>
+type Measure = 'knownValueUsd' | 'reportedTokens' | 'requests';
+interface Report { from: string; to: string; generatedAt: string; stepSeconds: number; summary: Row; members: Row[]; categories: Row[]; timeline: Row[]; notes: string[] }
+const measures = [{ value: 'knownValueUsd', label: 'Value' }, { value: 'reportedTokens', label: 'Tokens' }, { value: 'requests', label: 'Requests' }] as const;
+const dollars = (value: number) => money(value);
 
-    <form className="cu-toolbar" onSubmit={event => { event.preventDefault(); setMemberFilter(member.trim()); }}><Select label="Provider" value={provider} onChange={setProvider} items={providers} />{view === 'usage' && <><Select label="Report window" value={days} onChange={setDays} items={[{ value: '1', label: 'Last 24 hours' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }]} /><label>Member ID<input value={member} maxLength={36} onChange={event => setMember(event.target.value)} placeholder="All members" /></label><button type="submit">Apply member</button></>}<span className="cu-muted" aria-live="polite">{!resource.loading && report ? 'Updated ' + date(report.generatedAt) : ''}</span></form>
+/** Value & categories: what the work would have cost at API prices, by member and kind of work. */
+export default function Accounting() {
+  const [provider, setProvider] = useState(''), [days, setDays] = useState('7'), [member, setMember] = useState(''), [measure, setMeasure] = useState<Measure>('knownValueUsd');
+  const resource = useResource<Report>('/admin/accounting?' + new URLSearchParams({ days, provider, memberId: member }));
+  const people = useResource<Row[]>('/admin/members');
+  const report = resource.data, summary = report?.summary;
+  const number = (row: Row, field: string = measure) => Number(row[field]) || 0;
+  const show = (value: number) => measure === 'knownValueUsd' ? money(value) : <Figure value={value} />;
+  const ranked = (rows: Row[]) => [...rows].sort((a, b) => number(b) - number(a));
+  function lines({ from, to, stepSeconds, timeline }: Report) {
+    const step = stepSeconds * 1000, times: number[] = [], found = new Map(timeline.map(row => [text(row.category) + '/' + Number(row.bucket) * 1000, number(row)]));
+    for (let time = Math.floor(Date.parse(from) / step) * step; time < Date.parse(to); time += step) times.push(time);
+    return topFive([...new Set(timeline.map(row => text(row.category)))].map(name => ({ name, points: times.map(time => ({ time, value: found.get(name + '/' + time) ?? 0 })) })));
+  }
+  function table(title: string, rows: Row[], name: (row: Row) => string, open: (row: Row) => void, note: string) {
+    const total = rows.reduce((sum, row) => sum + number(row), 0);
+    return <Panel title={title}><Table label={title} headings={[title === 'By member' ? 'Member' : 'Category', 'Share', measures.find(m => m.value === measure)!.label, 'Requests']} empty={!rows.length}>{ranked(rows).map(row => {
+      const share = total ? 100 * number(row) / total : 0;
+      return <tr key={name(row)}><td><button className="cu-link" onClick={() => open(row)}>{name(row)}</button></td><td><span className="cu-share"><Meter percent={share} />{share.toFixed(1)}%</span></td><td>{show(number(row))}</td><td>{count(row.requests)}</td></tr>;
+    })}</Table><p className="cu-muted">{note}</p></Panel>;
+  }
+  return <><Heading title="Value & categories" subtitle="What this work would have cost at API prices, and what kind of work it was."><button disabled={resource.loading} onClick={resource.refresh}>Refresh</button></Heading>
+    <div className="cu-toolbar"><Segments label="Report window" value={days} onChange={setDays} values={[{ value: '1', label: '24 h' }, { value: '7', label: '7 d' }, { value: '30', label: '30 d' }, { value: '90', label: '90 d' }]} />
+      <Select label="Member" value={member} onChange={setMember} items={[{ value: '', label: 'All members' }, ...(people.data ?? []).map(row => ({ value: text(row.id), label: text(row.name) }))]} />
+      <Select label="Provider" value={provider} onChange={setProvider} items={providers} /></div>
     <Notice error>{resource.error}</Notice>
-    {view === 'allowance' && <QuotaUsage provider={provider} revision={revision} />}
-    <InvestigationRegion loading={resource.loading}>
-    {report && summary && <>{view === 'usage' && <><div className="cu-grid cu-stats"><Stat title="Recorded requests" value={count(summary.requestCount)} note={count(summary.usageObserved) + ' report usage · ' + count(summary.usageComplete) + ' complete'} /><Stat title="Known API-equivalent value" value={money(summary.knownValueUsd)} note="Estimated value, not your subscription bill" /><Stat title="Pricing coverage" value={count(summary.pricedRequests) + ' priced'} note={count(summary.partiallyPricedRequests) + ' partial · ' + count(summary.unpricedRequests) + ' unpriced'} /><Stat title="Account quota source" value={report.quota?.state || 'unavailable'} note="Latest account observations, independent of the report window" /></div>
-      <div className="cu-grid cu-halves"><Panel title="Observed member share"><p className="cu-muted">Share of reported tokens in the selected cohort. This is not percentage of a subscription quota.</p><Table headings={['Member', 'Requests', 'Tokens', 'Observed share', 'Known value']} empty={!report.members.length}>{report.members.map(row => <tr key={text(row.memberId)}><td><button className="cu-link" onClick={() => openRequestScope({ memberId: text(row.memberId), provider }, report.from, report.to)}>{text(row.name)}</button></td><td>{count(row.requests)}</td><td>{count(row.reportedTokens)}</td><td>{row.observedTokenSharePercent == null ? 'Unknown' : Number(row.observedTokenSharePercent).toFixed(1) + '%'}</td><td>{money(row.knownValueUsd)}</td></tr>)}</Table></Panel>
-      <Panel title="Work categories"><p className="cu-muted">Classification may be unknown or manually assigned. These categories do not measure productivity.</p><Table headings={['Category', 'Requests', 'Tokens', 'Known value']} empty={!report.categories.length}>{ranked.map(row => <tr key={text(row.category)}><td><button className="cu-link" onClick={() => openRequestScope({ category: text(row.category), provider, memberId: memberFilter }, report.from, report.to)}>{text(row.category)}</button></td><td>{count(row.requests)}</td><td>{count(row.reportedTokens)}</td><td>{money(row.knownValueUsd)}</td></tr>)}</Table></Panel></div>
-      </>}{view === 'allowance' && <details className="cu-panel"><summary>Provider observations & sources</summary><Panel title="Quota observations"><p className="cu-muted">These are the latest retained account observations, not a live provider balance. Gateway responses can supply new observations; an optional trusted collector can also supply them. Refresh reloads recorded data and does not contact the provider.</p><Notice>A stale observation may simply mean there has been no recent traffic. An observation older than five minutes, or whose reported reset time has passed, cannot establish current remaining allowance. Member token share is separate from provider quota.</Notice>
-        {report.quota?.snapshots?.length ? <><p className="cu-muted">Freshness evaluated at {date(report.generatedAt)}. Each quota window is independent.</p><Table headings={['Provider / account', 'Window', 'Last observed usage', 'Observed at', 'Reported reset', 'Freshness', 'Source']}>
-          {report.quota.snapshots.map(row => {
-            const asOf = Date.parse(report.generatedAt), observed = Date.parse(String(row.observed_at || '')), reset = Date.parse(String(row.resets_at || ''));
-            const ageSeconds = Number.isFinite(observed) && Number.isFinite(asOf) ? Math.max(0, Math.floor((asOf - observed) / 1000)) : null;
-            const resetElapsed = Number.isFinite(reset) && Number.isFinite(asOf) && reset <= asOf;
-            const staleAge = ageSeconds !== null && asOf - observed > 300000;
-            const freshness = resetElapsed ? 'Reset time passed; current usage unknown' : staleAge ? 'Observation older than five minutes' : row.state === 'available' ? 'Recent observation' : 'Freshness unavailable';
-            const age = ageSeconds === null ? 'Age unavailable' : ageSeconds < 60 ? ageSeconds + ' seconds old' : ageSeconds < 3600 ? Math.floor(ageSeconds / 60) + ' minutes old' : Math.floor(ageSeconds / 3600) + ' h ' + Math.floor(ageSeconds % 3600 / 60) + ' min old';
-            return <tr key={text(row.id)}><td>{text(row.provider)} / {text(row.upstream_account)}</td><td>{quotaLabel(text(row.bucket))}</td><td>{row.used_percentage == null ? 'Unknown' : count(row.used_percentage) + '%'}</td><td>{date(row.observed_at)}<br /><span className="cu-muted">{age}</span></td><td>{date(row.resets_at)}</td><td>{freshness}</td><td>{row.source === 'upstream_headers_v1' ? 'Upstream response headers' : row.source === 'coder_statusline' ? 'Trusted Coder status line' : text(row.source)}</td></tr>;
-          })}
-        </Table><details><summary>Observation metadata</summary><pre>{pretty(report.quota.snapshots)}</pre></details></> : <Notice>No provider quota observations available. Subscription usage percentages cannot be inferred from tokens alone.</Notice>}<ul>{report.notes?.map((note, index) => <li key={index}>{note}</li>)}</ul></Panel></details>}
+    <InvestigationRegion loading={resource.loading}>{report && summary && <>
+      <section className="cu-panel"><Strip items={[['Value at API prices', money(summary.knownValueUsd), 'Not your subscription bill'], ['Requests', <Figure value={Number(summary.requestCount)} />, count(summary.usageComplete) + ' with complete usage'],
+        ['Priced', count(summary.pricedRequests), count(summary.partiallyPricedRequests) + ' partly · ' + count(summary.unpricedRequests) + ' not priced'], ['Members', count(report.members.length)]]} /></section>
+      <div className="cu-toolbar"><Segments label="Compare by" value={measure} onChange={setMeasure} values={[...measures]} /></div>
+      <Chart title={measures.find(m => m.value === measure)!.label + ' by category per UTC ' + (report.stepSeconds === 3600 ? 'hour' : 'day')} series={lines(report)} from={Date.parse(report.from)} to={Date.parse(report.to)} stepSeconds={report.stepSeconds} {...(measure === 'knownValueUsd' ? { format: dollars, axisFormat: dollars } : { format: count })} />
+      <div className="cu-grid cu-halves">
+        {table('By member', report.members, row => text(row.name), row => openRequestScope({ memberId: text(row.memberId), provider }, report.from, report.to), 'Shares compare the people shown. They are not percentages of a subscription limit.')}
+        {table('By category', report.categories, row => text(row.category), row => openRequestScope({ category: text(row.category), provider, memberId: member }, report.from, report.to), 'A local rule suggests each category from the request; it does not measure productivity.')}
+      </div>
+      <details><summary>How value is estimated</summary><ul className="cu-muted">{report.notes.map((note, i) => <li key={i}>{note}</li>)}<li>Updated {date(report.generatedAt)}.</li></ul></details>
     </>}</InvestigationRegion>
   </>;
 }

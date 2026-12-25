@@ -14,7 +14,7 @@ export const text = (value: unknown) => value == null ? '—' : String(value);
 export const count = (value: unknown) => value == null ? '—' : new Intl.NumberFormat().format(Number(value));
 export { date } from './format';
 export const duration = (value: unknown) => value == null ? '—' : Number(value) >= 1000 ? (Number(value) / 1000).toFixed(2) + ' s' : Number(value).toFixed(0) + ' ms';
-export const money = (value: unknown, currency = 'USD') => value == null ? 'Unpriced' : new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: 4 }).format(Number(value));
+export const money = (value: unknown, currency = 'USD') => value == null ? 'Unpriced' : new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: Math.abs(Number(value)) >= 1 ? 2 : 4 }).format(Number(value));
 const PREVIEW_CHARS = 100_000, PARSE_LIMIT = 2_000_000;
 const characters = new Intl.NumberFormat();
 /** Formats off the click that opened it and previews big captures, so large requests never freeze the page. */

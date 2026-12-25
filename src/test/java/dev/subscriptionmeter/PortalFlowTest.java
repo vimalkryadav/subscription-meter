@@ -487,6 +487,15 @@ class PortalFlowTest {
             adminCall(user,"GET",url+"/keys",null,403);
             adminCall(admin,"GET",base+"/missing/keys",null,404);
             String listed=adminCall(admin,"GET",url+"/keys",null,200).getResponse().getContentAsString();
+            adminCall(user,"GET","/admin/api/member-keys",null,403);
+            var everyone=JSON.readTree(adminCall(admin,"GET","/admin/api/member-keys",null,200).getResponse().getContentAsString());
+            for(var use:JSON.readTree(listed)) {
+                var same=java.util.stream.StreamSupport.stream(everyone.path(use.path("memberId").asString()).spliterator(),false)
+                        .filter(k->k.path("id").equals(use.path("id"))).findFirst().orElseThrow();
+                assertThat(same.path("requests")).isEqualTo(use.path("requests"));
+                assertThat(same.path("profileId").asString()).isNotBlank();
+            }
+            assertThat(everyone.toString()).doesNotContain("hash","sealed");
             assertThat(listed).doesNotContain(extra.key(), original.key());
             var uses=JSON.readTree(listed);
             assertThat(uses.size()).isEqualTo(1);

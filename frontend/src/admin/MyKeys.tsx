@@ -3,9 +3,12 @@ import { SecretReveal, StatusLabel } from '../shared/design';
 import InvestigationRegion from './InvestigationRegion';
 import { link } from './navigation';
 import { limits, type Profile, type ProfileKey } from './Profiles';
+import { ago, Avatar, Meter, Strip, usageTone } from './parts';
+import { Figure } from '../shared/Figure';
+import './investigation.css';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Confirm, count, date, Heading, Loading, money, Notice, Panel, Select, Stat, Table, useMutation, useResource } from './ui';
+import { Confirm, count, date, Heading, Loading, money, Notice, Panel, Table, useMutation, useResource } from './ui';
 
 interface Key extends ProfileKey {
   keyPrefix: string; active: boolean; legacy: boolean;
@@ -25,29 +28,31 @@ export default function ProfileOverview({ item }: { item: string }) {
   const profiles = all.data?.filter(p => !p.archivedAt) ?? [];
   // Without a linked profile, start on the one with the most keys.
   const profile = profiles.find(p => p.id === item) ?? [...profiles].sort((a, b) => b.keys.length - a.keys.length)[0];
+  // A profile also lists revoked keys; only working ones are counted here.
+  const everyone = useResource<Record<string, ProfileKey[]>>('/admin/api/member-keys');
+  const working = (p: Profile) => everyone.data ? Object.values(everyone.data).flat().filter(key => key.active && key.profileId === p.id).length : p.keys.length;
   const keys = useResource<KeyUse[]>(profile ? '/admin/api/profiles/' + encodeURIComponent(profile.id) + '/keys' : null);
   const total = (field: 'requests' | 'inputTokens' | 'outputTokens') => keys.data?.reduce((sum, key) => sum + key[field], 0) ?? 0;
   return <><Heading title="Profiles" subtitle="Where each profile’s requests can go, and every key that uses it.">
-    <div className="cu-heading-actions"><button disabled={all.loading || keys.loading} onClick={() => { all.refresh(); keys.refresh(); }}>Refresh</button>
+    <div className="cu-heading-actions"><button disabled={all.loading || keys.loading} onClick={() => { all.refresh(); keys.refresh(); everyone.refresh(); }}>Refresh</button>
       <a className="cu-button" href={link('settings/profiles', 'new')}>Create profile</a></div></Heading>
     <Notice error>{all.error || keys.error}</Notice>
     {!all.data && all.loading && <Loading />}
     {profile && <>
-      <div className="cu-toolbar"><Select label="Show profile" value={profile.id} items={profiles.map(p => ({ value: p.id, label: p.name }))} onChange={id => { location.hash = link('keys', id); }} />
-        <a className="cu-button" href={link('settings/profiles', profile.id)}>Edit this profile</a></div>
-      {profile.description && <p className="cu-muted">{profile.description}</p>}
+      <nav className="pf-grid" aria-label="Choose a profile">{[...profiles].sort((a, b) => b.keys.length - a.keys.length).map(p => <a key={p.id} href={link('keys', p.id)} aria-current={p.id === profile.id ? 'true' : undefined} className="pf-card">
+        <strong>{p.name}</strong><span className="cu-muted">{p.description || 'No description'}</span>
+        <span>{count(working(p))} active {working(p) === 1 ? 'key' : 'keys'} · {count(p.allowedDeployments.length)} {p.allowedDeployments.length === 1 ? 'account' : 'accounts'}{p.paidFallbackEnabled && ' · paid fallback'}</span>
+        <small className="cu-muted">{limits(p)}</small></a>)}</nav>
+      <div className="cu-bar pf-title"><h2>{profile.name}</h2><a className="cu-button" href={link('settings/profiles', profile.id)}>Edit this profile</a></div>
       <InvestigationRegion loading={keys.loading && !keys.data}>{keys.data && <>
-        <div className="cu-grid cu-stats">
-          <Stat title="Active keys" value={count(keys.data.length)} note={count(new Set(keys.data.map(key => key.memberId)).size) + ' members'} />
-          <Stat title="Requests (7d)" value={count(total('requests'))} note={count(total('inputTokens') + total('outputTokens')) + ' input and output tokens'} />
-          <Stat title="Limits per key" value={profile.rpm == null ? 'No RPM limit' : profile.rpm + ' RPM'} note={profile.concurrency == null ? 'No concurrency limit' : profile.concurrency + ' at a time'} />
-          <Stat title="Paid this week" value={money(profile.spentUsd)} note={!profile.paidFallbackEnabled ? 'Paid fallback is off' : profile.paidWeeklyBudgetUsd == null ? 'No weekly cap' : 'of ' + money(profile.paidWeeklyBudgetUsd)} />
-        </div>
+        <section className="cu-panel"><Strip items={[['Active keys', count(keys.data.length), count(new Set(keys.data.map(key => key.memberId)).size) + ' members'], ['Requests (7d)', <Figure value={total('requests')} />], ['Input and output tokens (7d)', <Figure value={total('inputTokens') + total('outputTokens')} />],
+          ['Paid this week', money(profile.spentUsd), !profile.paidFallbackEnabled ? 'Paid fallback is off' : profile.paidWeeklyBudgetUsd == null ? 'No weekly cap' : 'of ' + money(profile.paidWeeklyBudgetUsd)]]} />
+          {profile.paidFallbackEnabled && Boolean(profile.paidWeeklyBudgetUsd) && <Meter percent={100 * profile.spentUsd / profile.paidWeeklyBudgetUsd!} tone={usageTone(100 * profile.spentUsd / profile.paidWeeklyBudgetUsd!)} label="Paid weekly budget used" />}</section>
         <ProfileRoutes profile={profile} keys={keys.data} />
         <Panel title={'Keys using ' + profile.name}>
-          <Table headings={['Member / key', 'Prefix', 'Last used', 'Requests (7d)', 'Input tokens (7d)', 'Output tokens (7d)', '']} label={'Keys using ' + profile.name} empty={!keys.data.length}>
-            {keys.data.map(key => <tr key={key.memberId + ':' + key.id}><th scope="row">{key.memberName}<br /><span className="cu-muted">{key.label}</span></th>
-              <td><code>{key.keyPrefix}</code></td><td>{seen(key.lastUsedAt)}</td><td>{count(key.requests)}</td><td>{count(key.inputTokens)}</td><td>{count(key.outputTokens)}</td>
+          <Table headings={['Member / key', 'Requests (7d)', 'Tokens in / out (7d)', 'Last used', '']} label={'Keys using ' + profile.name} empty={!keys.data.length}>
+            {[...keys.data].sort((a, b) => b.requests - a.requests).map(key => <tr key={key.memberId + ':' + key.id}><th scope="row"><div className="cu-person"><Avatar name={key.memberName} /><div>{key.memberName}<span className="cu-muted">{key.label} · <code>{key.keyPrefix}</code></span></div></div></th>
+              <td><span className="cu-share"><Meter percent={100 * key.requests / Math.max(1, ...keys.data!.map(k => k.requests))} />{count(key.requests)}</span></td><td><Figure value={key.inputTokens} /> / <Figure value={key.outputTokens} /></td><td>{key.lastUsedAt ? ago(key.lastUsedAt) : 'Never'}</td>
               <td><a className="cu-button" href={link('settings/members', key.memberId)} aria-label={'Change profile for ' + key.memberName + ' · ' + key.label}>Change profile</a></td></tr>)}
           </Table>
         </Panel></>}
@@ -135,17 +140,22 @@ function ProfileRoutes({ profile, keys }: { profile: Profile; keys: KeyUse[] }) 
   const names = new Map((routing.data?.deployments ?? []).map(d => [d.id, d.name]));
   const accounts = profile.allowedDeployments.map(id => ({ id: 'account:' + id, name: names.get(id) ?? id }));
   if (profile.paidFallbackEnabled) accounts.push({ id: 'paid', name: 'Paid API fallback' });
-  const node = 'profile:' + profile.id, keyNode = (k: KeyUse) => 'key:' + k.memberId + ':' + k.id;
+  const node = 'profile:' + profile.id, short = (name: string) => name.replace(/ \(@[^)]*\)$/, '');
+  // Past a screenful of keys, one line per member keeps the picture readable; the table below lists every key.
+  const byMember = new Map<string, KeyUse[]>();
+  for (const key of keys) byMember.set(key.memberId, [...(byMember.get(key.memberId) ?? []), key]);
+  const sources = keys.length <= 8 ? keys.map(k => ({ id: 'key:' + k.memberId + ':' + k.id, name: short(k.memberName) + ' · ' + k.label }))
+    : [...byMember].map(([id, list]) => ({ id: 'member:' + id, name: short(list[0].memberName) + ' · ' + (list.length === 1 ? list[0].label : list.length + ' keys') }));
   return <Panel title={profile.name + ' routing'}>
     {!accounts.length && <Notice error>This profile has no accounts and paid fallback is off, so every request on its keys is refused. <a href={link('settings/profiles', profile.id)}>Add an account</a>.</Notice>}
     {!keys.length && <Notice>No active keys use this profile.</Notice>}
     <p className="cu-muted">Which accounts each key can reach. Lines show configured access, not traffic volume.</p>
     <FlowDiagram title="Subscription assignments" columns={[
-      { name: 'Keys', nodes: keys.map(k => ({ id: keyNode(k), name: k.memberName.replace(/ \(@[^)]*\)$/, '') + ' · ' + k.label })) },
+      { name: keys.length <= 8 ? 'Keys' : 'Members', nodes: sources },
       { name: 'Profile', nodes: [{ id: node, name: profile.name }] },
       ...(accounts.length ? [{ name: 'Accounts', nodes: accounts }] : []),
     ]} links={[
-      ...keys.map(k => ({ from: keyNode(k), to: node, label: 'Assigned' })),
+      ...sources.map(s => ({ from: s.id, to: node, label: 'Assigned' })),
       ...accounts.map(a => ({ from: node, to: a.id, label: a.id === 'paid' ? 'When accounts run out' : 'Allowed' })),
     ]}/>
   </Panel>;

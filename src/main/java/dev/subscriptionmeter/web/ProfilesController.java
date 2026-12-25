@@ -94,6 +94,13 @@ public class ProfilesController {
 
     public record KeyUse(String memberId, String memberName, @JsonUnwrapped JdbcMemberRepository.KeyReport key) {}
 
+    /** Every member's keys with seven-day use, in one call. Never returns key material. */
+    @GetMapping("/member-keys")
+    public Map<String,List<JdbcMemberRepository.KeyActivity>> memberKeys(HttpServletRequest request) {
+        actor(request);
+        return members.keyActivity(Instant.now().minus(7, ChronoUnit.DAYS));
+    }
+
     /** Every working key on the profile, across all members, with seven-day usage. Never returns key material. */
     @GetMapping("/profiles/{id}/keys")
     public List<KeyUse> keyUse(@PathVariable String id, HttpServletRequest request) {

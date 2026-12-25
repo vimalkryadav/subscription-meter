@@ -67,7 +67,7 @@ Use the six tabs across the top of the admin console. **Overview**, **Usage**, *
 | Overview | Check team activity by route, plus each account’s limit and weekly reset. |
 | Requests | Search requests, inspect captures and events, download JSON, and correct work categories. |
 | Usage | Choose **Leaderboard**, **Plan allowance**, **Value & categories**, **Sessions**, or **Metrics**. Select a member or category in a report to inspect matching requests. |
-| Members | See who has access, their keys and each key’s profile, and open their requests. |
+| Members | See who has access and how much they use. Select a member for their keys, profiles and requests. |
 | Profiles | Pick a profile to see the accounts it can reach and every key that uses it. |
 | Settings | Choose a section in the sidebar or open **Settings section** on smaller screens. |
 
@@ -138,7 +138,7 @@ Codex/OpenAI forwarding remains disabled. Creating the admin MCP integration doe
 
 ## Read Metrics correctly
 
-Choose a supported window: one hour, six hours, 24 hours or seven days. The dashboard's default metrics view is 24 hours. Traffic and token charts describe recorded gateway activity in that window.
+Choose a supported window: one hour, six hours, 24 hours or seven days. The dashboard's default metrics view is 24 hours. Select **Requests**, **Tokens**, **Failed** or **Response time** to chart it. Traffic and token charts describe recorded gateway activity in that window.
 
 A p50 is a median, p95 the 95th percentile and p99 the 99th percentile of the measured sample. Always consider request count and model mix. A small sample or a changed workload can move percentiles sharply. Compare like windows, models and streaming/non-streaming behavior before attributing a difference to infrastructure.
 
@@ -224,7 +224,7 @@ Writing the file needs administrator rights; keep it readable by every user. If 
 
 **Allowance** is the provider's usage limit included in the subscription. The dashboard tracks three separate buckets: **Five-hour session**, **Weekly — all models** and **Weekly — Fable**. The all-models weekly bucket is the normal account-wide limit; the Fable bucket is a separate model-specific limit. It does not assume the Pro plan has a fixed token capacity.
 
-The Session & weekly limits cards show the last reported account utilization, provider observation time, reported reset, source and freshness. A reading older than five minutes is stale; a passed reset is labeled historical with current usage unknown. Refresh reloads recorded data and does not poll the provider or send an inference request. There are currently trusted collectors for supported upstream utilization headers and an optional Coder status-line file.
+**Plan allowance** shows one card per account with its last reported utilization and time to reset. Select an account to see who used it in each window, with the observation time, reported reset and source. **Find a member** searches every account at once. A reading older than five minutes is stale; a passed reset is labeled historical with current usage unknown. Refresh reloads recorded data and does not poll the provider or send an inference request. There are currently trusted collectors for supported upstream utilization headers and an optional Coder status-line file.
 
 Each bucket has its own percentage, reset and freshness. Do not add the two weekly percentages or subtract Fable from the all-models limit. A missing Fable observation stays Unknown, with no borrowed reset or invented member window. Fable readings may be absent when the retained traffic uses other models.
 
@@ -242,7 +242,7 @@ The member-name/ID search in these cards hides rows without changing the all-mem
 
 ## Historical shares, value and work categories
 
-The general Usage & value report supports the last 1, 7, 30 or 90 days, provider and member-ID filters. Its **Observed member share** uses the selected cohort as denominator. Selecting one member can therefore show 100% of that selected cohort. The quota-card search works differently and preserves all-member shares.
+**Value & categories** covers the last 1, 7, 30 or 90 days, with member and provider filters. Compare value, tokens or requests over time, by member and by category. Shares use the selected cohort as denominator. Selecting one member can therefore show 100% of that selected cohort. The quota-card search works differently and preserves all-member shares.
 
 **Known API-equivalent value** estimates what observed usage would cost under a recorded API pricing version. It is not the subscription invoice, an incremental provider charge, a guaranteed saving or an exact quota measure. Pricing coverage distinguishes priced, partly priced and unpriced requests. Missing components are excluded from known subtotals; absence of price or usage does not imply zero cost. Detail preserves the original assessment's price version rather than silently repricing history.
 

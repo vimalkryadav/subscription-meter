@@ -115,6 +115,25 @@ public class JdbcMemberRepository implements MemberRepository {
                             rs.getLong("requests"),rs.getLong("input_tokens"),rs.getLong("output_tokens"));
                 },memberId,memberId,memberId,memberId,memberId,Timestamp.from(since));
     }
+    /** {@code lastUsedAt} is null when the key was not used in the reporting window. */
+    public record KeyActivity(@JsonUnwrapped GatewayKey metadata, Instant lastUsedAt, long requests, long tokens) {}
+    /** Keys and recent use of every member. The ledger is read once, not once per member. */
+    public Map<String,List<KeyActivity>> keyActivity(Instant since) {
+        record Use(Instant last,long requests,long tokens) {}
+        var used=new HashMap<String,Use>();
+        jdbc.query("""
+                SELECT COALESCE(gateway_key_id,member_id) AS key_id,MAX(started_at) AS last_used,COUNT(*) AS requests,
+                       SUM(input_tokens+output_tokens+cache_creation_input_tokens+cache_read_input_tokens) AS tokens
+                  FROM requests WHERE started_at>=? GROUP BY COALESCE(gateway_key_id,member_id)
+                """,rs->{ used.put(rs.getString("key_id"),new Use(rs.getTimestamp("last_used").toInstant(),rs.getLong("requests"),rs.getLong("tokens"))); },Timestamp.from(since));
+        var result=new LinkedHashMap<String,List<KeyActivity>>();
+        for(String member:jdbc.queryForList("SELECT id FROM members ORDER BY name,id",String.class))
+            result.put(member,gatewayKeys(member).stream().map(key->{
+                var use=used.getOrDefault(key.id(),new Use(null,0,0));
+                return new KeyActivity(key,use.last(),use.requests(),use.tokens());
+            }).toList());
+        return result;
+    }
     public List<GatewayKeyUsage> gatewayKeyUsage(String memberId, Instant since) {
         return jdbc.query("""
                 SELECT gateway_key_id, COUNT(*), SUM(input_tokens), SUM(output_tokens)

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { categories, count, date, duration, Heading, Loading, Notice, options, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
 import type { Row } from './ui';
 import { activityParams, captureMessages, emptyFilters, localDateInput, persistFilters, presetWindow, readFilters, searchParams, searchWindow } from './search';
 import type { Filters } from './search';
 import RequestDetail, { Outcome } from './RequestDetail';
+import { Strip } from './parts';
 import { Figure } from '../shared/Figure';
 import './investigation.css';
 import InvestigationRegion from './InvestigationRegion';
@@ -38,7 +39,6 @@ export default function RequestExplorer() {
   const [validation, setValidation] = useState(''), [lookup, setLookup] = useState('');
   const [more, setMore] = useState(false);
   const [view, setView] = useState<'requests' | 'usage' | 'access'>('requests');
-  const trigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const restore = () => {
       const next = readFilters(location.search); setFilters(next); setDraft(next);
@@ -67,11 +67,10 @@ export default function RequestExplorer() {
     result.refresh(); activity.refresh();
   }
   function inspect(id: string, replace = false) {
-    if (!detail) trigger.current = document.activeElement as HTMLElement;
     setDetail(id); const url = new URL(location.href); url.searchParams.set('rq_detail', id); history[replace ? 'replaceState' : 'pushState']({}, '', url);
   }
   const closeDetail = useCallback(() => {
-    setDetail(''); trigger.current?.focus(); const url = new URL(location.href); url.searchParams.delete('rq_detail'); history.pushState({}, '', url);
+    setDetail(''); const url = new URL(location.href); url.searchParams.delete('rq_detail'); history.pushState({}, '', url);
   }, []);
   const chipValue = (key: Field) => key === 'memberId' ? people.find(p => p.value === filters[key])?.label ?? filters[key] : key === 'upstreamAccount' ? accountName(filters[key])
     : key === 'from' || key === 'to' ? date(filters[key]) : key === 'usageSeen' ? (filters[key] === 'true' ? 'yes' : 'no') : words(filters[key]);
@@ -136,12 +135,8 @@ function ActivityPanel({ data, state, choose }: { data: Activity; state: string;
   for (let time = Math.floor(from / step) * step; time < to; time += step) times.push(time);
   const line = (field: 'completed' | 'failed') => times.map(time => ({ time, value: found.get(time)?.[field] ?? 0 }));
   return <section className="cu-panel rq-activity" aria-label="Activity">
-    <dl className="rq-stats">
-      <div><dt>Requests</dt><dd><Figure value={data.requests} /></dd></div>
-      <div><dt>Failed</dt><dd>{data.requests ? (100 * data.failed / data.requests).toFixed(1) + '%' : '—'}</dd></div>
-      <div><dt>Average time</dt><dd>{duration(data.averageDurationMs)}</dd></div>
-      <div><dt>Tokens</dt><dd><Figure value={data.tokens} /></dd></div>
-    </dl>
+    <Strip items={[['Requests', <Figure value={data.requests} />], ['Failed', data.requests ? (100 * data.failed / data.requests).toFixed(1) + '%' : '—'],
+      ['Average time', duration(data.averageDurationMs)], ['Tokens', <Figure value={data.tokens} />]]} />
     <div className="rq-outcomes" role="group" aria-label="Outcome">
       <button type="button" className="sm" aria-pressed={!state} onClick={() => choose('')}>All outcomes</button>
       {data.states.map(item => <button type="button" className="sm" key={item.value} aria-pressed={state === item.value} onClick={() => choose(state === item.value ? '' : item.value)}>{words(item.value)} <span>{count(item.requests)}</span></button>)}

@@ -1,9 +1,12 @@
 import {StatusLabel} from '../shared/design';
-import { useAssignments, type ProfileKey } from './Profiles';
+import { limits, useAssignments, type ProfileKey } from './Profiles';
+import { ago, Avatar, Drawer, Meter, Strip } from './parts';
+import { Figure } from '../shared/Figure';
+import './investigation.css';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../shared/api';
 import type { FormEvent } from 'react';
-import { Confirm, date, Heading, Loading, Notice, Panel, Select, Table, text, useMutation, useResource } from './ui';
+import { Confirm, count, date, Heading, Loading, Notice, Panel, Segments, Select, Table, text, useMutation, useResource } from './ui';
 import type { Row } from './ui';
 import { link } from './navigation';
 import { openRequestScope } from './search';
@@ -21,19 +24,40 @@ function useMemberDefaults(rpm=120, concurrency=10) {
   </details>
   return {values,valid,fields}
 }
+interface KeyActivity extends GatewayKey { lastUsedAt: string | null; requests: number; tokens: number }
+const latest = (keys: KeyActivity[]) => keys.reduce<string | null>((last, key) => key.lastUsedAt && (!last || key.lastUsedAt > last) ? key.lastUsedAt : last, null);
+const lastWeek = (id: string) => { const now = Date.now(); openRequestScope({ memberId: id }, new Date(now - 7 * 86400000).toISOString(), new Date(now).toISOString()); };
 /** Members tab: who has access and what they use. Every change happens in Settings. */
 export function MemberDirectory() {
-  const members = useResource<Member[]>('/admin/members');
-  const [search, setSearch] = useState(''), [state, setState] = useState('active');
-  const visible = filterMembers(members.data, search, state);
-  function requests(id: string) { const now = Date.now(); openRequestScope({ memberId: id }, new Date(now - 7 * 86400000).toISOString(), new Date(now).toISOString()); }
-  return <><Heading title="Members" subtitle="Who has access, the keys they hold and the profile on each key."><div className="cu-heading-actions"><button onClick={members.refresh} disabled={members.loading}>Refresh</button><a className="cu-button" href={link('settings/members')}>Configure members</a></div></Heading>
-    <Notice error>{members.error}</Notice>
-    <Panel title="Members"><MemberFilters {...{ search, setSearch, state, setState }} />{members.loading && !members.data ? <Loading /> : <Table headings={['Name', 'Keys & profiles', 'Status', '']} empty={!visible?.length}>{visible?.map(member => <tr key={member.id}><td><strong>{member.name}</strong></td><td><MemberKeys member={member} /></td><td><MemberStatus member={member} /></td>
-      <td><div className="cu-bar"><button onClick={() => requests(member.id)} aria-label={'View requests from ' + member.name}>View requests</button><a className="cu-button" href={link('settings/members', member.id)} aria-label={'Configure ' + member.name}>Configure</a></div></td></tr>)}</Table>}</Panel>
+  const members = useResource<Member[]>('/admin/members'), activity = useResource<Record<string, KeyActivity[]>>('/admin/api/member-keys');
+  const [search, setSearch] = useState(''), [state, setState] = useState('active'), [order, setOrder] = useState('requests'), [open, setOpen] = useState('');
+  const keysOf = (id: string) => activity.data?.[id] ?? [], total = (keys: KeyActivity[], field: 'requests' | 'tokens') => keys.reduce((sum, key) => sum + key[field], 0);
+  const people = (filterMembers(members.data, search, state, id => keysOf(id).map(key => key.label + ' ' + key.keyPrefix + ' ' + key.profileName).join(' ')) ?? []).map(member => {
+    const keys = keysOf(member.id); return { member, keys, active: keys.filter(key => key.active), requests: total(keys, 'requests'), tokens: total(keys, 'tokens'), last: latest(keys) };
+  }).sort((a, b) => order === 'requests' ? b.requests - a.requests : order === 'recent' ? (b.last ?? '').localeCompare(a.last ?? '') : a.member.name.localeCompare(b.member.name));
+  const most = Math.max(1, ...people.map(person => person.requests)), chosen = people.find(person => person.member.id === open);
+  return <><Heading title="Members" subtitle="Who has access, how much they use and which keys they hold."><div className="cu-heading-actions"><button onClick={() => { members.refresh(); activity.refresh(); }} disabled={members.loading || activity.loading}>Refresh</button><a className="cu-button" href={link('settings/members')}>Configure members</a></div></Heading>
+    <Notice error>{members.error || activity.error}</Notice>
+    {!members.data || (!activity.data && activity.loading) ? members.loading && <Loading /> : <>
+      <section className="cu-panel"><Strip items={[['Members', count(people.length)], ['Used it this week', count(people.filter(person => person.requests).length)], ['Active keys', count(people.reduce((sum, person) => sum + person.active.length, 0))],
+        ['Requests (7d)', <Figure value={people.reduce((sum, person) => sum + person.requests, 0)} />], ['Tokens (7d)', <Figure value={people.reduce((sum, person) => sum + person.tokens, 0)} />]]} /></section>
+      <div className="cu-toolbar"><Segments label="Access" value={state} onChange={setState} values={[{ value: 'active', label: 'Active' }, { value: 'revoked', label: 'Revoked' }, { value: 'all', label: 'All' }]} />
+        <label className="cu-search-field">Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name, key or profile" /></label>
+        <Select label="Sort by" value={order} onChange={setOrder} items={[{ value: 'requests', label: 'Most requests' }, { value: 'recent', label: 'Last active' }, { value: 'name', label: 'Name' }]} /></div>
+      <div className="rq-list"><Table label="Members" headings={['Member', 'Keys', 'Profile', 'Requests (7d)', 'Last active']} empty={!people.length}>{people.map(({ member, active, requests, last }) => <tr key={member.id} className={member.id === open ? 'rq-open' : undefined} onClick={event => { if (!(event.target as HTMLElement).closest('a, button')) setOpen(member.id); }}>
+        <td><div className="cu-person"><Avatar name={member.name} /><div><button className="cu-link rq-name" onClick={() => setOpen(member.id)} aria-label={'Open ' + member.name}>{member.name}</button>{!member.active ? <StatusLabel status="crit">Revoked</StatusLabel> : member.managed && <span className="cu-muted">Managed by Admin</span>}{member.loginDisabled && <span className="cu-muted">Login disabled</span>}</div></div></td>
+        <td>{active.length ? count(active.length) + ' active' : <span className="cu-muted">None</span>}</td>
+        <td>{[...new Map(active.map(key => [key.profileId, key.profileName]))].map(([id, name]) => <a className="cu-badge" key={id} href={link('keys', id)}>{name}</a>)}</td>
+        <td><span className="cu-share"><Meter percent={100 * requests / most} />{count(requests)}</span></td><td>{ago(last)}</td></tr>)}</Table></div></>}
+    {chosen && <Drawer key={open} label={'Member ' + chosen.member.name} title={chosen.member.name} onClose={() => setOpen('')} header={<div className="cu-bar"><MemberStatus member={chosen.member} /></div>}>
+      <Strip items={[['Requests (7d)', count(chosen.requests)], ['Tokens (7d)', <Figure value={chosen.tokens} />], ['Last active', ago(chosen.last)]]} />
+      <div className="cu-bar"><button className="cu-primary" onClick={() => lastWeek(open)}>View requests</button><a className="cu-button" href={link('settings/members', open)}>Configure</a></div>
+      <h3>Keys</h3>{chosen.keys.map(key => <article className="cu-key-card" key={key.id}><div className="cu-bar"><strong>{key.label}</strong><code>{key.keyPrefix}</code>{!key.active && <StatusLabel status="crit">Revoked</StatusLabel>}</div>
+        <p>Profile <a href={link('keys', key.profileId)}>{key.profileName}</a> <span className="cu-muted">· {limits(key)}</span></p>
+        <p className="cu-muted">{count(key.requests)} requests in 7 days{key.lastUsedAt && ' · last used ' + ago(key.lastUsedAt).toLowerCase()}</p></article>)}</Drawer>}
   </>;
 }
-const filterMembers = (members: Member[] | undefined, search: string, state: string) => members?.filter(member => (state === 'all' || member.active === (state === 'active')) && (member.name + ' ' + member.keyPrefix).toLowerCase().includes(search.toLowerCase()));
+const filterMembers = (members: Member[] | undefined, search: string, state: string, more: (id: string) => string = () => '') => members?.filter(member => (state === 'all' || member.active === (state === 'active')) && (member.name + ' ' + member.keyPrefix + ' ' + more(member.id)).toLowerCase().includes(search.toLowerCase()));
 function MemberFilters({ search, setSearch, state, setState }: { search: string; setSearch: (v: string) => void; state: string; setState: (v: string) => void }) {
   return <div className="cu-toolbar"><label className="cu-search-field">Search members<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or key prefix" /></label><Select label="Access" value={state} onChange={setState} items={[{ value: 'active', label: 'Active' }, { value: 'revoked', label: 'Revoked' }, { value: 'all', label: 'All members' }]} /></div>;
 }
@@ -83,11 +107,11 @@ export function Members({ item }: { item: string }) {
   </>;
 }
 interface GatewayKey extends ProfileKey { keyPrefix: string; active: boolean }
-function MemberKeys({ member, control }: { member: Member; control?: ReturnType<typeof useAssignments>['control'] }) {
+function MemberKeys({ member, control }: { member: Member; control: ReturnType<typeof useAssignments>['control'] }) {
   const keys = useResource<GatewayKey[]>('/admin/api/members/' + encodeURIComponent(member.id) + '/keys');
   return <><Notice error>{keys.error}</Notice>{keys.loading && !keys.data ? <Loading /> : keys.data?.map(key =>
     <div key={key.id}><strong>{key.label}</strong> · <code>{key.keyPrefix}</code>{!key.active && ' · Revoked'}
-      {control ? control(member.id, key) : <> · <a href={link('keys', key.profileId)}>{key.profileName}</a></>}
+      {control(member.id, key)}
     </div>)}</>;
 }
 

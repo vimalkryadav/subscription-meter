@@ -1,7 +1,9 @@
-import {Gauge} from '../shared/charts'
 import { useState } from 'react';
 import InvestigationRegion from './InvestigationRegion';
-import { count, date, money, Notice, Panel, Select, Table, useResource } from './ui';
+import { Code, count, date, Heading, LazyDetails, Loading, money, Notice, Panel, providers, Segments, Select, Table, text, useResource } from './ui';
+import type { Row } from './ui';
+import { ago, Meter, span, Strip, usageTone } from './parts';
+import { Figure } from '../shared/Figure';
 import { link } from './navigation';
 import { openRequestScope } from './search';
 import { quotaLabel, weeklyReset } from './quota';
@@ -20,24 +22,15 @@ interface ApiKeyUsage { weekStart: string; weekEnd: string; weeklyCapUsd: number
 interface Account { provider: string; account: string; name: string; reservedFor: string | null; reservedExclusive?: boolean }
 interface Report { generatedAt: string; outsideUsage: string; windows: Window[]; apiKey: ApiKeyUsage | null; accounts?: Account[] }
 
-/** Windows grouped per account, in routing order; accounts seen only in observations follow. */
-function byAccount(report: Report) {
-  const key = (provider: string, account: string) => provider + '/' + account;
-  const known = new Map((report.accounts ?? []).map(a => [key(a.provider, a.account), a]));
-  const groups = new Map<string, { info: Account; windows: Window[] }>();
-  for (const a of report.accounts ?? []) groups.set(key(a.provider, a.account), { info: a, windows: [] });
-  for (const w of report.windows) {
-    const k = key(w.provider, w.account);
-    if (!groups.has(k)) groups.set(k, { info: known.get(k) ?? { provider: w.provider, account: w.account, name: w.account, reservedFor: null }, windows: [] });
-    groups.get(k)!.windows.push(w);
-  }
-  return [...groups.values()].filter(g => g.windows.length);
-}
-/** Every routed account, including ones with no observation yet. */
+/** Every routed account in routing order, including ones with no observation yet; accounts seen only in observations follow. */
 function allAccounts(report: Report) {
   const groups = new Map<string, { info: Account; windows: Window[] }>();
   for (const a of report.accounts ?? []) groups.set(accountKey(a.provider, a.account), { info: a, windows: [] });
-  for (const g of byAccount(report)) groups.set(accountKey(g.info.provider, g.info.account), g);
+  for (const w of report.windows) {
+    const key = accountKey(w.provider, w.account);
+    if (!groups.has(key)) groups.set(key, { info: { provider: w.provider, account: w.account, name: w.account, reservedFor: null }, windows: [] });
+    groups.get(key)!.windows.push(w);
+  }
   return [...groups.values()];
 }
 export const accountKey = (provider: string, account: string) => provider + '/' + account;
@@ -81,82 +74,109 @@ export function AccountSummary({ revision }: { revision: number }) {
 const purposes: Record<string, string> = { member_fallback: 'Fallback for member traffic', member_direct: 'Direct API access', session_summary: 'Session summaries' };
 const percent = (value: number | null) => value == null ? 'Unknown' : count(value) + '%';
 
-export default function QuotaUsage({ provider, revision, compact = false }: { provider: string; revision: number; compact?: boolean }) {
+const sourceName = (source: string | null) => source === 'codex_headers_v1' ? 'Codex response headers' : source === 'upstream_headers_v1' ? 'Upstream response headers' : source === 'coder_statusline' ? 'Trusted Coder status line' : source || 'Unavailable';
+/** What a reading can still tell us: only a recent one describes current usage. */
+function reading(w: Window) {
+  if (w.usedPercent === null || w.freshness === 'unavailable') return 'No reading yet';
+  if (w.freshness === 'reset_passed') return 'Reset ' + ago(w.resetsAt) + ' · current usage unknown';
+  if (w.freshness === 'stale') return 'Read ' + ago(w.observedAt) + ' · resets in ' + span(w.resetsAt!);
+  return w.freshness === 'recent' ? 'Resets in ' + span(w.resetsAt!) : 'Reading has an invalid reset time';
+}
+const bucketKey = (w: Window) => [w.provider, w.account, w.bucket].join('/');
+
+/** Plan allowance: every subscription at a glance, then who used one of them. */
+export default function PlanAllowance() {
+  const [provider, setProvider] = useState(''), [revision, setRevision] = useState(0), [search, setSearch] = useState('');
   const resource = useResource<Report>('/admin/quota-usage?' + new URLSearchParams({ provider, refresh: String(revision) }));
-  const [search, setSearch] = useState('');
   const [account, setAccount] = useState(() => new URLSearchParams(location.search).get('account') ?? '');
   // An account of another provider cannot match, so the provider filter wins.
   const focus = !provider || account.startsWith(provider + '/') ? account : '';
-  const shown = resource.data ? byAccount(resource.data).filter(g => !focus || accountKey(g.info.provider, g.info.account) === focus) : [];
-  const choices = (resource.data ? allAccounts(resource.data) : []).map(({ info }) => ({ value: accountKey(info.provider, info.account), label: info.name + ' · ' + info.account }));
+  const groups = resource.data ? allAccounts(resource.data) : [];
+  const keyOf = (g: { info: Account }) => accountKey(g.info.provider, g.info.account);
+  const shown = groups.filter(g => !focus || keyOf(g) === focus), chosen = focus ? shown[0] : undefined;
+  const choices = groups.map(g => ({ value: keyOf(g), label: g.info.name + ' · ' + g.info.account }));
   if (focus && !choices.some(c => c.value === focus)) choices.push({ value: focus, label: focus });
   function chooseAccount(key: string) {
     const url = new URL(location.href);
     if (key) url.searchParams.set('account', key); else url.searchParams.delete('account');
     history.replaceState(history.state, '', url); setAccount(key);
   }
-  return <Panel title={compact ? "Account limits" : "Session & weekly limits"}>
-    {compact ? <p className="cu-muted">Latest stored observations, not a live balance. Claude and Codex accounts in routing order. A Codex plan with only a weekly limit shows no five-hour card.</p> : <>
-    <p className="cu-muted">Provider-reported account usage and member activity in the corresponding reset windows. These windows are independent of the filters in Value & categories.</p>
-    <Notice>Outside usage is unknown. A member’s gateway share measures reported tokens, not their percentage of the provider’s allowance. Model weighting, missing usage and activity outside this gateway prevent exact attribution.</Notice>
-    <p className="cu-muted">The all-models weekly limit and Fable weekly limit are independent observations. Do not add their percentages. The Fable breakdown includes only recognized Fable requests.</p>
-    <div className="cu-toolbar"><Select label="Account" value={focus} onChange={chooseAccount} items={[{ value: '', label: 'All accounts' }, ...choices]} /><label>Find a member in quota windows<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or member ID" /></label><span className="cu-muted">Filtering keeps the all-member denominator.</span></div>
-    </>}
+  const matches = !focus && search.trim() ? shown.flatMap(g => g.windows.flatMap(w => filterMembers(w, search).map(member => ({ g, w, member })))) : null;
+  return <><Heading title="Plan allowance" subtitle="How much of each subscription is used, when it resets and who used it."><button disabled={resource.loading} onClick={() => setRevision(value => value + 1)}>Refresh</button></Heading>
+    <div className="cu-toolbar"><Select label="Provider" value={provider} onChange={setProvider} items={providers} />
+      <Select label="Account" value={focus} onChange={chooseAccount} items={[{ value: '', label: 'All accounts' }, ...choices]} />
+      <label>Find a member<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or member ID" /></label></div>
     <Notice error>{resource.error}</Notice>
     <InvestigationRegion loading={resource.loading}>{resource.data && <>
-      {focus && !shown.length && <Notice>No trusted quota observations for this account yet. Usage and resets are unknown.</Notice>}
-      {!resource.data.windows.length && <Notice>No trusted quota observations available for this provider. Session and weekly usage are unknown.</Notice>}
-      {shown.map(group => <section key={group.info.provider + '/' + group.info.account}>
-        <div className="cu-bar"><h3>{group.info.name}</h3><span className="cu-muted">{group.info.provider === 'openai' ? 'Codex' : 'Claude'} · {group.info.account}</span>{group.info.reservedFor&&<span className="cu-badge">Legacy reservation · {group.info.reservedFor}{group.info.reservedExclusive?' only':' first, others when spare'}</span>}<a href={link('settings/subscription-accounts', group.info.account)} aria-label={'Configure ' + group.info.name}>Configure</a></div>
-        <div className={compact?"cu-grid cu-quota-windows":"quota-list"}>{group.windows.map(window => <QuotaWindow key={[window.provider, window.account, window.bucket].join('/')} window={window} search={search} compact={compact} />)}</div>
-      </section>)}
-      {!compact && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}
-      {!compact && <p className="cu-muted">Gateway totals read at {date(resource.data.generatedAt)}. Refresh reads stored data; it does not contact providers. Recorded tokens include input, output, cache creation and cache reads. Partial records can change as audit processing catches up.</p>}
+      {focus && <div className="cu-bar"><button className="sm" onClick={() => chooseAccount('')}>← All accounts</button></div>}
+      {!shown.length && <Notice>{focus ? 'No trusted quota observations for this account yet. Usage and resets are unknown.' : 'No subscription accounts are routed for this provider yet.'}</Notice>}
+      <div className={'pa-grid' + (focus ? ' one' : '')}>{shown.map(g => <AccountCard key={keyOf(g)} info={g.info} windows={g.windows} open={focus ? undefined : () => chooseAccount(keyOf(g))} />)}</div>
+      {matches && <Panel title={'Members matching “' + search.trim() + '”'}><Table label="Matching members" headings={['Member', 'Account', 'Limit', 'Share of gateway tokens', 'Tokens / requests']} empty={!matches.length}>{matches.map(({ g, w, member }) => <tr key={bucketKey(w) + member.memberId}><td><MemberLink w={w} member={member} /></td><td><button className="cu-link" onClick={() => chooseAccount(keyOf(g))}>{g.info.name}</button></td><td>{windowLabel(w)}</td><td><Share member={member} /></td><td>{count(member.reportedTokens)} / {count(member.requests)}</td></tr>)}</Table></Panel>}
+      {chosen && <AccountMembers key={focus} windows={chosen.windows} search={search} />}
+      {!focus && !matches && resource.data.apiKey && <ApiKeySpend usage={resource.data.apiKey} />}
+      <details><summary>How to read these numbers</summary><ul className="cu-muted">
+        <li>Percentages are what the provider last reported, read from responses. They are not a live balance, and Refresh does not contact the provider.</li>
+        <li>Use outside this gateway is unknown. A member’s share compares gateway tokens with each other; it is not their percentage of the provider’s allowance.</li>
+        <li>The weekly limit for all models and the one for Fable are separate readings. Don’t add them. A Codex plan with only a weekly limit shows no five-hour one.</li>
+        <li>Tokens include input, output, cache writes and cache reads. Partial records can change as processing catches up. Totals read at {date(resource.data.generatedAt)}.</li></ul></details>
+      <LazyDetails summary="Provider observations & sources">{() => <Observations provider={provider} />}</LazyDetails>
     </>}</InvestigationRegion>
+  </>;
+}
+const filterMembers = (w: Window, search: string) => w.members.filter(member => (member.name + ' ' + member.memberId).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+function AccountCard({ info, windows, open }: { info: Account; windows: Window[]; open?: () => void }) {
+  const top = tightest(windows), weekly = windows.find(w => w.bucket === 'seven_day');
+  return <article className={'pa-card ' + usageTone(top?.freshness === 'recent' ? top.usedPercent : null)} aria-label={info.name}>
+    <header><h2>{open ? <button className="cu-link" onClick={open}>{info.name}</button> : info.name}</h2><span className="cu-muted">{info.provider === 'openai' ? 'Codex' : 'Claude'} · {info.account}</span></header>
+    {info.reservedFor && <span className="cu-badge">Legacy reservation · {info.reservedFor}{info.reservedExclusive ? ' only' : ' first, others when spare'}</span>}
+    {windows.length ? windows.map(w => <div className="pa-window" key={w.bucket} title={w.resetsAt ? 'Read ' + date(w.observedAt) + ' · reported reset ' + date(w.resetsAt) : undefined}>
+      <span>{windowLabel(w)}</span><strong>{w.usedPercent === null ? '—' : percent(w.usedPercent)}</strong>
+      <Meter percent={w.usedPercent} tone={w.freshness === 'recent' ? usageTone(w.usedPercent) : 'none'} label={windowLabel(w) + ' last reported account usage'} />
+      <small className="cu-muted">{reading(w)}</small></div>) : <p className="cu-muted">No reading yet. Limits appear after this account serves a request.</p>}
+    <div className="pa-foot"><span className="cu-muted">{weekly?.requests != null ? count(weekly.requests) + ' gateway requests this week' : ''}</span><a href={link('settings/subscription-accounts', info.account)} aria-label={'Configure ' + info.name}>Configure</a></div>
+  </article>;
+}
+const MemberLink = ({ w, member }: { w: Window; member: Member }) => <button className="cu-link" onClick={() => openRequestScope({ memberId: member.memberId, provider: w.provider, upstreamAccount: w.account, modelFamily: w.modelScope === 'fable' ? 'fable' : '' }, w.startsAt!, w.gatewayThrough!)}>{member.name}</button>;
+const Share = ({ member }: { member: Member }) => <span className="cu-share"><Meter percent={member.gatewayTokenSharePercent} />{percent(member.gatewayTokenSharePercent)}</span>;
+function AccountMembers({ windows, search }: { windows: Window[]; search: string }) {
+  const usable = windows.filter(w => w.startsAt && w.gatewayThrough);
+  const [bucket, setBucket] = useState(usable.find(w => w.bucket === 'seven_day')?.bucket ?? usable[0]?.bucket ?? '');
+  const w = usable.find(item => item.bucket === bucket);
+  if (!w) return <Notice>Members can’t be listed until this account reports a limit with a valid reset time.</Notice>;
+  const members = filterMembers(w, search);
+  return <Panel title="Who used it">
+    <Segments label="Limit" value={bucket} onChange={setBucket} values={usable.map(item => ({ value: item.bucket, label: windowLabel(item) }))} />
+    <Strip items={[['Requests', count(w.requests)], ['Tokens', <Figure value={w.reportedTokens ?? 0} />], ['Members', count(w.members.length)], ['Usage records', count(w.usageComplete) + ' complete', count(w.usageObserved! - w.usageComplete!) + ' partial · ' + count(w.requests! - w.usageObserved!) + ' missing']]} />
+    <Table headings={['Member', 'Share of gateway tokens', 'Tokens', 'Requests']} empty={!members.length} label={windowLabel(w) + ' member usage'}>
+      {members.map(member => <tr key={member.memberId}><td><MemberLink w={w} member={member} /></td><td><Share member={member} /></td><td>{count(member.reportedTokens)}</td><td>{count(member.requests)}{member.requests > member.usageComplete && <span className="cu-muted"> · {count(member.requests - member.usageComplete)} incomplete</span>}</td></tr>)}
+    </Table>
+    {!w.members.length && <p className="cu-muted">No retained gateway requests in this window. This does not imply zero account usage.</p>}
+    <p className="cu-muted">Requests started {date(w.startsAt)} – {date(w.gatewayThrough)}: the reported reset minus {w.bucket === 'five_hour' ? 'five hours' : 'seven days'}. Reading from {sourceName(w.source)}, {date(w.observedAt)}; later requests are included.{w.modelScope === 'fable' && ' Counts requested models named fable or claude-fable-… only.'}</p>
   </Panel>;
 }
-
-function QuotaWindow({ window: w, search, compact }: { window: Window; search: string; compact: boolean }) {
-  const label = w.provider === 'openai' && w.bucket === 'seven_day' ? 'Weekly' : quotaLabel(w.bucket);
-  const query = search.trim().toLocaleLowerCase();
-  const members = w.members.filter(member => (member.name + ' ' + member.memberId).toLocaleLowerCase().includes(query));
-  const freshness = w.freshness === 'reset_passed' ? 'Historical window · reset passed; current usage unknown'
-    : w.freshness === 'stale' ? 'Stale observation · current usage unknown'
-    : w.freshness === 'recent' ? 'Recent observation · not a live balance'
-    : w.freshness === 'unavailable' ? 'No observation for this limit · usage and reset unknown' : 'Invalid reset window · member breakdown unavailable';
-  return <article className="cu-quota-window">
-    <div className="cu-bar"><h3>{label}</h3><span className="cu-badge">{w.provider === 'openai' ? 'Codex' : 'Claude'} / {w.account}</span></div>
-    {w.usedPercent!==null && w.freshness==='recent' ? <Gauge title="Last reported account usage" percent={w.usedPercent}/> : <p className="cu-quota-value">{percent(w.usedPercent)} <span>last reported account usage</span></p>}
-    {w.usedPercent !== null && <div className={w.freshness==="recent"?"sr-only":"cu-track"} role="meter" aria-label={label + ' last reported account usage'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={w.usedPercent}><span style={{ width: w.usedPercent + '%' }} /></div>}
-    <p className="cu-muted">{freshness}</p>
-    <dl className="cu-coverage"><div><dt>Provider observation</dt><dd>{date(w.observedAt)}</dd></div><div><dt>Reported reset</dt><dd>{date(w.resetsAt)}</dd></div><div><dt>Source</dt><dd>{w.source === 'codex_headers_v1' ? 'Codex response headers' : w.source === 'upstream_headers_v1' ? 'Upstream response headers' : w.source === 'coder_statusline' ? 'Trusted Coder status line' : w.source || 'Unavailable'}</dd></div></dl>
-    {w.freshness === 'unavailable' && <p className="cu-muted">This limit needs its own trusted provider observation. Its percentage, reset time and member window are not copied from another limit.</p>}
-    {!compact && w.startsAt && w.gatewayThrough && <>
-      <h4>Members in this window</h4>
-      <p className="cu-muted">Requests started from {date(w.startsAt)} to {date(w.gatewayThrough)} (end exclusive). The start is derived from the reported reset minus {w.bucket === 'five_hour' ? 'five hours' : 'seven days'}. Gateway totals may include activity after the provider observation.</p>
-      <p>{count(w.requests)} requests · {count(w.reportedTokens)} reported tokens</p>
-      <p className="cu-muted">{count(w.usageComplete)} complete usage records · {count(w.usageObserved! - w.usageComplete!)} partial · {count(w.requests! - w.usageObserved!)} without usage</p>
-      {w.modelScope === 'fable' && <p className="cu-muted">Fable scope: requested model <code>fable</code> or IDs beginning <code>claude-fable-</code>. Other and unrecognized model IDs are excluded.</p>}
-      <p className="cu-table-hint">Scroll horizontally to see all columns on smaller screens.</p>
-      <Table headings={['Member', 'Tokens / requests', 'Gateway token share', 'Full allowance used']} empty={!members.length} label={label + ' member usage'}>
-        {members.map(member => <tr key={member.memberId}><td><button className="cu-link" onClick={() => openRequestScope({ memberId: member.memberId, provider: w.provider, upstreamAccount: w.account, modelFamily: w.modelScope === 'fable' ? 'fable' : '' }, w.startsAt!, w.gatewayThrough!)}>{member.name}</button></td><td>{count(member.reportedTokens)} / {count(member.requests)}<br /><span className="cu-muted">{count(member.usageComplete)} complete · {count(member.requests - member.usageComplete)} incomplete</span></td><td>{percent(member.gatewayTokenSharePercent)}</td><td>{percent(member.allowanceUsedPercent)}</td></tr>)}
-      </Table>
-      {!w.members.length && <p className="cu-muted">No retained gateway requests in this window. This does not imply zero account usage.</p>}
-    </>}
-  </article>;
+/** Every stored provider reading. It comes from the accounting report, so it loads only when opened. */
+function Observations({ provider }: { provider: string }) {
+  const resource = useResource<{ generatedAt: string; quota: { snapshots: Row[] }; notes: string[] }>('/admin/accounting?' + new URLSearchParams({ days: '1', provider }));
+  const report = resource.data;
+  return <><Notice error>{resource.error}</Notice>{resource.loading ? <Loading /> : report && <>
+    <p className="cu-muted">Freshness evaluated at {date(report.generatedAt)}. A reading older than five minutes, or past its reset, cannot establish the current allowance.</p>
+    <Table headings={['Account', 'Limit', 'Last reading', 'Read at', 'Reported reset', 'Freshness', 'Source']} empty={!report.quota.snapshots.length}>{report.quota.snapshots.map(row => {
+      const asOf = Date.parse(report.generatedAt), reset = Date.parse(String(row.resets_at)), observed = Date.parse(String(row.observed_at));
+      return <tr key={text(row.id)}><td>{text(row.provider)} / {text(row.upstream_account)}</td><td>{quotaLabel(text(row.bucket))}</td><td>{row.used_percentage == null ? 'Unknown' : count(row.used_percentage) + '%'}</td><td>{date(row.observed_at)}<br /><span className="cu-muted">{span(String(row.observed_at), asOf)} old</span></td><td>{date(row.resets_at)}</td><td>{reset <= asOf ? 'Reset time passed; current usage unknown' : asOf - observed > 300000 ? 'Older than five minutes' : row.state === 'available' ? 'Recent' : 'Unavailable'}</td><td>{sourceName(row.source as string | null)}</td></tr>;
+    })}</Table>
+    <LazyDetails summary="Observation metadata">{() => <Code value={report.quota.snapshots} />}</LazyDetails>
+    <ul className="cu-muted">{report.notes.map((note, i) => <li key={i}>{note}</li>)}</ul></>}</>;
 }
 
 /** Pay-per-use spend through the OpenAI API key. Shown once the key is used in the current budget week. */
 function ApiKeySpend({ usage }: { usage: ApiKeyUsage }) {
-  const share = usage.weeklyCapUsd ? Math.min(100, 100 * usage.spentUsd / usage.weeklyCapUsd) : null;
-  return <article className="cu-quota-window">
-    <div className="cu-bar"><h3>OpenAI API key · this week</h3><span className="cu-badge">Pay per use</span></div>
-    <p className="cu-quota-value">{money(usage.spentUsd)} <span>{usage.weeklyCapUsd == null ? 'spent · no weekly cap set' : 'of ' + money(usage.weeklyCapUsd) + ' weekly cap'}</span></p>
-    {share !== null && <div className="cu-track" role="meter" aria-label="API key weekly spend" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share)}><span style={{ width: share + '%' }} /></div>}
-    <p className="cu-muted">Budget week {date(usage.weekStart)} – {date(usage.weekEnd)} (UTC, Monday to Monday). Unlike the subscriptions above, every call here is billed. Spend counts settled costs, plus the reserved estimate for calls still in progress.</p>
-    <p>{count(usage.calls)} calls{usage.failedCalls ? ' · ' + count(usage.failedCalls) + ' failed' : ''}</p>
+  const share = usage.weeklyCapUsd ? 100 * usage.spentUsd / usage.weeklyCapUsd : null;
+  return <Panel title="Paid API key this week">
+    <Strip items={[['Spent', money(usage.spentUsd), usage.weeklyCapUsd == null ? 'No weekly cap set' : 'of ' + money(usage.weeklyCapUsd) + ' weekly cap'], ['Calls', count(usage.calls), usage.failedCalls ? count(usage.failedCalls) + ' failed' : undefined], ['Resets in', span(usage.weekEnd)]]} />
+    {share !== null && <Meter percent={share} tone={usageTone(share)} label="API key weekly spend" />}
+    <p className="cu-muted">Unlike the subscriptions above, every call here is billed. Spend counts settled costs, plus the reserved estimate for calls still in progress.</p>
     <Table headings={['Key', 'Used for', 'Calls', 'Spent / weekly budget', 'Last call']} empty={!usage.keys.length} label="API key spend by key">
       {usage.keys.map(key => <tr key={key.keyId || 'unknown'}><td>{key.name || 'Unknown key'}{key.memberName && <><br /><span className="cu-muted">{key.memberName}</span></>}</td><td>{purposes[key.purpose || ''] || key.purpose || 'Unknown'}</td><td>{count(key.calls)}{key.failedCalls ? <><br /><span className="cu-muted">{count(key.failedCalls)} failed</span></> : null}</td><td>{money(key.spentUsd)}{key.purpose !== 'member_fallback' && key.weeklyBudgetUsd != null && ' / ' + money(key.weeklyBudgetUsd)}</td><td>{date(key.lastCallAt)}</td></tr>)}
     </Table>
-  </article>;
+  </Panel>;
 }
