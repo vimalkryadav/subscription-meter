@@ -19,6 +19,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 public class CodexTarget implements ResponsesTarget {
+    static final String PROBE_MODEL = "gpt-6-luna";
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NEVER).build();
     private final Path tokenFile;
     private final URI endpoint;
@@ -98,13 +99,33 @@ public class CodexTarget implements ResponsesTarget {
     public boolean available() { return credential().isPresent(); }
 
     public HttpResponse<InputStream> send(byte[] body, String memberId, String session) throws IOException, InterruptedException {
+        return send(body, session, Duration.ofMinutes(30));
+    }
+
+    private HttpResponse<InputStream> send(byte[] body, String session, Duration timeout) throws IOException, InterruptedException {
         var credential = credential().orElseThrow(() -> new IOException("Codex login unavailable"));
-        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofMinutes(30))
+        var request = HttpRequest.newBuilder(endpoint).timeout(timeout)
                 .header("Authorization", "Bearer " + credential.token()).header("chatgpt-account-id", credential.accountId())
                 .header("originator", "codex_cli_rs").header("OpenAI-Beta", "responses=experimental")
                 .header("Content-Type", "application/json").header("Accept", "text/event-stream");
         if (session != null) request.header("session_id", session);
         return http.send(request.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofInputStream());
+    }
+
+    /**
+     * Sends one minimal request and records the limits its headers report. It never touches the shared routing
+     * state, so reading a full account cannot pause the other logins. False when no limits were recorded.
+     */
+    boolean probeLimits() throws IOException, InterruptedException {
+        var offered = models().orElse(Set.of());
+        String model = offered.isEmpty() || offered.contains(PROBE_MODEL) ? PROBE_MODEL : new TreeSet<>(offered).first();
+        var body = AnthropicToResponses.JSON.createObjectNode();
+        body.put("model", model).put("instructions", "Reply with ok.").put("stream", true).put("store", false);
+        body.putObject("reasoning").put("effort", "low");
+        body.putArray("input").addObject().put("type", "message").put("role", "user")
+                .putArray("content").addObject().put("type", "input_text").put("text", "ok");
+        var response = send(AnthropicToResponses.JSON.writeValueAsBytes(body), null, Duration.ofSeconds(60));
+        try (InputStream ignored = response.body()) { return recordLimits(response, Instant.now()); }
     }
 
     static Integer intHeader(HttpResponse<?> r, String name) {
@@ -119,16 +140,26 @@ public class CodexTarget implements ResponsesTarget {
         Integer secondary = intHeader(response, "x-codex-secondary-used-percent");
         Integer secondaryReset = intHeader(response, "x-codex-secondary-reset-at");
         state.codexQuota(used, resetAt == null ? null : Instant.ofEpochSecond(resetAt), now);
-        // Shared, persistent observations (also shown on the quota dashboard) drive balanced routing.
-        String primary = bucket(intHeader(response, "x-codex-primary-window-minutes"), "primary");
-        if (primary != null && resetAt != null) balancer.recordCodex(account, primary, used, Instant.ofEpochSecond(resetAt), now);
-        String second = bucket(intHeader(response, "x-codex-secondary-window-minutes"), "secondary");
-        if (second != null && secondaryReset != null) balancer.recordCodex(account, second, secondary, Instant.ofEpochSecond(secondaryReset), now);
+        recordLimits(response, now);
         if (secondary != null && secondary >= 100) state.blockCodex(secondaryReset == null ? now.plus(Duration.ofMinutes(15)) : Instant.ofEpochSecond(secondaryReset));
         if (response.statusCode() == 429) {
             Integer after = intHeader(response, "x-codex-primary-reset-after-seconds");
             state.blockCodex(resetAt != null ? Instant.ofEpochSecond(resetAt) : after != null ? now.plusSeconds(after) : now.plus(Duration.ofMinutes(15)));
         }
+    }
+
+    /** Shared, persistent observations (also shown on the quota dashboard) drive balanced routing. */
+    private boolean recordLimits(HttpResponse<?> response, Instant now) {
+        boolean recorded = false;
+        for (String window : List.of("primary", "secondary")) {
+            Integer used = intHeader(response, "x-codex-" + window + "-used-percent");
+            Integer resetAt = intHeader(response, "x-codex-" + window + "-reset-at");
+            String bucket = bucket(intHeader(response, "x-codex-" + window + "-window-minutes"), window);
+            if (bucket == null || used == null || resetAt == null) continue;
+            balancer.recordCodex(account, bucket, used, Instant.ofEpochSecond(resetAt), now);
+            recorded = true;
+        }
+        return recorded;
     }
 
     static String text(byte[] bytes) { return new String(bytes, StandardCharsets.UTF_8); }
