@@ -75,7 +75,8 @@ export default function RequestExplorer() {
   }, []);
   const chipValue = (key: Field) => key === 'memberId' ? people.find(p => p.value === filters[key])?.label ?? filters[key] : key === 'upstreamAccount' ? accountName(filters[key])
     : key === 'from' || key === 'to' ? date(filters[key]) : key === 'usageSeen' ? (filters[key] === 'true' ? 'yes' : 'no') : words(filters[key]);
-  const active = (Object.keys(labels) as Field[]).filter(key => filters[key].trim());
+  // The Source switch already shows its own choice.
+  const active = (Object.keys(labels) as Field[]).filter(key => key !== 'source' && filters[key].trim());
   const rows = result.data?.items ?? [], at = rows.findIndex(row => row.id === detail);
   const slowest = Math.max(1, ...rows.map(row => Number(row.duration_ms) || 0));
   const custom = Boolean(filters.from || filters.to);
