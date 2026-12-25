@@ -176,7 +176,8 @@ def verify(container, image, identity):
             raise TimeoutError('The newest changes did not reach off-site storage')
         time.sleep(5)
     scratch = STORE / ('verify-' + uuid.uuid4().hex)
-    scratch.mkdir(mode=0o755)
+    scratch.mkdir()
+    scratch.chmod(0o711)  # the container's postgres user must pass through it, whatever the umask
     name = 'control-usage-' + scratch.name
     try:
         rclone('copy', f'{REMOTE_BASE}/{identity}/{base}', str(scratch / 'base'), timeout=4 * 3600)
@@ -188,7 +189,7 @@ def verify(container, image, identity):
         script = r'''set -eu
 D=/scratch/data; mkdir -m 700 $D; cat /scratch/base/base.tar.gz* | tar -xzf - -C $D
 mkdir -p $D/pg_wal; cat /scratch/base/pg_wal.tar.gz* | tar -xzf - -C $D/pg_wal
-chown -R postgres:postgres $D; touch $D/recovery.signal; chown postgres $D/recovery.signal
+touch $D/recovery.signal; chown -R postgres:postgres $D /scratch/wal
 exec gosu postgres postgres -D $D -c listen_addresses= -c archive_timeout=0 -c shared_buffers=128MB \
  -c timescaledb.max_background_workers=0 -c hot_standby=off \
  -c "restore_command=gunzip -c /scratch/wal/\$(echo %f | cut -c1-16)/%f.gz > %p"
@@ -204,6 +205,8 @@ exec gosu postgres postgres -D $D -c listen_addresses= -c archive_timeout=0 -c s
             if state.stdout.strip() == 'f':
                 break
             if backups.output(['inspect', '--format', '{{.State.Running}}', name]) != 'true' or time.monotonic() > deadline:
+                # Startup messages name files and settings, never captured data; they go to the operator's journal only.
+                subprocess.run(backups.docker_command(['logs', '--tail', '15', name]), timeout=60)
                 raise RuntimeError('The restored database did not start')
             time.sleep(3)
         actual = backups.output(['exec', name, 'psql', '-XAtq', '-U', 'meter', '-d', 'meter', '-c', COUNTS])
