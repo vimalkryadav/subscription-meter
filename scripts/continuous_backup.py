@@ -31,6 +31,8 @@ RECEIVER = 'control-usage-wal-receive'
 SEGMENT = re.compile(r'([0-9A-F]{16})[0-9A-F]{8}\.gz|[0-9A-F]{8}\.history(\.gz)?')
 BASE = re.compile(r'base-\d{8}T\d{6}Z')
 MAX_FILES = 200
+# Google Drive often rejects multi-gigabyte uploads part-way; small parts are retried one at a time.
+PART_BYTES = 256 * 1024**2
 COUNTS = "SELECT (SELECT count(*) FROM requests)||'|'||(SELECT count(*) FROM members)||'|'||(SELECT count(*) FROM routing_deployments)"
 
 
@@ -74,8 +76,8 @@ def copy_verified(source, names, target):
     listing = STORE / ('.files-' + uuid.uuid4().hex)
     listing.write_text(''.join(name + '\n' for name in names))
     try:
-        rclone('copy', '--no-traverse', '--files-from=' + str(listing), str(source), target)
-        rclone('check', '--one-way', '--download', '--files-from=' + str(listing), str(source), target)
+        rclone('copy', '--no-traverse', '--drive-chunk-size=64M', '--retries=8', '--retries-sleep=1m', '--files-from=' + str(listing), str(source), target, timeout=4 * 3600)
+        rclone('check', '--one-way', '--download', '--files-from=' + str(listing), str(source), target, timeout=4 * 3600)
     finally:
         listing.unlink()
 
@@ -109,6 +111,24 @@ def ship(identity):
     return sent
 
 
+def split(path):
+    """Replace a large file with numbered parts (<name>.part000, ...) that concatenate back to it."""
+    if path.stat().st_size <= PART_BYTES:
+        return
+    with path.open('rb') as source:
+        for number in range(10000):
+            chunk = source.read(PART_BYTES)
+            if not chunk:
+                break
+            with path.with_name(f'{path.name}.part{number:03d}').open('xb') as part:
+                part.write(chunk)
+                part.flush()
+                os.fsync(part.fileno())
+    if sum(p.stat().st_size for p in path.parent.glob(path.name + '.part*')) != path.stat().st_size:
+        raise RuntimeError('Parts do not add up to the original file')
+    path.unlink()
+
+
 def base_backup(container, image, identity):
     name = 'base-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     folder = STORE / 'base'
@@ -122,16 +142,21 @@ def base_backup(container, image, identity):
     files = sorted(p.name for p in (folder / name).iterdir())
     if 'base.tar.gz' not in files or 'backup_manifest' not in files:
         raise RuntimeError('Physical copy is incomplete')
+    for file in files:
+        split(folder / name / file)
+    # The manifest goes last: a base without one is unfinished and never restored from.
+    files = sorted(p.name for p in (folder / name).iterdir() if p.name != 'backup_manifest')
     copy_verified(folder / name, files, f'{REMOTE_BASE}/{identity}/{name}')
+    copy_verified(folder / name, ['backup_manifest'], f'{REMOTE_BASE}/{identity}/{name}')
     backups.write_json(folder / name / 'offsite.json', {'identity': identity, 'image': image, 'verifiedAt': backups.now()})
     update_report(lastBaseAt=backups.now())
     return name
 
 
 def newest_base(identity):
-    result = subprocess.run([os.environ.get('CONTROL_USAGE_RCLONE', 'rclone'), 'lsf', f'{REMOTE_BASE}/{identity}'],
+    result = subprocess.run([os.environ.get('CONTROL_USAGE_RCLONE', 'rclone'), 'lsf', '-R', '--files-only', f'{REMOTE_BASE}/{identity}'],
                             check=True, stdout=subprocess.PIPE, text=True, timeout=120)
-    names = sorted(n.strip('/') for n in result.stdout.split() if BASE.fullmatch(n.strip('/')))
+    names = sorted(n.split('/')[0] for n in result.stdout.split() if n.endswith('/backup_manifest') and BASE.fullmatch(n.split('/')[0]))
     if not names:
         raise RuntimeError('No off-site physical copy')
     return names[-1]
@@ -154,15 +179,15 @@ def verify(container, image, identity):
     scratch.mkdir(mode=0o755)
     name = 'control-usage-' + scratch.name
     try:
-        rclone('copy', f'{REMOTE_BASE}/{identity}/{base}', str(scratch / 'base'))
+        rclone('copy', f'{REMOTE_BASE}/{identity}/{base}', str(scratch / 'base'), timeout=4 * 3600)
         since = (datetime.strptime(base[5:], '%Y%m%dT%H%M%SZ') - timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         rclone('copy', '--max-age=' + since, f'{REMOTE}/{identity}', str(scratch / 'wal'), timeout=4 * 3600)
         size = sum(p.stat().st_size for p in (scratch / 'base').iterdir())
         if shutil.disk_usage(STORE).free < max(20 * 1024**3, size * 6):
             raise RuntimeError('Insufficient space to rehearse a restore')
         script = r'''set -eu
-D=/scratch/data; mkdir -m 700 $D; tar -xzf /scratch/base/base.tar.gz -C $D
-mkdir -p $D/pg_wal; tar -xzf /scratch/base/pg_wal.tar.gz -C $D/pg_wal
+D=/scratch/data; mkdir -m 700 $D; cat /scratch/base/base.tar.gz* | tar -xzf - -C $D
+mkdir -p $D/pg_wal; cat /scratch/base/pg_wal.tar.gz* | tar -xzf - -C $D/pg_wal
 chown -R postgres:postgres $D; touch $D/recovery.signal; chown postgres $D/recovery.signal
 exec gosu postgres postgres -D $D -c listen_addresses= -c archive_timeout=0 -c shared_buffers=128MB \
  -c timescaledb.max_background_workers=0 -c hot_standby=off \
