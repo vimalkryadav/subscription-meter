@@ -25,6 +25,7 @@ const Members = lazy(() => import('./Management').then((module) => ({ default: m
 const MemberDirectory = lazy(() => import('./Management').then((module) => ({ default: module.MemberDirectory })));
 const Approvals = lazy(() => import('./Management').then((module) => ({ default: module.Approvals })));
 const Accounts = lazy(() => import('./Management').then((module) => ({ default: module.Accounts })));
+const AuditLog = lazy(() => import('./Management').then((module) => ({ default: module.AuditLog })));
 const AdminGuide = lazy(() => import('./AdminGuide'));
 const Sessions = lazy(() => import('./Sessions').then((module) => ({ default: module.Sessions })));
 const Routing = lazy(() => import('./Routing'));
@@ -104,9 +105,9 @@ function Content({ page, item }: { page: Page; item: string }) {
     case 'settings/access-requests':
       return <Approvals />;
     case 'settings/accounts':
-      return <Accounts view="directory" />;
+      return <Accounts />;
     case 'settings/audit-log':
-      return <Accounts view="actions" />;
+      return <AuditLog />;
     case 'settings/profiles':
       return <Profiles item={item} />;
     case 'settings/members':
@@ -157,7 +158,7 @@ export default function AdminApp() {
   const section = page.split('/')[0];
   // Both navigation entries edit one routing revision. Keep the draft mounted between them.
   // Settings pages reopen for each linked item; Profiles just switches what it shows.
-  const routeKey = page === 'settings/model-mapping' ? 'settings/routing-rules' : section === 'settings' ? page + '/' + item : page;
+  const routeKey = page === 'settings/model-mapping' || page === 'settings/routing-rules' ? 'routing' : section === 'settings' ? page + '/' + item : page;
   const logout = useMutation();
   useEffect(() => {
     let current = true;

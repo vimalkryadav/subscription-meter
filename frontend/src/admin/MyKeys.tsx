@@ -20,7 +20,6 @@ interface Member {
 }
 interface KeyUse extends Key { memberId: string; memberName: string }
 interface Issued { gatewayKey: { label: string }; key: string }
-const seen = (value: string | null) => value ? date(value) : 'Never';
 
 /** Profiles tab: what one profile allows and who uses it. Every change happens in Settings. */
 export default function ProfileOverview({ item }: { item: string }) {
@@ -122,14 +121,13 @@ function MemberKeys({ member, refresh, loading }: { member: Member; refresh: () 
       <button disabled={mutation.busy || !edit.label.trim()}>{edit.id ? 'Save changes' : 'Create key'}</button>
       <button type="button" disabled={mutation.busy} onClick={() => setEdit(null)}>Cancel</button>
     </form>}
-    <Table headings={['Key', 'Prefix', 'Profile & limits', 'Created', 'Last used', 'Requests (7d)', 'Input tokens (7d)', 'Output tokens (7d)', 'Actions']} label={member.name + ' gateway keys'}>
-      {member.keys.map(key => <tr key={key.id}><th scope="row">{key.label}<br /><span className="cu-muted">{key.legacy && 'Original · '}{key.active ? 'Active' : 'Revoked'}</span></th>
-        <td><code>{key.keyPrefix}</code></td><td>{key.profileName}<br /><span className="cu-muted">{limits(key)} · <a href={link('settings/members', member.id)}>Change profile</a></span></td>
-        <td>{date(key.createdAt)}</td><td>{seen(key.lastUsedAt)}</td><td>{count(key.requests)}</td><td>{count(key.inputTokens)}</td><td>{count(key.outputTokens)}</td>
-        <td>{key.active && <div className="cu-bar"><button disabled={locked} onClick={() => setEdit({ id: key.id, label: key.label })}>Edit</button>
-          <button disabled={locked} onClick={() => setConfirm({ key, action: 'Rotate' })}>Rotate</button>
-          <button disabled={locked} onClick={() => setConfirm({ key, action: 'Revoke' })}>Revoke</button></div>}</td></tr>)}
-    </Table>
+    <div className="cu-cards" role="group" aria-label={member.name + ' gateway keys'}>{member.keys.map(key => <article className={'cu-item' + (key.active ? '' : ' off')} key={key.id} aria-label={key.label}>
+      <div className="cu-split"><strong>{key.label}</strong><StatusLabel status={key.active ? 'good' : 'crit'}>{key.active ? 'Active' : 'Revoked'}</StatusLabel></div>
+      <p><code>{key.keyPrefix}</code> <span className="cu-muted">{key.legacy && 'Original key · '}created {date(key.createdAt)}</span></p>
+      <p>{key.profileName} <span className="cu-muted">· {limits(key)} · <a href={link('settings/members', member.id)}>Change profile</a></span></p>
+      <p className="cu-muted">{count(key.requests)} requests, <Figure value={key.inputTokens} /> tokens in and <Figure value={key.outputTokens} /> out in 7 days · {key.lastUsedAt ? 'last used ' + ago(key.lastUsedAt).toLowerCase() : 'never used'}</p>
+      {key.active && <div className="cu-bar"><button className="sm" disabled={locked} onClick={() => setEdit({ id: key.id, label: key.label })}>Edit</button>
+        <button className="sm" disabled={locked} onClick={() => setConfirm({ key, action: 'Rotate' })}>Rotate</button><button className="sm" disabled={locked} onClick={() => setConfirm({ key, action: 'Revoke' })}>Revoke</button></div>}</article>)}</div>
     {confirm && <Confirm title={confirm.action + ' ' + confirm.key.label + '?'} description={confirm.action === 'Rotate' ? 'The current key will stop working. Copy the replacement to each device that uses it.' : 'This key will stop working immediately.'}
       busy={mutation.busy} onClose={() => setConfirm(null)} onConfirm={apply} />}
   </Panel>;

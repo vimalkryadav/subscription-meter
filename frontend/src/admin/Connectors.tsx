@@ -1,10 +1,13 @@
+import { useState } from 'react';
+import './investigation.css';
 import type { Connector } from '../shared/connectors';
-import { Heading, Loading, Notice, Table, useMutation, useResource } from './ui';
+import { Heading, Loading, Notice, useMutation, useResource } from './ui';
 
 export default function Connectors() {
   const path = '/admin/api/connectors';
   const catalog = useResource<(Connector & { enabled: boolean })[]>(path);
   const mutation = useMutation();
+  const [search, setSearch] = useState(''), shown = catalog.data?.filter(entry => (entry.name + ' ' + entry.category).toLowerCase().includes(search.toLowerCase())) ?? [];
   const busy = catalog.loading || mutation.busy;
   async function change(id: string, enabled: boolean) {
     try {
@@ -18,13 +21,10 @@ export default function Connectors() {
     </Heading>
     <Notice error>{mutation.error || catalog.error}</Notice>
     {catalog.loading && !catalog.data && <Loading />}
-    {catalog.data && <Table headings={['Connector', 'Category', 'Status', 'Enabled']} paginate={false}>
-      {catalog.data.map(entry => <tr key={entry.id}>
-        <td><a href={entry.docsUrl} target="_blank" rel="noreferrer">{entry.name}</a></td>
-        <td>{entry.category}</td><td>{entry.status === 'beta' ? 'Beta' : 'GA'}</td>
-        <td><input className="cu-connector-toggle" type="checkbox" aria-label={'Enable ' + entry.name} checked={entry.enabled} disabled={busy}
-          onChange={event => void change(entry.id, event.target.checked)} /></td>
-      </tr>)}
-    </Table>}
+    {catalog.data && <><div className="cu-toolbar"><label className="cu-search-field">Find a connector<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or category" /></label><span className="cu-muted">{catalog.data.filter(entry => entry.enabled).length} of {catalog.data.length} shown to members</span></div>
+      {[...new Set(shown.map(entry => entry.category))].map(category => <section key={category}><h2 className="cu-group">{category}</h2><div className="cu-cards small">{shown.filter(entry => entry.category === category).map(entry => <article className={'cu-item' + (entry.enabled ? '' : ' off')} key={entry.id}>
+        <div className="cu-split"><span><strong>{entry.name}</strong>{entry.status === 'beta' && <> <span className="cu-badge">Beta</span></>}</span><input className="cu-connector-toggle" type="checkbox" role="switch" aria-label={'Enable ' + entry.name} checked={entry.enabled} disabled={busy} onChange={event => void change(entry.id, event.target.checked)} /></div>
+        <p className="cu-muted">{entry.description}</p><a href={entry.docsUrl} target="_blank" rel="noreferrer" aria-label={entry.name + ' documentation'}>Documentation ↗</a></article>)}</div></section>)}
+      {!shown.length && <p className="cu-empty">No connectors match.</p>}</>}
   </>;
 }

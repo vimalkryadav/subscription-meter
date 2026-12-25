@@ -1,8 +1,10 @@
 import { reservationFields, supportsReservation } from './reservation';
 import { StatusLabel } from '../shared/design';
 import { useEffect, useState } from 'react';
-import { count, date, Heading, Loading, money, Notice, Panel, Select, Stat, Table, text, useMutation, useResource } from './ui';
+import { count, date, Confirm, Heading, Loading, money, Notice, Panel, Select, Table, text, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
+import { Drawer, Meter, Strip, usageTone } from './parts';
+import './investigation.css';
 
 interface DeploymentRow {
   id: string; name: string; kind: 'anthropic' | 'codex' | 'broker'; account: string; priority: number; weight: number; enabled: boolean;
@@ -42,43 +44,41 @@ export default function Routing({view,item=''}:{view:'accounts'|'mapping'|'rules
   } : null);
   const change = (name: string, value: string) => { setMessage(''); setForm({ ...values!, [name]: value }); };
   const models = (current: string) => [...(broker.data?.prices.some(p => p.model === current) ? [] : [{ value: current, label: current }]), ...(broker.data?.prices ?? []).map(p => ({ value: p.model, label: p.model + ' · $' + p.inputUsdPerMTok + ' / $' + p.outputUsdPerMTok }))];
-  const servedLabel = (row: { provider: string; account: string }) => data?.deployments.find(d => d.account === row.account)?.name ?? row.provider + ' · ' + row.account;
+  const servedTotal = data?.servedLast24h.reduce((sum, row) => sum + row.requests, 0) ?? 0;
+  const unlisted = data?.servedLast24h.filter(row => !data.deployments.some(d => d.account === row.account)) ?? [];
+  const [removing, setRemoving] = useState<DeploymentRow | null>(null);
+  function closeEditor() { setEditing(null); setAdding(false); save.clearError(); if (item) location.hash = '#/settings/subscription-accounts'; }
 
   async function saveDeployment(id: string, body: Record<string, unknown>, creating: boolean) {
-    try { await save.run('/admin/routing/deployments/' + encodeURIComponent(id), creating ? 'POST' : 'PUT', body); setEditing(null); setAdding(false); setMessage('Deployment saved. Routing uses it within a few seconds.'); status.refresh(); }
+    try { await save.run('/admin/routing/deployments/' + encodeURIComponent(id), creating ? 'POST' : 'PUT', body); closeEditor(); setMessage('Deployment saved. Routing uses it within a few seconds.'); status.refresh(); }
     catch { /* error above */ }
   }
 
-  return <><Heading title={{accounts:'Subscription accounts',rules:'Routing rules',mapping:'Model mapping'}[view]} subtitle="Monitor subscription health and configure deployments. The OpenAI API key is used only when no subscription can serve."><button onClick={() => { status.refresh(); save.clearError(); setMessage(''); }} disabled={status.loading || save.busy}>Refresh</button></Heading>
-    <Notice error>{status.error || broker.error || save.error}</Notice><Notice>{message}</Notice>
+  return <><Heading title={{accounts:'Subscription accounts',rules:'Routing rules',mapping:'Model mapping'}[view]} subtitle={{accounts:'Health and load of each account. The OpenAI API key serves only when no subscription can.',rules:'How failed requests are retried and when an account rests.',mapping:'Which GPT model answers when a Claude request runs on Codex or the API key.'}[view]}><div className="cu-heading-actions"><button onClick={() => { status.refresh(); save.clearError(); setMessage(''); }} disabled={status.loading || save.busy}>Refresh</button>{view==='accounts' && <button className="cu-primary" onClick={() => { setAdding(true); setEditing(null); }}>Add an account</button>}</div></Heading>
+    <Notice error>{status.error || broker.error || (editing || adding ? '' : save.error)}</Notice><Notice>{message}</Notice>
     {status.loading && !data ? <Loading /> : data && values && <>
-      {view==='accounts'?<><div className="cu-grid cu-stats">
-        <Stat title="Account selection" value="Profiles" note={'Without a profile: '+(data.fallbackEnabled?data.strategy:'automatic routing off')} />
-        <Stat title="Active sessions" value={count(data.state.sessionsOnClaude + data.state.sessionsOnCodex + data.state.sessionsOnBroker)} note={count(data.state.sessionsOnClaude) + ' Claude · ' + count(data.state.sessionsOnCodex) + ' Codex · ' + count(data.state.sessionsOnBroker) + ' API key'} />
-        <Stat title="Healthy deployments" value={count(data.deployments.filter(d => healthLabel(d) === 'Serving').length) + ' / ' + count(data.deployments.length)} note="Health is tracked per app instance" />
-        <Stat title="Member API keys" value={count(data.memberKeys)} note={money(data.memberWeeklyBudgetUsd)+' / week legacy default · profiles set current budgets'} />
-      </div>
+      {view==='accounts'?<><section className="cu-panel"><Strip items={[
+        ['Healthy', count(data.deployments.filter(d => healthLabel(d) === 'Serving').length) + ' of ' + count(data.deployments.length)],
+        ['Active sessions', count(data.state.sessionsOnClaude + data.state.sessionsOnCodex + data.state.sessionsOnBroker), count(data.state.sessionsOnClaude) + ' Claude · ' + count(data.state.sessionsOnCodex) + ' Codex · ' + count(data.state.sessionsOnBroker) + ' API key'],
+        ['Requests (24 h)', count(servedTotal)], ['Member API keys', count(data.memberKeys), money(data.memberWeeklyBudgetUsd) + ' / week without a profile']]} /></section>
+      <p className="cu-muted"><a href="#/settings/profiles">Profiles</a> choose which accounts each key can use. New accounts start outside all profiles.</p>
+      <div className="cu-cards">{data.deployments.map(d => { const health = healthLabel(d), served = data.servedLast24h.find(row => row.account === d.account)?.requests ?? 0; return <article className="cu-item" key={d.id} aria-label={d.name}>
+        <div className="cu-split"><h2>{d.name}</h2><StatusLabel status={health==='Serving'?'good':'warn'}>{health}</StatusLabel></div>
+        <p className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</p>
+        {d.kind === 'broker' ? <p>Capped by <a href="#/settings/budget">Budget & spend</a></p> : <div className="pa-window"><span>Highest limit used</span><strong>{pct(d.usedPercent)}</strong><Meter percent={d.usedPercent} tone={usageTone(d.usedPercent)} /></div>}
+        <dl className="cu-facts"><div><dt>Requests (24 h)</dt><dd>{count(served)}{servedTotal > 0 && ' · ' + Math.round(100 * served / servedTotal) + '%'}</dd></div><div><dt>Sessions / in flight</dt><dd>{count(d.sessions)} / {count(d.inFlight)}</dd></div>
+          <div><dt>Response headers</dt><dd>{d.firstByteMs == null ? '—' : (d.firstByteMs / 1000).toFixed(1) + ' s'}</dd></div><div><dt>Errors</dt><dd>{Math.round(d.errorRate * 100)}%</dd></div></dl>
+        <p className="cu-muted">Priority {d.priority} · weight {d.weight}{d.maxConcurrency ? ' · cap ' + d.maxConcurrency : ''}{d.contextWindowTokens ? ' · up to ' + count(d.contextWindowTokens) + ' tokens' : ''}</p>
+        {supportsReservation(d) && d.reservedFor && <p className="cu-muted">Legacy reservation · {d.reservedFor} · {d.reservedExclusive?'exclusive':'others below '+d.spareBelowPercent+'%'}</p>}
+        {d.lastError && <p className="cu-muted">Last error: {d.lastError}</p>}
+        <div className="cu-bar"><button className="sm" onClick={() => { setEditing(d); setAdding(false); }} aria-label={'Edit ' + d.name}>Edit</button>{!d.seeded && <button className="sm" aria-label={'Remove ' + d.name} onClick={() => setRemoving(d)}>Remove</button>}</div></article>; })}</div>
+      {unlisted.length > 0 && <Panel title="Also served in the last 24 hours"><Table headings={['Served by', 'Requests']}>{unlisted.map(row => <tr key={row.provider + row.account}><td>{row.provider} · {row.account}</td><td>{count(row.requests)}</td></tr>)}</Table></Panel>}
+      {editing && <DeploymentForm key={editing.id} existing={editing} busy={save.busy} error={save.error} onCancel={closeEditor} onSave={(id, body) => saveDeployment(id, body, false)} />}
+      {adding && <DeploymentForm busy={save.busy} error={save.error} onCancel={closeEditor} onSave={(id, body) => saveDeployment(id, body, true)} />}
+      {removing && <Confirm title={'Remove ' + removing.name + '?'} description="Requests stop using this account within a few seconds. Its credential file stays on the server." busy={save.busy} onClose={() => setRemoving(null)} onConfirm={async () => { try { await save.run('/admin/routing/deployments/' + encodeURIComponent(removing.id), 'DELETE'); status.refresh(); } catch { /* shown above */ } setRemoving(null); }} />}
 
-      {editing && <DeploymentForm key={editing.id} existing={editing} busy={save.busy} onCancel={() => setEditing(null)} onSave={(id, body) => saveDeployment(id, body, false)} />}
-      <Panel title="Deployments"><p className="cu-muted">Managed by profiles. <a href="#/settings/profiles">Choose accounts, ordering and paid fallback</a> for each profile. New accounts start outside all profiles.</p>
-        <Table headings={['Deployment', 'Priority / weight', 'Status', 'Quota used', 'Sessions / in flight', 'Response headers', 'Error rate', '']} empty={!data.deployments.length}>{data.deployments.map(d => <tr key={d.id}>
-          <td>{d.name}<br /><span className="cu-muted">{kinds[d.kind]} · {d.account}{d.credentialFile ? ' · own credentials' : ''}</span>{supportsReservation(d) && d.reservedFor &&<div className="cu-muted">Legacy reservation · {d.reservedFor} · {d.reservedExclusive?'exclusive':'others below '+d.spareBelowPercent+'%'}</div>}</td>
-          <td>{d.priority} / {d.weight}{d.maxConcurrency ? <><br /><span className="cu-muted">cap {d.maxConcurrency}</span></> : null}{d.contextWindowTokens ? <><br /><span className="cu-muted">≤{count(d.contextWindowTokens)} tokens</span></> : null}</td>
-          <td><StatusLabel status={healthLabel(d)==='Serving'?'good':'warn'}>{healthLabel(d)}</StatusLabel>{d.lastError && <><br /><span className="cu-muted">last error: {d.lastError}</span></>}</td>
-          <td>{d.kind === 'broker' ? 'budget-capped' : pct(d.usedPercent)}</td>
-          <td>{count(d.sessions)} / {count(d.inFlight)}</td>
-          <td>{d.firstByteMs == null ? '—' : (d.firstByteMs / 1000).toFixed(1) + ' s'}</td>
-          <td>{Math.round(d.errorRate * 100)}%</td>
-          <td><div className="cu-bar"><button className="cu-link" onClick={() => { setEditing(d); setAdding(false); }}>Edit</button>{!d.seeded && <button className="cu-link" onClick={async () => { try { await save.run('/admin/routing/deployments/' + encodeURIComponent(d.id), 'DELETE'); status.refresh(); } catch { /* shown above */ } }}>Remove</button>}</div></td>
-        </tr>)}</Table>
-        {adding ? <DeploymentForm busy={save.busy} onCancel={() => setAdding(false)} onSave={(id, body) => saveDeployment(id, body, true)} />
-          : <button onClick={() => { setAdding(true); setEditing(null); }}>Add a Claude or Codex account</button>}
-      </Panel>
-
-      <Panel title="Who served Claude Code requests (last 24 hours)"><Table headings={['Served by', 'Requests']} empty={!data.servedLast24h.length}>{data.servedLast24h.map(row => <tr key={row.provider + row.account}><td>{servedLabel(row)}</td><td>{count(row.requests)}</td></tr>)}</Table></Panel>
-
-      </>:<Panel title="Model assignments, retries and timeouts">
-        <p>Routing rules and model mapping are saved together.</p>
+      </>:<Panel title={view === 'mapping' ? 'Which model answers' : 'Retries and timeouts'}>
+        {form && <Notice>You have unsaved changes. Saving also saves changes made in {view === 'mapping' ? <a href="#/settings/routing-rules">Routing rules</a> : <a href="#/settings/model-mapping">Model mapping</a>}.</Notice>}
         {form && form.updatedAt !== data.updatedAt && <Notice error>Routing changed. Discard changes to load the latest settings before editing again.</Notice>}
         <form className="cu-filter-grid" onSubmit={async event => {
         event.preventDefault();
@@ -90,10 +90,12 @@ export default function Routing({view,item=''}:{view:'accounts'|'mapping'|'rules
           setForm(null); setMessage('Routing saved. It applies within a few seconds.'); status.refresh();
         } catch { /* error above */ }
       }}>
+        {view === 'mapping' ? <>
         <Select label="Members may choose GPT models on Codex (/model gpt-…)" value={values.gptModelsEnabled} onChange={v => change('gptModelsEnabled', v)} items={onOff} />
         <Select label="Claude Opus is served by" value={values.mapOpus} onChange={v => change('mapOpus', v)} items={models(values.mapOpus)} />
         <Select label="Claude Sonnet (and others) by" value={values.mapSonnet} onChange={v => change('mapSonnet', v)} items={models(values.mapSonnet)} />
         <Select label="Claude Haiku is served by" value={values.mapHaiku} onChange={v => change('mapHaiku', v)} items={models(values.mapHaiku)} />
+        </> : <>
         <details className="legacy-settings" onInvalid={event => { event.currentTarget.open = true; }}>
           <summary>Routing without a profile</summary>
           <p className="cu-muted">These stored defaults do not override gateway key profiles. Set account order and paid budgets in <a href="#/settings/profiles">Profiles</a>.</p>
@@ -104,14 +106,15 @@ export default function Routing({view,item=''}:{view:'accounts'|'mapping'|'rules
         <label>Failures within a minute before cooldown<input required type="number" min="1" max="20" value={values.allowedFails} onChange={e => change('allowedFails', e.target.value)} /></label>
         <label>Cooldown (seconds)<input required type="number" min="5" max="3600" value={values.cooldownSeconds} onChange={e => change('cooldownSeconds', e.target.value)} /></label>
         <label>Response header timeout for streams (seconds)<input required type="number" min="10" max="600" value={values.firstByteTimeoutSeconds} onChange={e => change('firstByteTimeoutSeconds', e.target.value)} /></label>
+        </>}
         <div className="cu-bar"><button className="cu-primary" disabled={save.busy || status.loading || !form || form.updatedAt !== data.updatedAt}>{save.busy ? 'Saving…' : 'Save routing'}</button>{form && <button type="button" disabled={save.busy} onClick={() => { setForm(null); save.clearError(); }}>Discard changes</button>}</div>
       </form>
-        <p className="cu-muted">Transient errors (overloaded, 5xx, timeouts, connection failures) are retried with backoff, then the next deployment is tried. Quota refusals take a deployment out until its reset. Context-too-long errors move to another deployment. A request is only retried elsewhere before anything was sent to the member. Changed by {text(data.updatedBy)} · {date(data.updatedAt)}.</p></Panel>}
+        <p className="cu-muted">{view === 'rules' && 'Transient errors (overloaded, 5xx, timeouts, connection failures) are retried with backoff, then the next deployment is tried. Quota refusals take a deployment out until its reset. Context-too-long errors move to another deployment. A request is only retried elsewhere before anything was sent to the member. '}Changed by {text(data.updatedBy)} · {date(data.updatedAt)}.</p></Panel>}
     </>}
   </>;
 }
 
-function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: DeploymentRow; busy: boolean; onSave: (id: string, body: Record<string, unknown>) => void; onCancel: () => void }) {
+function DeploymentForm({ existing, busy, error, onSave, onCancel }: { existing?: DeploymentRow; busy: boolean; error: string; onSave: (id: string, body: Record<string, unknown>) => void; onCancel: () => void }) {
   const [id, setId] = useState(existing?.id ?? ''), [name, setName] = useState(existing?.name ?? ''), [kind, setKind] = useState<string>(existing?.kind ?? 'anthropic');
   const [account, setAccount] = useState(existing?.account ?? ''), [priority, setPriority] = useState(String(existing?.priority ?? 1)), [weight, setWeight] = useState(String(existing?.weight ?? 100));
   const [enabled, setEnabled] = useState(String(existing?.enabled ?? true)), [cap, setCap] = useState(existing?.maxConcurrency == null ? '' : String(existing.maxConcurrency));
@@ -125,7 +128,8 @@ function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: Deplo
   const choices=(members.data??[]).filter(m=>m.active||m.id===reserved).map(m=>({value:m.id,label:'Reserved for '+m.name}))
   if(reserved&&!choices.some(m=>m.value===reserved))choices.push({value:reserved,label:'Reserved for '+reserved})
   const optional = (v: string) => v.trim() === '' ? null : Number(v);
-  return <Panel title={existing ? 'Edit ' + existing.name : 'Add an account'}>
+  const title = existing ? 'Edit ' + existing.name : 'Add an account';
+  return <Drawer label={title} title={title} onClose={onCancel}><Notice error>{error}</Notice>
     {!existing && <p className="cu-muted">Put the new account’s credential file in the server’s <code>secrets/extra-credentials/</code> folder (for a Claude subscription: its OAuth token; for Codex: an access token kept fresh by a refresher). It appears in the app at <code>/run/control-usage-extra/&lt;file&gt;</code>.</p>}
     <form className="cu-filter-grid" onSubmit={e => { e.preventDefault(); onSave(existing ? existing.id : id.trim(), { name: name.trim(), kind, account: account.trim(), priority: Number(priority), weight: Number(weight), enabled: enabled === 'true', maxConcurrency: optional(cap), contextWindowTokens: optional(context), credentialFile: credential.trim() || null, ...reservation }); }}>
       {!existing && <label>Id<input required pattern="[a-z0-9-]{3,40}" value={id} onChange={e => setId(e.target.value)} placeholder="claude-team-2" /></label>}
@@ -147,5 +151,5 @@ function DeploymentForm({ existing, busy, onSave, onCancel }: { existing?: Deplo
         {!reservation.reservedExclusive && <label>Others may use it while quota used is below (%)<input type="number" required min="10" max="100" value={threshold} onChange={e=>setThreshold(e.target.value)}/></label>}
       </details>
       <div className="cu-bar"><button className="cu-primary" disabled={busy}>{existing ? 'Save deployment' : 'Add deployment'}</button><button type="button" onClick={onCancel}>Cancel</button></div>
-    </form></Panel>;
+    </form></Drawer>;
 }

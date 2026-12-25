@@ -1,9 +1,11 @@
 import { StatusLabel } from '../shared/design';
 import {PotBar} from '../shared/charts'
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { Drawer, Meter, Strip, usageTone } from './parts';
+import './investigation.css';
 import { ApiError } from '../shared/api';
-import { Confirm, count, date, Loading, money, MultiSelect, Notice, Panel, Select, Stat, Table, text, useMutation, useResource } from './ui';
+import { Confirm, count, date, Loading, money, MultiSelect, Notice, Panel, Select, Table, text, useMutation, useResource } from './ui';
 
 interface BrokerKey { profileManaged: boolean; id: string; name: string; purpose: string; memberId: string | null; prefix: string; active: boolean; viewable: boolean; weeklyBudgetUsd: number | null; rpm: number | null; allowedModels: string[]; maxOutputTokens: number; expiresAt: string | null; createdAt: string; createdBy: string; spentUsd: number; callsThisWeek: number }
 export interface Price { model: string; inputUsdPerMTok: number; cachedInputUsdPerMTok: number; outputUsdPerMTok: number; longContextTokens: number | null; longInputUsdPerMTok: number | null; longOutputUsdPerMTok: number | null; updatedBy: string }
@@ -26,6 +28,7 @@ export default function Broker({view}:{view:'budget'|'prices'|'keys'}) {
     try { const result = await mutation.run<{ key: string }>('/admin/broker/keys/' + key.id + '/secret', 'GET'); if (result) setShown({ name: key.name, key: result.key }); }
     catch (failure) { mutation.clearError(); setMessage(failure instanceof ApiError && failure.status === 409 ? key.name + ' cannot be shown again (the broker admin token changed since it was created). Create a replacement key.' : 'Could not load the key. Try again.'); }
   }
+  const secret = (note: string, key: string, hide: () => void) => <div className="cu-secret"><p>{note}</p><code>{key}</code><div className="cu-bar"><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(key); setMessage('Key copied.'); } catch { setMessage('Clipboard unavailable. Select and copy the key directly.'); } }}>Copy key</button><button type="button" onClick={hide}>Hide key</button></div></div>;
   const [cap, setCap] = useState<string | null>(null), [priceForm, setPriceForm] = useState<Record<string, string> | null>(null);
   const mutation = useMutation();
   const data = state.data;
@@ -39,12 +42,8 @@ export default function Broker({view}:{view:'budget'|'prices'|'keys'}) {
     {view==='keys'?<button onClick={refresh} disabled={state.loading}>Refresh broker keys</button>:<div className="cu-heading"><h1>{{budget:'Budget & spend',prices:'Model prices'}[view]}</h1><button onClick={refresh} disabled={state.loading}>Refresh</button></div>}
     <Notice error>{members.error||mutation.error}</Notice><Notice>{message}</Notice>
     {!data.realKeyConfigured && <Notice>The broker has no OpenAI key. Write it to the server’s <code>secrets/openai-api-key</code> file; only the broker container can read it.</Notice>}
-    {view==='budget'&&<><div className="cu-grid cu-stats">
-      <Stat title="Spent this week (all keys)" value={money(data.spentUsd)} note={'Week of ' + date(data.weekStart) + ' · resets Monday 00:00 UTC'} />
-      <Stat title="Weekly cap" value={money(data.weeklyCapUsd)} note={'Changed by ' + data.settings.updatedBy + ' · ' + date(data.settings.updatedAt)} />
-      <Stat title="Remaining" value={money(data.remainingUsd)} />
-      <Stat title="Real OpenAI key" value={data.realKeyConfigured ? 'Configured' : 'Missing'} note={'Held only by the broker. Never shown. Upstream: ' + data.upstreamHost} />
-    </div>
+    {view==='budget'&&<><section className="cu-panel"><Strip items={[['Spent this week', money(data.spentUsd), 'All keys · resets Monday 00:00 UTC'], ['Weekly cap', money(data.weeklyCapUsd), 'Changed by ' + data.settings.updatedBy + ' · ' + date(data.settings.updatedAt)], ['Remaining', money(data.remainingUsd)],
+      ['Real OpenAI key', data.realKeyConfigured ? 'Configured' : 'Missing', 'Held only by the broker, never shown · ' + data.upstreamHost]]} /></section>
     <Panel title="Weekly cap">
       <PotBar title="Weekly API spend" spent={Number(data.spentUsd)} cap={Number(data.weeklyCapUsd)} elapsed={elapsed}/>
       <p className="cu-muted">Projection assumes the average spending rate so far continues until Monday UTC.</p><form className="cu-bar" onSubmit={event => { event.preventDefault(); void act(() => mutation.run('/admin/broker/settings', 'PUT', { weeklyCapUsd: Number(cap) }), 'Weekly cap saved. It applies immediately.').then(ok => { if (ok) setCap(null); }); }}>
@@ -54,30 +53,27 @@ export default function Broker({view}:{view:'budget'|'prices'|'keys'}) {
       <p>Review <a href="#/settings/session-summaries">Session summaries</a> for automated usage or manage per-key limits in <a href="#/settings/virtual-keys">Virtual keys</a>.</p></Panel>
 
     </>}
-    {view==='keys'&&<Panel title="Virtual keys"><div className="cu-bar"><p className="cu-muted" style={{ margin: 0 }}>Callers use these instead of the real key. Each can have its own weekly budget, rate limit and allowed models.</p><button className="cu-primary" aria-expanded={creating} onClick={() => { setCreating(!creating); setIssued(''); }}>{creating ? 'Close' : 'Create virtual key'}</button></div>
-      {creating && <KeyForm prices={data.prices} members={members.data ?? []} busy={mutation.busy} onSubmit={async body => { try { const result = await mutation.run<{ key: string }>('/admin/broker/keys', 'POST', body); if (result) { setIssued(result.key); refresh(); } } catch { /* shown above */ } }} />}
-      {issued && <div className="cu-secret"><p>Copy this key now; you can view it again later with Show key. For session summaries, write it to the server’s <code>secrets/openai-virtual-key</code> file.</p><code>{issued}</code><div className="cu-bar"><button onClick={async () => { try { await navigator.clipboard.writeText(issued); setMessage('Key copied.'); } catch { setMessage('Clipboard unavailable. Select and copy the key directly.'); } }}>Copy key</button><button onClick={() => setIssued('')}>Hide key</button></div></div>}
-      {shown && <div className="cu-secret"><p>{shown.name}. This view was recorded in the admin logs.</p><code>{shown.key}</code><div className="cu-bar"><button onClick={async () => { try { await navigator.clipboard.writeText(shown.key); setMessage('Key copied.'); } catch { setMessage('Clipboard unavailable. Select and copy the key directly.'); } }}>Copy key</button><button onClick={() => setShown(null)}>Hide key</button></div></div>}
-      {editing && <KeyForm key={editing.id} existing={editing} prices={data.prices} members={members.data ?? []} busy={mutation.busy} onCancel={() => setEditing(null)} onSubmit={body => act(() => mutation.run('/admin/broker/keys/' + editing.id, 'PATCH', { ...body, active: true }), 'Key updated.').then(ok => { if (ok) setEditing(null); })} />}
-      <Table headings={['Name', 'Purpose / member', 'Prefix', 'This week', 'Budget', 'Limits', 'Status', '']} empty={!data.keys.length}>{data.keys.map(key => <tr key={key.id}>
-        <td>{key.name}<br /><span className="cu-muted">created {date(key.createdAt)} by {key.createdBy}</span></td>
-        <td>{purposeLabel(key.purpose)}<br /><span className="cu-muted">{memberName(key.memberId)}</span></td>
-        <td className="cu-mono">{key.prefix}…</td>
-        <td>{money(key.spentUsd)}<br /><span className="cu-muted">{count(key.callsThisWeek)} calls</span></td>
-        <td>{key.profileManaged ? 'Managed by profiles' : key.weeklyBudgetUsd == null ? 'Global cap only' : money(key.weeklyBudgetUsd) + ' / week'}</td>
-        <td>{key.profileManaged ? 'Gateway key profile' : key.rpm == null ? 'No RPM limit' : key.rpm + ' / min'}<br /><span className="cu-muted">{key.allowedModels.length ? key.allowedModels.join(', ') : 'Any priced model'} · ≤{count(key.maxOutputTokens)} output tokens{key.expiresAt ? ' · expires ' + date(key.expiresAt) : ''}</span></td>
-        <td><StatusLabel status={key.active?'good':'crit'}>{key.active?'Active':'Revoked'}</StatusLabel></td>
-        <td>{key.active && <div className="cu-bar">{key.viewable && <button className="cu-link" disabled={mutation.busy} onClick={() => void showKey(key)}>Show key</button>}<button className="cu-link" onClick={() => { setEditing(key); setCreating(false); }}>Edit</button><button className="cu-link" onClick={() => setRevoking(key)}>Revoke</button></div>}</td>
-      </tr>)}</Table></Panel>
+    {view==='keys'&&<Panel title="Virtual keys"><div className="cu-bar"><p className="cu-muted" style={{ margin: 0 }}>Callers use these instead of the real key. Each can have its own weekly budget, rate limit and allowed models.</p><button className="cu-primary" aria-expanded={creating} onClick={() => { setCreating(true); setEditing(null); setIssued(''); }}>Create virtual key</button></div>
+      {creating && <KeyForm title="New virtual key" onCancel={() => { setCreating(false); setIssued(''); }} issued={issued ? secret('Copy this key now; you can view it again later with Show key. For session summaries, write it to the server’s secrets/openai-virtual-key file.', issued, () => setIssued('')) : null} prices={data.prices} members={members.data ?? []} busy={mutation.busy} onSubmit={async body => { try { const result = await mutation.run<{ key: string }>('/admin/broker/keys', 'POST', body); if (result) { setIssued(result.key); refresh(); } } catch { /* shown above */ } }} />}
+      {shown && secret(shown.name + '. This view was recorded in the admin logs.', shown.key, () => setShown(null))}
+      {editing && <KeyForm key={editing.id} title={'Edit ' + editing.name} existing={editing} prices={data.prices} members={members.data ?? []} busy={mutation.busy} onCancel={() => setEditing(null)} onSubmit={body => act(() => mutation.run('/admin/broker/keys/' + editing.id, 'PATCH', { ...body, active: true }), 'Key updated.').then(ok => { if (ok) setEditing(null); })} />}
+      <div className="cu-cards">{data.keys.map(key => <article className={'cu-item' + (key.active ? '' : ' off')} key={key.id} aria-label={key.name}>
+        <div className="cu-split"><strong>{key.name}</strong><StatusLabel status={key.active?'good':'crit'}>{key.active?'Active':'Revoked'}</StatusLabel></div>
+        <p className="cu-muted">{purposeLabel(key.purpose)}{key.memberId && ' · ' + memberName(key.memberId)} · <code>{key.prefix}…</code></p>
+        <div className="pa-window"><span>This week</span><strong>{money(key.spentUsd)}</strong>{!key.profileManaged && Boolean(key.weeklyBudgetUsd) && <Meter percent={100 * key.spentUsd / key.weeklyBudgetUsd!} tone={usageTone(100 * key.spentUsd / key.weeklyBudgetUsd!)} />}
+          <small className="cu-muted">{count(key.callsThisWeek)} calls · {key.profileManaged ? 'budget and limits set by profiles' : key.weeklyBudgetUsd == null ? 'global cap only' : 'of ' + money(key.weeklyBudgetUsd) + ' a week'}</small></div>
+        <p className="cu-muted">{!key.profileManaged && (key.rpm == null ? 'No RPM limit · ' : key.rpm + ' requests a minute · ')}{key.allowedModels.length ? key.allowedModels.join(', ') : 'any priced model'} · up to {count(key.maxOutputTokens)} output tokens{key.expiresAt ? ' · expires ' + date(key.expiresAt) : ''}</p>
+        <p className="cu-muted">Created {date(key.createdAt)} by {key.createdBy}</p>
+        {key.active && <div className="cu-bar">{key.viewable && <button className="sm" disabled={mutation.busy} onClick={() => void showKey(key)}>Show key</button>}<button className="sm" onClick={() => { setEditing(key); setCreating(false); }}>Edit</button><button className="sm" onClick={() => setRevoking(key)}>Revoke</button></div>}</article>)}</div>{!data.keys.length && <p className="cu-empty">No virtual keys yet.</p>}</Panel>
 
     }
     {view==='prices'&&<Panel title="Model prices"><p className="cu-muted">Only priced models can be called, because the cap is enforced with these rates. Keep them in line with OpenAI’s published prices (USD per 1M tokens).</p>
       <Table headings={['Model', 'Input', 'Cached input', 'Output', 'Long context (above tokens: in / out)', '']} empty={!data.prices.length}>{data.prices.map(price => <tr key={price.model}><td className="cu-mono">{price.model}</td><td>{price.inputUsdPerMTok}</td><td>{price.cachedInputUsdPerMTok}</td><td>{price.outputUsdPerMTok}</td><td>{price.longContextTokens ? count(price.longContextTokens) + ': ' + text(price.longInputUsdPerMTok) + ' / ' + text(price.longOutputUsdPerMTok) : '—'}</td>
         <td><div className="cu-bar"><button className="cu-link" onClick={() => setPriceForm({ model: price.model, inputUsdPerMTok: String(price.inputUsdPerMTok), cachedInputUsdPerMTok: String(price.cachedInputUsdPerMTok), outputUsdPerMTok: String(price.outputUsdPerMTok) })}>Edit</button><button className="cu-link" onClick={() => void act(() => mutation.run('/admin/broker/prices/' + encodeURIComponent(price.model), 'DELETE'), 'Price removed; that model can no longer be called.')}>Remove</button></div></td></tr>)}</Table>
-      {priceForm ? <form className="cu-filter-grid" onSubmit={event => { event.preventDefault(); void act(() => mutation.run('/admin/broker/prices', 'PUT', { model: priceForm.model.trim(), inputUsdPerMTok: Number(priceForm.inputUsdPerMTok), cachedInputUsdPerMTok: Number(priceForm.cachedInputUsdPerMTok), outputUsdPerMTok: Number(priceForm.outputUsdPerMTok) }), 'Price saved.').then(ok => { if (ok) setPriceForm(null); }); }}>
+      <button onClick={() => setPriceForm({ model: '', inputUsdPerMTok: '', cachedInputUsdPerMTok: '', outputUsdPerMTok: '' })}>Add model price</button>
+      {priceForm && <Drawer label="Model price" title={priceForm.model && data.prices.some(price => price.model === priceForm.model) ? 'Edit ' + priceForm.model : 'Add model price'} onClose={() => setPriceForm(null)}><Notice error>{mutation.error}</Notice><form className="cu-filter-grid" onSubmit={event => { event.preventDefault(); void act(() => mutation.run('/admin/broker/prices', 'PUT', { model: priceForm.model.trim(), inputUsdPerMTok: Number(priceForm.inputUsdPerMTok), cachedInputUsdPerMTok: Number(priceForm.cachedInputUsdPerMTok), outputUsdPerMTok: Number(priceForm.outputUsdPerMTok) }), 'Price saved.').then(ok => { if (ok) setPriceForm(null); }); }}>
         {(['model', 'inputUsdPerMTok', 'cachedInputUsdPerMTok', 'outputUsdPerMTok'] as const).map(field => <label key={field}>{{ model: 'Model', inputUsdPerMTok: 'Input $ / 1M', cachedInputUsdPerMTok: 'Cached input $ / 1M', outputUsdPerMTok: 'Output $ / 1M' }[field]}<input required {...(field === 'model' ? { maxLength: 100, pattern: '[A-Za-z0-9._:\\-]+' } : { type: 'number', min: '0', max: '1000', step: '0.000001' })} value={priceForm[field] ?? ''} onChange={event => setPriceForm({ ...priceForm, [field]: event.target.value })} /></label>)}
-        <div className="cu-bar"><button className="cu-primary" disabled={mutation.busy}>Save price</button><button type="button" onClick={() => setPriceForm(null)}>Cancel</button></div></form>
-        : <button onClick={() => setPriceForm({ model: '', inputUsdPerMTok: '', cachedInputUsdPerMTok: '', outputUsdPerMTok: '' })}>Add model price</button>}
+        <div className="cu-bar"><button className="cu-primary" disabled={mutation.busy}>Save price</button><button type="button" onClick={() => setPriceForm(null)}>Cancel</button></div></form></Drawer>}
     </Panel>
 
     }
@@ -96,7 +92,7 @@ export default function Broker({view}:{view:'budget'|'prices'|'keys'}) {
   </>;
 }
 
-function KeyForm({ existing, prices, members, busy, onSubmit, onCancel }: { existing?: BrokerKey; prices: Price[]; members: Member[]; busy: boolean; onSubmit: (body: Record<string, unknown>) => void | Promise<void>; onCancel?: () => void }) {
+function KeyForm({ title, issued, existing, prices, members, busy, onSubmit, onCancel }: { title: string; issued?: ReactNode; existing?: BrokerKey; prices: Price[]; members: Member[]; busy: boolean; onSubmit: (body: Record<string, unknown>) => void | Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState(existing?.name ?? ''), [purpose, setPurpose] = useState(existing?.purpose ?? 'session_summary'), [member, setMember] = useState(existing?.memberId ?? '');
   const [budget, setBudget] = useState(existing?.weeklyBudgetUsd == null ? '' : String(existing.weeklyBudgetUsd)), [rpm, setRpm] = useState(existing?.rpm == null ? '' : String(existing.rpm));
   const [models, setModels] = useState<string[]>(existing?.allowedModels ?? []), [maxOutput, setMaxOutput] = useState(String(existing?.maxOutputTokens ?? 16384)), [expires, setExpires] = useState(existing?.expiresAt?.slice(0, 10) ?? '');
@@ -104,7 +100,7 @@ function KeyForm({ existing, prices, members, busy, onSubmit, onCancel }: { exis
     event.preventDefault();
     void onSubmit({ name: name.trim(), ...(existing ? {} : { purpose, memberId: member || null }), weeklyBudgetUsd: optionalNumber(budget), rpm: optionalNumber(rpm), allowedModels: models, maxOutputTokens: Number(maxOutput), expiresAt: expires ? new Date(expires + 'T23:59:59Z').toISOString() : null });
   }
-  return <Panel title={existing ? 'Edit ' + existing.name : 'New virtual key'}><form className="cu-filter-grid" onSubmit={submit}>
+  return <Drawer label={title} title={title} onClose={onCancel}>{issued}<form className="cu-filter-grid" onSubmit={submit}>
     <label>Name<input autoFocus required maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="Session summaries" /></label>
     {!existing && <Select label="Purpose" value={purpose} onChange={setPurpose} items={purposes} />}
     {!existing && <Select label="Member (optional)" value={member} onChange={setMember} items={[{ value: '', label: 'Not tied to a member' }, ...members.filter(item => item.active).map(item => ({ value: item.id, label: item.name }))]} />}
@@ -114,6 +110,6 @@ function KeyForm({ existing, prices, members, busy, onSubmit, onCancel }: { exis
     <MultiSelect label="Allowed models" values={models} onChange={setModels} items={modelOptions(prices)} emptyLabel="Any priced model" />
     <label>Max output tokens per call<input required type="number" min="1" max="128000" value={maxOutput} onChange={event => setMaxOutput(event.target.value)} /></label>
     <label>Expires (optional)<input type="date" value={expires} onChange={event => setExpires(event.target.value)} /></label>
-    <div className="cu-bar"><button className="cu-primary" disabled={busy}>{existing ? 'Save key' : 'Create key'}</button>{onCancel && <button type="button" onClick={onCancel}>Cancel</button>}</div>
-  </form></Panel>;
+    <div className="cu-bar"><button className="cu-primary" disabled={busy}>{existing ? 'Save key' : 'Create key'}</button><button type="button" onClick={onCancel}>{issued ? 'Done' : 'Cancel'}</button></div>
+  </form></Drawer>;
 }

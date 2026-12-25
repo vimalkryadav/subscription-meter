@@ -1,11 +1,11 @@
 import { StatusLabel } from '../shared/design';
 import { Chart } from './Charts';
-import { ago, Avatar, span, Strip } from './parts';
+import { ago, Avatar, Meter, span, Strip, usageTone } from './parts';
 import { openRequestScope } from './search';
 import './investigation.css';
 import { sessionLimit, sessionTrend } from './sessionTrend';
 import { useMemo, useState } from 'react';
-import { categories, count, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Stat, Table, useMutation, useResource } from './ui';
+import { categories, count, date, Heading, Loading, money, Notice, options, Panel, Segments, Select, Table, useMutation, useResource } from './ui';
 import type { Price } from './Broker';
 
 
@@ -62,12 +62,13 @@ export function OpenAIApi() {
   const values = form ?? (data ? { weeklyCapUsd: String(data.weeklyCapUsd), summaryModel: data.summaryModel, inputUsdPerMTok: String(data.inputUsdPerMTok), cachedInputUsdPerMTok: String(data.cachedInputUsdPerMTok), outputUsdPerMTok: String(data.outputUsdPerMTok), summariesEnabled: String(data.summariesEnabled) } : null);
   const change = (name: string, value: string) => { setSaved(''); setForm({ ...values!, [name]: value }); };
   const used = data && Number(data.weeklyCapUsd) > 0 ? Math.min(100, 100 * Number(data.spentUsd) / Number(data.weeklyCapUsd)) : 100;
-  return <><Heading title="Session summaries" subtitle="One real OpenAI key, held only by the key broker. Callers use virtual keys with their own budgets and limits; every call is recorded."><button onClick={status.refresh} disabled={status.loading}>Refresh</button></Heading>
+  return <><Heading title="Session summaries" subtitle="How finished sessions are summarized, and what that may cost."><button onClick={status.refresh} disabled={status.loading}>Refresh</button></Heading>
 
     <Notice error>{status.error || save.error}</Notice><Notice>{saved}</Notice>
     {status.loading && !data ? <Loading /> : data && values && <>
       {!data.keyConfigured && <Notice>The gateway has no virtual key for summaries. <a href="#/settings/virtual-keys">Create one</a> with purpose “Session summaries” and write it to the server’s <code>secrets/openai-virtual-key</code> file; it is read on each use, so no restart is needed.</Notice>}
-      <div className="cu-grid cu-stats"><Stat title="Summary spend this week" value={money(data.spentUsd)} note={'Gateway-side record · week of ' + date(data.weekStart)} /><Stat title="Summary limit" value={money(data.weeklyCapUsd)} note={'Inner limit for summaries · changed by ' + data.updatedBy} /><Stat title="Remaining" value={money(data.remainingUsd)} note={<span className="cu-track" style={{ display: 'block' }}><span style={{ width: used + '%' }} /></span>} /><Stat title="Virtual key" value={data.keyConfigured ? 'Configured' : 'Missing'} note="The key itself is never shown." /></div>
+      <section className="cu-panel"><Strip items={[['Spent this week', money(data.spentUsd), 'Week of ' + date(data.weekStart)], ['Weekly limit', money(data.weeklyCapUsd), 'Changed by ' + data.updatedBy], ['Remaining', money(data.remainingUsd)], ['Virtual key', data.keyConfigured ? 'Configured' : 'Missing', 'Never shown']]} />
+        <Meter percent={used} tone={usageTone(used)} label="Weekly summary limit used" /></section>
       <Panel title="Summary settings"><form className="cu-filter-grid" onSubmit={async event => {
         event.preventDefault();
         try {
