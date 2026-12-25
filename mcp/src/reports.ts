@@ -8,7 +8,7 @@ function fields(names: string) {
 const key = fields('id label keyPrefix active legacy rpm concurrency profileId profileName');
 const usage = fields('createdAt lastUsedAt requests inputTokens outputTokens');
 export const profile = z.object({
-  ...fields('id name description rpm concurrency accountMode paidFallbackEnabled paidWeeklyBudgetUsd archivedAt createdBy createdAt updatedBy updatedAt spentUsd'),
+  ...fields('id name description rpm concurrency accountMode paidFallbackEnabled paidWeeklyBudgetUsd scriptDeployment archivedAt createdBy createdAt updatedBy updatedAt spentUsd'),
   allowedDeployments: z.array(z.string()),
   keys: z.array(z.object(fields('memberId keyId'))),
 });

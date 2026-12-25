@@ -75,6 +75,7 @@ public class GatewayService {
               var routing=new HashMap<>(headers);
               routing.put(dev.subscriptionmeter.routing.FallbackRouter.MEMBER,member.id());
               if (member.gatewayKeyId() != null) routing.put(dev.subscriptionmeter.routing.FallbackRouter.GATEWAY_KEY,member.gatewayKeyId());
+              routing.put(dev.subscriptionmeter.routing.FallbackRouter.CLIENT,client);
               String sessionLabel=clientLabel(context,"x-claude-code-session-id");
               if(sessionLabel!=null)routing.put(dev.subscriptionmeter.routing.FallbackRouter.SESSION,sessionLabel);
               try (var reply = send(method, path + (query == null ? "" : "?" + query), routing, body)) {

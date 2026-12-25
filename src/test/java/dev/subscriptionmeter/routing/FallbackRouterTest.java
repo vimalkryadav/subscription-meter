@@ -204,6 +204,36 @@ class FallbackRouterTest {
         assertThat(anthropic.calls).hasSize(calls);
     }
 
+    @Test void onlyAScriptCallThatClaudeRefusesReachesTheScriptAccount() throws Exception {
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary"), true, true, null, "codex-primary");
+        var script = headers(null);
+        script.put(FallbackRouter.CLIENT, "unknown");
+        var claudeCode = headers("s1");
+        claudeCode.put(FallbackRouter.CLIENT, "claude-code");
+        String model = "claude-opus-5-5";
+        // Claude answers: nothing changes for anyone.
+        assertThat(routeAccount(script, model)).isEqualTo("primary");
+        anthropic.status = 429; // refused without limit headers
+        assertThat(routeAccount(script, model)).isEqualTo("codex");
+        assertThat(broker.bodies).isEmpty();
+        assertThat(anthropic.calls).allSatisfy(h -> assertThat(h).doesNotContainKey(FallbackRouter.CLIENT));
+        // The same refusal never sends Claude Code to the script account.
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary"), true, false, null, "codex-primary");
+        int served = codex.bodies.size();
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", claudeCode, request(model, true))) { assertThat(reply.status()).isEqualTo(429); }
+        // Nor does a used-up script account, or a profile with it turned off.
+        used.put("codex-primary", 100.0);
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", script, request(model, true))) { assertThat(reply.status()).isEqualTo(429); }
+        used.clear();
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary"), true, false, null);
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", script, request(model, true))) { assertThat(reply.status()).isEqualTo(429); }
+        // Claude's real limit is a limit, for scripts too.
+        profile = new KeyProfiles.Policy("test", List.of("claude-primary"), true, false, null, "codex-primary");
+        claudeOutOfQuota();
+        try (var reply = router.route(anthropic, "POST", "/v1/messages", script, request(model, true))) { assertThat(body(reply)).contains("Usage limit reached"); }
+        assertThat(codex.bodies).hasSize(served);
+    }
+
     @Test void profileAllowsPaidAfterSaturationButNeverAfterContextOrSizeRefusal() throws Exception {
         deployments.set(0, new Deployment("claude-primary","Claude","anthropic","primary",1,100,true,1,null,null));
         profile = new KeyProfiles.Policy("test",List.of("claude-primary"),false,true,null);

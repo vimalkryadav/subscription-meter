@@ -34,7 +34,8 @@ class PersistenceTest {
                 INSERT INTO routing_deployments(id,name,kind,account,priority,weight,enabled,updated_by)
                 VALUES('extra','Extra','codex','extra',2,100,TRUE,'test'),('disabled','Disabled','anthropic','off',1,100,FALSE,'test')
                 """);
-        var migration = new ResourceDatabasePopulator(new org.springframework.core.io.FileSystemResource("deploy/migrations/V028__key_profiles.sql"));
+        var migration = new ResourceDatabasePopulator(new org.springframework.core.io.FileSystemResource("deploy/migrations/V028__key_profiles.sql"),
+                new org.springframework.core.io.FileSystemResource("deploy/migrations/V029__profile_script_calls.sql"));
         migration.execute(ds);
         var repo = new JdbcMemberRepository(jdbc);
         assertThat(repo.gatewayKeys("managed")).hasSize(2).allMatch(k -> k.profileId().equals("admin") && k.rpm()==null && k.concurrency()==null);
