@@ -1,12 +1,12 @@
 # Scoped automatic deployment through Coder
 
-Successful pushes to `main` run the release checks, publish the image, and pass the exact commit and GHCR digest to the fixed receiver in `bugpolice-control`. Manual workflow dispatch deploys only with `deploy=true`. The production environment accepts only the `main` branch. GitHub concurrency does not guarantee FIFO ordering. Under the host deployment lock, normal releases skip the already-active commit and older ancestors without runtime changes, allow only descendants of the active commit, and reject divergent or unverifiable history. Explicit `--rollback` retains its existing previous-release path. Workflow concurrency serializes releases; the receiver also holds a host lock, verifies main ancestry and requires the completed bootstrap marker. Images are public, so the host needs no registry credential.
+Successful pushes to `main` run the release checks, publish the image, and pass the exact commit and GHCR digest to the fixed receiver in `vimal-coder`. Manual workflow dispatch deploys only with `deploy=true`. The production environment accepts only the `main` branch. GitHub concurrency does not guarantee FIFO ordering. Under the host deployment lock, normal releases skip the already-active commit and older ancestors without runtime changes, allow only descendants of the active commit, and reject divergent or unverifiable history. Explicit `--rollback` retains its existing previous-release path. Workflow concurrency serializes releases; the receiver also holds a host lock, verifies main ancestry and requires the completed bootstrap marker. Images are public, so the host needs no registry credential.
 
 The production environment secret `CODER_SESSION_TOKEN` is an expiring Coder automation token with exactly:
 
 - Scopes: `workspace:read`, `workspace:ssh`, `template:read`.
-- Allowed workspace: `6b76a990-b67e-44bd-a37e-ab2fa6c66650` (`bugpolice-control`).
-- Allowed template: `f979d0f7-f4a2-4ac7-a1ac-2312bf289724`.
+- Allowed workspace: `c6d209fb-606d-4a28-8e98-ce23313aa909` (`vimal-coder`).
+- Allowed template: `64e5a576-3103-4ef7-b394-c402a3a296c7`.
 
 This grants SSH as the workspace user inside that workspace. It is not a forced-command server credential: a compromised authorized production workflow could use its workspace SSH capability. Keep production secrets out of pull-request workflows, review workflow changes, and rotate or revoke the token promptly. It grants no access to unrelated workspaces. The wrapper accepts only the fixed receiver, a full commit SHA and a canonical control-usage image digest. It does not start stopped workspaces.
 

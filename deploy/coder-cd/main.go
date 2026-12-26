@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-const workspaceID = "6b76a990-b67e-44bd-a37e-ab2fa6c66650"
+const workspaceID = "c6d209fb-606d-4a28-8e98-ce23313aa909"
 const deploymentOrigin = "https://coder.scaler.com"
 const receiver = "/home/coder/control-usage-deploy/scripts/receive_release.sh"
 
