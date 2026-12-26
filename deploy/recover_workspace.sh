@@ -12,12 +12,19 @@ put() { # put <mode> <destination>: install stdin only when it differs
 
 say "1. Docker, with its data on the disk that survives"
 [ -d $H/docker-data ] || { echo "docker-data is missing: restore from backup instead (docs/operations.md)"; exit 1; }
-[ -e /etc/docker/daemon.json ] || echo '{"data-root":"/home/coder/docker-data"}' | put 0644 /etc/docker/daemon.json
-[ -e /etc/containerd/config.toml ] || printf 'version = 2\nroot = "/home/coder/containerd-data"\n' | put 0644 /etc/containerd/config.toml
-missing=(); for p in docker.io docker-compose-v2 docker-buildx rclone jq; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
+missing=(); for p in rclone jq; do dpkg -s "$p" >/dev/null 2>&1 || missing+=("$p"); done
+# Some workspace images already ship Docker; installing a second build over it would break both.
+command -v docker >/dev/null || missing+=(docker.io docker-compose-v2 docker-buildx)
 if [ ${#missing[@]} -gt 0 ]; then
   sudo -n apt-get update -qq </dev/null
   sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" </dev/null >/dev/null
+fi
+# A fresh system disk comes back with the image's own settings, which point at storage that a stop wipes.
+if [ "$(sudo -n jq -r '."data-root" // empty' /etc/docker/daemon.json 2>/dev/null)" != $H/docker-data ] || ! sudo -n grep -qs "^root = \"$H/containerd-data\"" /etc/containerd/config.toml; then
+  sudo -n systemctl stop docker.socket docker containerd 2>/dev/null || true
+  { sudo -n cat /etc/docker/daemon.json 2>/dev/null || echo '{}'; } | jq --arg d $H/docker-data '. + {"data-root":$d}' | put 0644 /etc/docker/daemon.json
+  printf 'root = "%s/containerd-data"\ndisabled_plugins = ["cri"]\n' "$H" | put 0644 /etc/containerd/config.toml
+  sudo -n systemctl start containerd
 fi
 sudo -n systemctl enable --now docker >/dev/null 2>&1
 [ "$(sudo -n docker info --format '{{.DockerRootDir}}')" = $H/docker-data ] || { echo "Docker is not using $H/docker-data; stopping"; exit 1; }
